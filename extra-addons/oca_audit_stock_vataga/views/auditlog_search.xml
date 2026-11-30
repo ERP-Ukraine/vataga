@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="auditlog_log_search_operations" model="ir.ui.view">
+        <field name="name">auditlog.log.search.operations</field>
+        <field name="model">auditlog.log</field>
+        <field name="inherit_id" ref="auditlog.view_auditlog_log_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search/group" position="before">
+                <filter name="operation_create" string="Created" domain="[('method', '=', 'create')]"/>
+                <filter name="operation_write" string="Updated" domain="[('method', '=', 'write')]"/>
+                <filter name="operation_unlink" string="Deleted" domain="[('method', '=', 'unlink')]"/>
+                <separator/>
+                <filter name="logged_date" string="Logged Date" date="create_date"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

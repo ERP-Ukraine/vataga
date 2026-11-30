@@ -83,3 +83,10 @@ deploy-erpu-saas.sh staging1 and waits for the ERPU build result. Installation
 is a separate Apps operation. A green build does not establish acceptance.
 Do not promote to main/production before staging UI, inventory, production,
 quality, role, restart and performance checks are complete.
+
+Audit search
+------------
+
+The integration adds Created/Updated/Deleted filters and a Logged Date
+calendar filter to the existing Auditlog search. Upstream User/Model fields
+and grouping remain available. No audit data or ACL is changed by this view.
