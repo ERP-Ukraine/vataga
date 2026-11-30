@@ -1,11 +1,11 @@
 {
     'name': 'Закупочні затвердження Vataga',
-    'version': '17.0.1.0.9',
+    'version': '17.0.1.0.10',
     'category': 'Human Resources/Approvals',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
     'license': 'LGPL-3',
-    'depends': ['approvals', 'approvals_purchase', 'purchase', 'hr'],
+    'depends': ['approvals', 'approvals_purchase', 'purchase', 'hr', 'analytic'],
     'data': [
         'security/ir.model.access.csv',
         'data/ir_sequence.xml',

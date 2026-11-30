@@ -13,6 +13,7 @@ extra-addons/approvals_purchase_vataga/docs/IMPLEMENTATION_REPORT_RU.md
 extra-addons/approvals_purchase_vataga/docs/PRODUCTION_FIRST_INSTALL_CHECKLIST_RU.md
 extra-addons/approvals_purchase_vataga/docs/SAFE_EVAL_DIAGNOSTIC_RU.md
 extra-addons/approvals_purchase_vataga/docs/STUDIO_INTEGRATION_17_0_1_0_5_RU.md
+extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_10_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_4_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_6_RU.md
@@ -83,15 +84,19 @@ extra-addons/approvals_purchase_vataga/models/product_product.py
 extra-addons/approvals_purchase_vataga/models/product_template.py
 extra-addons/approvals_purchase_vataga/models/purchase_order.py
 extra-addons/approvals_purchase_vataga/models/purchase_order_line.py
+extra-addons/approvals_purchase_vataga/models/registry_purchase_links.py
 extra-addons/approvals_purchase_vataga/models/res_company.py
 extra-addons/approvals_purchase_vataga/policy.py
+extra-addons/approvals_purchase_vataga/project_contract.py
 extra-addons/approvals_purchase_vataga/rfq_scope.py
 extra-addons/approvals_purchase_vataga/scripts/odoo_preflight.py
 extra-addons/approvals_purchase_vataga/scripts/production_field_diagnostic.py
 extra-addons/approvals_purchase_vataga/scripts/production_install_diagnostic.py
 extra-addons/approvals_purchase_vataga/scripts/production_safe_eval_diagnostic.py
+extra-addons/approvals_purchase_vataga/scripts/production_v10_diagnostic.py
 extra-addons/approvals_purchase_vataga/scripts/studio_preflight.py
 extra-addons/approvals_purchase_vataga/scripts/test_lock_protocol.py
+extra-addons/approvals_purchase_vataga/scripts/test_registry_purchase_links_sql.py
 extra-addons/approvals_purchase_vataga/scripts/test_rfq_rpc_concurrency.py
 extra-addons/approvals_purchase_vataga/scripts/validate_local.py
 extra-addons/approvals_purchase_vataga/security/ir.model.access.csv
@@ -122,6 +127,7 @@ extra-addons/approvals_purchase_vataga/tests/portable/test_registry_layout.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_rfq_projection.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_studio_fields.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_url_policy.mjs
+extra-addons/approvals_purchase_vataga/tests/portable/test_v10_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_v7_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_v8_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_workflow_bridge.py
@@ -133,6 +139,7 @@ extra-addons/approvals_purchase_vataga/tests/test_purchase_rfq.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_rpc.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_security.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_studio.py
+extra-addons/approvals_purchase_vataga/tests/test_purchase_v10.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_v8.py
 extra-addons/approvals_purchase_vataga/views/approval_request_views.xml
 extra-addons/approvals_purchase_vataga/views/product_template_views.xml

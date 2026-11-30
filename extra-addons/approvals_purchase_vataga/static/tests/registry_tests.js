@@ -6,6 +6,34 @@ import { makeView, setupViewRegistries } from '@web/../tests/views/helpers';
 QUnit.module('Vataga: compact registry', (hooks) => {
     hooks.beforeEach(() => setupViewRegistries());
 
+    QUnit.test('multiple PO links keep one row and pass the clicked order to the checked action', async (assert) => {
+        const view = await makeView({
+            type: 'list', resModel: 'approval.product.line',
+            serverData: { models: { 'approval.product.line': {
+                fields: { vataga_purchase_order_numbers: { type: 'char' },
+                          vataga_purchase_documents: { type: 'json' } },
+                records: [{ id: 71, vataga_purchase_order_numbers: 'P1, P2',
+                    vataga_purchase_documents: [{ id: 101, name: 'P1' }, { id: 102, name: 'P2' }] }],
+            } } },
+            arch: '<tree create="0" edit="0"><field name="vataga_purchase_documents" column_invisible="True"/>' +
+                '<field name="vataga_purchase_order_numbers" widget="vataga_purchase_orders_link"/></tree>',
+            mockRPC(route, args) {
+                if (args.method === 'action_vataga_open_purchase_document') {
+                    assert.deepEqual(args.args, [[71], 102]);
+                    return { type: 'ir.actions.act_window', res_model: 'purchase.order', res_id: 102,
+                        views: [[false, 'form']] };
+                }
+            },
+        });
+        const target = getFixture();
+        assert.containsOnce(target, '.o_data_row');
+        assert.containsN(target, 'td[name="vataga_purchase_order_numbers"] a', 2);
+        let opened;
+        view.env.services.action.doAction = async (action) => { opened = action; };
+        await click(target, 'a[title="P2"]');
+        assert.strictEqual(opened.res_id, 102);
+    });
+
     QUnit.test('cancel caption is local to registry badge', async (assert) => {
         await makeView({
             type: 'list', resModel: 'vataga.status.test',

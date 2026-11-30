@@ -5,6 +5,7 @@ from odoo.tools import SQL
 from ..internal import INTERNAL, RFQ, WORKFLOW, clean_defaults, public_result, refreshable_fields
 from ..policy import line_errors
 from ..studio_fields import EMPLOYEE_FIELDS, employee_form_arch, validate_employee_fields
+from ..project_contract import PROJECT_FIELD, project_spec
 
 
 REQUEST_AUDIT = frozenset({
@@ -14,7 +15,7 @@ REQUEST_AUDIT = frozenset({
     'vataga_lock_revision',
     'vataga_legacy_locked',
 })
-REQUEST_INPUT = frozenset({'vataga_purchase_subject'})
+REQUEST_INPUT = frozenset({'vataga_purchase_subject', 'vataga_project_account_id'})
 
 
 class ApprovalRequest(models.Model):
@@ -43,6 +44,47 @@ class ApprovalRequest(models.Model):
     vataga_can_create_rfq = fields.Boolean(compute='_compute_vataga_rfq')
     vataga_rfq_block_reason = fields.Char(string='Готовність до закупівлі', compute='_compute_vataga_rfq')
     vataga_lines_locked = fields.Boolean(compute='_compute_vataga_lines_locked')
+    vataga_project_supported = fields.Boolean(compute='_compute_vataga_project_supported')
+    vataga_project_account_id = fields.Many2one(
+        'account.analytic.account', string='Проект', groups='analytic.group_analytic_accounting',
+        domain=lambda self: (project_spec(self.env) or {}).get('domain', [('id', '=', False)]))
+
+    def _compute_vataga_project_supported(self):
+        supported = bool(project_spec(self.env))
+        for request in self:
+            request.vataga_project_supported = supported
+
+    @api.model
+    def _vataga_validate_project(self, project_id, company):
+        if not project_id:
+            return False
+        if not self.env.user.has_group('analytic.group_analytic_accounting'):
+            raise AccessError(_('Недостатньо прав для вибору проекту.'))
+        spec = project_spec(self.env)
+        if not spec:
+            raise UserError(_('Поле проекту ERP-UA потребує перевірки сумісності.'))
+        self.env['purchase.order'].check_field_access_rights('write', [PROJECT_FIELD])
+        domain = spec['domain'] + [('id', '=', project_id)]
+        if company:
+            domain += ['|', ('company_id', '=', False), ('company_id', 'parent_of', [company.id])]
+        project = self.env['account.analytic.account'].with_context(**spec['context']).search(domain, limit=1)
+        if not project:
+            raise ValidationError(_('Виберіть доступний проект компанії заявки.'))
+        return project.id
+
+    def _vataga_project_for_purchase(self, company=None):
+        self.ensure_one()
+        self._vataga_check_access()
+        if self.env.user.has_group('analytic.group_analytic_accounting'):
+            return self._vataga_validate_project(self.vataga_project_account_id.id, company or self.company_id)
+        # Denial only: never return a protected project ID/name, or silently
+        # discard a project selected by an authorized author. No elevated read.
+        self.flush_recordset(['vataga_project_account_id'])
+        self.env.cr.execute(SQL('SELECT vataga_project_account_id IS NOT NULL '
+                                'FROM approval_request WHERE id=%s', self.id))
+        if self.env.cr.fetchone()[0]:
+            raise AccessError(_('Недостатньо прав для перенесення проекту заявки.'))
+        return False
     # Inverse of purchase.order.vataga_origin_approval_ids, on the EXISTING
     # relation table. Odoo's native inverse-field triggers invalidate the
     # nonstored count on link creation/removal, including order deletion.
@@ -107,6 +149,12 @@ class ApprovalRequest(models.Model):
             for node in arch.xpath(".//field[@name='name' and not(ancestor::field)]"):
                 required = node.get('required', 'True')
                 node.set('required', "approval_type != 'purchase' and (%s)" % required)
+            spec = project_spec(self.env)
+            for node in arch.xpath(".//field[@name='vataga_project_account_id']"):
+                domain = repr(spec['domain']) if spec else "[('id', '=', False)]"
+                node.set('domain', "(%s) + (['|', ('company_id', '=', False), "
+                         "('company_id', 'parent_of', [company_id])] if company_id else [])" % domain)
+                node.set('context', repr(spec['context'] if spec else {}))
         return arch, view
 
     @api.constrains('name', 'category_id')
@@ -226,6 +274,9 @@ class ApprovalRequest(models.Model):
                 employee_values = {name: clean.env.context.get('default_' + name) for name in EMPLOYEE_FIELDS}
                 employee_values.update(vals)
                 self._vataga_validate_employee_input(employee_values, category.company_id)
+                self._vataga_validate_project(
+                    vals.get('vataga_project_account_id', clean.env.context.get('default_vataga_project_account_id')),
+                    category.company_id)
                 supplied = {key: value for key, value in vals.items() if key != 'request_status'}
                 supplied.update({key[8:]: value for key, value in clean.env.context.items()
                                  if key.startswith('default_') and key != 'default_request_status'})
@@ -262,6 +313,12 @@ class ApprovalRequest(models.Model):
             if not internal and self.env.context.get('_vataga_workflow') is not WORKFLOW:
                 self._vataga_check_derived_input(vals)
             for request in purchases:
+                if any(name in vals for name in ('vataga_project_account_id', 'category_id', 'company_id')):
+                    company = (incoming or request.category_id).company_id
+                    if 'vataga_project_account_id' in vals:
+                        self._vataga_validate_project(vals['vataga_project_account_id'], company)
+                    else:
+                        request._vataga_project_for_purchase(company)
                 if any(name in vals for name in (*EMPLOYEE_FIELDS, 'category_id', 'company_id')):
                     employee_values = {name: request[name].id for name in EMPLOYEE_FIELDS}
                     employee_values.update(vals)
@@ -277,7 +334,8 @@ class ApprovalRequest(models.Model):
                 if 'request_status' in vals and self.env.context.get('_vataga_workflow') is not WORKFLOW:
                     raise AccessError(_('Використовуйте стандартні дії погодження заявки.'))
                 if request._vataga_is_locked() and set(vals).intersection({
-                    'category_id', 'company_id', 'vataga_recipient_id', 'vataga_purchase_subject', 'name', 'reference',
+                    'category_id', 'company_id', 'vataga_recipient_id', 'vataga_purchase_subject',
+                    'vataga_project_account_id', 'name', 'reference',
                     'partner_id', 'date_start', 'date_end',
                     *EMPLOYEE_FIELDS,
                 }):

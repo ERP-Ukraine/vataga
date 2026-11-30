@@ -7,3 +7,4 @@ from . import test_production_studio
 from . import test_purchase_rpc
 from . import test_purchase_v8
 from . import test_purchase_links
+from . import test_purchase_v10

@@ -76,11 +76,12 @@ class TestV7OdooContracts(unittest.TestCase):
                 return ('native-write', values)
         definition = ast.ClassDef(name=cls.name, bases=[ast.Name(id='Base', ctx=ast.Load())],
                                  keywords=[], body=methods, decorator_list=[])
-        namespace = {'Base': Base, 'current_scope': runtime_scope.current_scope}
+        namespace = {'Base': Base, 'current_scope': runtime_scope.current_scope,
+                     'PO_APPROVAL': object()}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[definition], type_ignores=[])),
                      'actual-unscoped-line-adapter', 'exec'), namespace)
         record = namespace[cls.name]()
-        record.env = SimpleNamespace(cr=object())
+        record.env = SimpleNamespace(cr=object(), context={})
         self.assertEqual(record.create([{'name': 'TEST'}]), ('native-create', [{'name': 'TEST'}]))
         self.assertEqual(record.write({'product_qty': 1}), ('native-write', {'product_qty': 1}))
 

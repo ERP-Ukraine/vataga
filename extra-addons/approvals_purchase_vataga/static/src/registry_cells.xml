@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <t t-name="approvals_purchase_vataga.PurchaseOrdersLink">
+        <span class="d-inline-flex flex-wrap gap-1">
+            <t t-foreach="props.record.data.vataga_purchase_documents || []" t-as="document" t-key="document.id">
+                <a href="#" t-on-click.stop.prevent="() => this.openDocument(document.id)"
+                   class="o_vataga_request_link" t-att-title="document.name">
+                    <t t-esc="document.name"/>
+                </a>
+            </t>
+        </span>
+    </t>
     <t t-name="approvals_purchase_vataga.PurchaseOrderLink">
         <a t-if="props.record.data[props.name]" href="#" t-on-click.stop.prevent="openOrder"
            class="o_vataga_request_link" t-att-title="props.record.data[props.name][1]">

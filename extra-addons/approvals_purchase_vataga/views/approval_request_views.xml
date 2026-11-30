@@ -9,6 +9,7 @@
             <xpath expr="//sheet" position="inside">
                 <field name="vataga_can_create_rfq" invisible="1"/>
                 <field name="vataga_lines_locked" invisible="1"/>
+                <field name="vataga_project_supported" invisible="1"/>
             </xpath>
             <xpath expr="//field[@name='request_owner_id']" position="attributes">
                 <attribute name="readonly" add="approval_type == 'purchase'" separator=" or "/>
@@ -33,6 +34,10 @@
             <xpath expr="//field[@name='request_owner_id']" position="after">
                 <field name="vataga_purchase_subject" invisible="approval_type != 'purchase' or not automated_sequence"
                        readonly="vataga_lines_locked" placeholder="Коротко опишіть потребу в закупівлі"/>
+                <field name="vataga_project_account_id" string="Проект"
+                       groups="analytic.group_analytic_accounting"
+                       invisible="approval_type != 'purchase' or not vataga_project_supported"
+                       readonly="vataga_lines_locked" options="{'no_create': True, 'no_create_edit': True, 'no_open': True}"/>
             </xpath>
             <xpath expr="//field[@name='product_line_ids']" position="attributes">
                 <attribute name="readonly" add="vataga_lines_locked" separator=" or "/>

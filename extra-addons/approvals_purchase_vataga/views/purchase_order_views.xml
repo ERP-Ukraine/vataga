@@ -10,9 +10,6 @@
                 <field name="vataga_approval_is_copy" invisible="1"/>
                 <field name="vataga_approval_request_ids" widget="vataga_approval_documents"
                        readonly="1" invisible="not vataga_approval_request_ids"/>
-                <div class="text-muted" colspan="2" invisible="not vataga_approval_is_copy">
-                    Копія закупки. Посилання на погодження не підтверджує погодження змінених позицій.
-                </div>
             </xpath>
         </field>
     </record>

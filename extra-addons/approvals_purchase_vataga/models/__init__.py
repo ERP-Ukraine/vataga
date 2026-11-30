@@ -1,6 +1,7 @@
 from . import approval_request
 from . import approval_approver
 from . import approval_product_line
+from . import registry_purchase_links
 from . import approval_category
 from . import product_template
 from . import purchase_order_line

@@ -68,7 +68,7 @@ def preflight(env):
     for model_name, names in (
         ('approval.request', ('action_create_purchase_orders', '_compute_purchase_order_count',
                               'action_open_purchase_orders')),
-        ('approval.product.line', ('_get_purchase_orders_domain', '_get_seller_id')),
+        ('approval.product.line', ('_get_purchase_orders_domain', '_get_purchase_order_values', '_get_seller_id')),
     ):
         for cls in type(env[model_name]).__mro__:
             for name in names:

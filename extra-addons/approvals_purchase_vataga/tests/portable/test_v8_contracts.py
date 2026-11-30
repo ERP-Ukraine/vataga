@@ -180,9 +180,9 @@ class TestV8Contracts(unittest.TestCase):
         self.assertEqual(wizard.xpath('//button[@name="action_apply"]/@string'), ['Створити'])
         self.assertEqual(wizard.xpath('//button[@name="action_apply_open_product"]/@string'), ['Створити та редагувати'])
         registry = etree.parse(str(ROOT / 'views/purchase_request_registry_views.xml'))
-        self.assertTrue(registry.xpath('//search/field[@name="vataga_purchase_order_id"]'))
+        self.assertTrue(registry.xpath('//search/field[@name="vataga_purchase_order_numbers"]'))
         self.assertEqual(ast.literal_eval(registry.xpath('//filter[@name="group_purchase_order"]/@context')[0]),
-                         {'group_by': 'vataga_purchase_order_id'})
+                         {'group_by': 'vataga_purchase_order_numbers'})
 
 
 if __name__ == '__main__':
