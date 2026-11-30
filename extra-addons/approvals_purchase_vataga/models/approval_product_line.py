@@ -7,6 +7,7 @@ from odoo.tools import SQL
 
 from ..internal import INTERNAL, RFQ, clean_defaults, registry_period_arch
 from ..rfq_scope import current_scope
+from ..project_contract import PROJECT_FIELD
 
 
 LINE_AUDIT = frozenset({
@@ -20,6 +21,21 @@ LINE_AUDIT = frozenset({
 
 class ApprovalProductLine(models.Model):
     _inherit = 'approval.product.line'
+
+    def _get_purchase_order_values(self, *args, **kwargs):
+        # Actual staging contract: _get_purchase_order_values(partner) -> dict.
+        # Preserve every ERP-UA/native preparation layer; add only the selected
+        # request project, only inside our existing new-RFQ transaction scope.
+        values = super()._get_purchase_order_values(*args, **kwargs)
+        scope = current_scope(self.env.cr)
+        if scope is not None:
+            self.ensure_one()
+            request = self.approval_request_id
+            if request.id in scope.approval_ids and request.approval_type == 'purchase':
+                project_id = request._vataga_project_for_purchase()
+                if project_id:
+                    values = dict(values, **{PROJECT_FIELD: project_id})
+        return values
 
     def _get_purchase_orders_domain(self, *args, **kwargs):
         # Verified on actual Odoo17 approvals_purchase + approvals_purchase_stock:
@@ -69,7 +85,7 @@ class ApprovalProductLine(models.Model):
                                       store=True, index=True, compute_sudo=False)
     # User-dependent visibility cannot be persisted in a shared related column.
     vataga_purchase_order_id = fields.Many2one(
-        'purchase.order', string='ЗНКП', compute='_compute_vataga_purchase_order',
+        'purchase.order', string='Початковий ЗНКП (legacy)', compute='_compute_vataga_purchase_order',
         search='_search_vataga_purchase_order', compute_sudo=False)
 
     @api.model

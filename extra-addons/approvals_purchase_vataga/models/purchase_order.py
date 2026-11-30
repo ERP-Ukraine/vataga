@@ -5,6 +5,7 @@ from odoo.exceptions import AccessError, UserError
 
 from ..rfq_scope import current_scope
 from ..internal import PO_APPROVAL
+from ..project_contract import PROJECT_FIELD, project_spec
 
 
 class PurchaseOrder(models.Model):
@@ -18,6 +19,7 @@ class PurchaseOrder(models.Model):
         'approval.request', compute='_compute_vataga_approvals', compute_sudo=False,
         string='Документ погодження')
     vataga_approval_is_copy = fields.Boolean(readonly=True, copy=False)
+    vataga_lineage_tracked = fields.Boolean(readonly=True, copy=False)
     vataga_can_duplicate_with_approval = fields.Boolean(compute='_compute_vataga_approvals')
 
     @api.depends('vataga_origin_approval_ids', 'order_line')
@@ -73,10 +75,17 @@ class PurchaseOrder(models.Model):
             raise AccessError(_('Недостатньо прав або відсутній доступний документ погодження.'))
         # Native copy handles draft state, numbering and operational relations.
         # Only this explicit action carries the reference, never native line FKs.
-        duplicate = self.with_context(_vataga_po_approval=PO_APPROVAL).copy({
+        defaults = {
             'state': 'draft', 'vataga_origin_approval_ids': [fields.Command.set(self.vataga_approval_request_ids.ids)],
-            'vataga_approval_is_copy': True,
-        })
+            'vataga_approval_is_copy': True, 'vataga_lineage_tracked': True,
+        }
+        if project_spec(self.env):
+            self.check_field_access_rights('read', [PROJECT_FIELD])
+            if self[PROJECT_FIELD]:
+                # Preserve the existing PO value, even if another deployment
+                # overrides its native copy flag. Ordinary Duplicate is untouched.
+                defaults[PROJECT_FIELD] = self[PROJECT_FIELD].id
+        duplicate = self.with_context(_vataga_po_approval=PO_APPROVAL).copy(defaults)
         return {'type': 'ir.actions.act_window', 'res_model': 'purchase.order', 'res_id': duplicate.id,
                 'view_mode': 'form', 'views': [(False, 'form')], 'target': 'current'}
 
@@ -86,7 +95,7 @@ class PurchaseOrder(models.Model):
         derived = {'vataga_approval_request_ids', 'vataga_can_duplicate_with_approval'}
         if any(derived.intersection(vals) for vals in vals_list):
             raise AccessError(_('Похідні реквізити погодження встановлює лише сервер.'))
-        protected = {'vataga_origin_approval_ids', 'vataga_approval_is_copy'}
+        protected = {'vataga_origin_approval_ids', 'vataga_approval_is_copy', 'vataga_lineage_tracked'}
         if self.env.context.get('_vataga_po_approval') is not PO_APPROVAL and (
                 any(protected.intersection(vals) for vals in vals_list)
                 or any(self.env.context.get('default_' + name) for name in protected)):
@@ -109,7 +118,7 @@ class PurchaseOrder(models.Model):
             raise UserError(_('Існуючий ЗНКП не можна змінювати під час формування нової закупки із заявки.'))
 
     def write(self, vals):
-        if {'vataga_origin_approval_ids', 'vataga_approval_is_copy',
+        if {'vataga_origin_approval_ids', 'vataga_approval_is_copy', 'vataga_lineage_tracked',
                 'vataga_approval_request_ids', 'vataga_can_duplicate_with_approval'}.intersection(vals):
             raise AccessError(_('Зв’язок із погодженням змінювати заборонено.'))
         if 'vataga_rfq_origin_key' in vals:

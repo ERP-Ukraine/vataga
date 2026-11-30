@@ -51,7 +51,24 @@ export class PurchaseOrderLinkField extends Many2OneField {
     }
 }
 
+export class PurchaseOrdersLinkField extends CharField {
+    static template = 'approvals_purchase_vataga.PurchaseOrdersLink';
+
+    setup() {
+        super.setup();
+        this.orm = useService('orm');
+        this.action = useService('action');
+    }
+
+    async openDocument(orderId) {
+        const action = await this.orm.call(this.props.record.resModel,
+            'action_vataga_open_purchase_document', [[this.props.record.resId], orderId]);
+        await this.action.doAction(action);
+    }
+}
+
 registry.category('fields').add('vataga_request_link', { ...charField, component: RequestLinkField });
 registry.category('fields').add('vataga_registry_url', { ...urlField, component: RegistryUrlField });
 registry.category('fields').add('vataga_registry_status', { ...badgeField, component: RegistryStatusField });
 registry.category('fields').add('vataga_purchase_order_link', { ...many2OneField, component: PurchaseOrderLinkField });
+registry.category('fields').add('vataga_purchase_orders_link', { ...charField, component: PurchaseOrdersLinkField });

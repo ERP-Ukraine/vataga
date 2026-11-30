@@ -7,10 +7,11 @@ from support import ROOT
 class TestRegistryLayout(unittest.TestCase):
     def test_default_order_and_optional_columns(self):
         tree = etree.parse(str(ROOT / 'views/purchase_request_registry_views.xml')).xpath('//tree')[0]
-        visible = [f.get('name') for f in tree.findall('field') if f.get('optional') != 'hide']
+        visible = [f.get('name') for f in tree.findall('field')
+                   if f.get('optional') != 'hide' and f.get('column_invisible') != 'True']
         self.assertEqual(visible, ['vataga_request_number', 'vataga_request_date', 'vataga_category_id',
                                   'product_id', 'description', 'vataga_product_url', 'quantity', 'product_uom_id',
-                                  'vataga_employee_initiator_id', 'vataga_employee_recipient_id', 'vataga_request_status', 'vataga_purchase_order_id'])
+                                  'vataga_employee_initiator_id', 'vataga_employee_recipient_id', 'vataga_request_status', 'vataga_purchase_order_numbers'])
         hidden = {f.get('name') for f in tree.findall('field') if f.get('optional') == 'hide'}
         self.assertEqual(hidden, {'vataga_request_subject', 'vataga_owner_id', 'vataga_date_start', 'vataga_date_end',
                                  'vataga_partner_id', 'vataga_filled_after_approval', 'vataga_product_created_from_request', 'company_id'})
