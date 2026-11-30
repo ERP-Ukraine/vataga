@@ -83,7 +83,7 @@ class TestV10Contracts(unittest.TestCase):
         self.assertNotIn('.sudo(', source)
         self.assertNotIn('o.origin', source)
         self.assertIn('sibling.product_id = a.product_id', source)
-        self.assertIn('NOT COALESCE(o.vataga_lineage_tracked', source)
+        self.assertIn('OR (NOT EXISTS (SELECT 1 FROM vataga_pol_approval_line_rel', source)
 
     def test_widget_passes_specific_order_to_server_and_keeps_one_cell(self):
         arch = etree.parse(str(ROOT/'static/src/registry_cells.xml'))
