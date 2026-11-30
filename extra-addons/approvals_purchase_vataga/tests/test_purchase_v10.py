@@ -49,7 +49,19 @@ class TestPurchaseV10(PurchaseApprovalCase):
         self.assertNotIn(special.id,self.ids(request.product_line_ids))
         self.env['purchase.order.line'].create({'order_id':special.id,'product_id':self.product.id,
             'name':'TEST manually added matching product','product_qty':1,'product_uom':self.product.uom_id.id,'price_unit':1})
-        self.assertNotIn(special.id,self.ids(request.product_line_ids))
+        self.assertIn(special.id,self.ids(request.product_line_ids))
+
+    def test_recreated_unique_item_keeps_factual_link_without_native_rewiring(self):
+        request, order = self.original()
+        line = request.product_line_ids
+        native = line.purchase_order_line_id
+        special = self.special(order)
+        special.order_line.unlink()
+        self.env['purchase.order.line'].create({'order_id':special.id,'product_id':self.product.id,
+            'name':'TEST recreated requested product','product_qty':3,'product_uom':self.product.uom_id.id,'price_unit':1})
+        self.assertIn(special.id,self.ids(line))
+        self.assertEqual(line.purchase_order_line_id,native)
+        self.assertEqual(line.quantity,line.vataga_approved_quantity)
 
     def test_same_product_duplicates_use_exact_native_provenance_not_guess(self):
         request, order = self.original([self.line_values(),self.line_values()])

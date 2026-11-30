@@ -44,6 +44,9 @@ def main():
         cursor.execute('INSERT INTO purchase_order_line VALUES (201,301,11),(202,302,12),(203,306,11),(204,303,13),(205,304,11),(206,304,11),(207,305,11),(208,307,11),(209,308,11),(210,309,11),(211,310,11),(212,304,99),(213,311,14),(214,304,12)')
         cursor.execute('INSERT INTO vataga_po_approval_rel VALUES (301,101),(302,101),(303,101),(304,101),(306,102),(307,102),(308,102),(309,102),(310,101)')
         cursor.execute('INSERT INTO vataga_pol_approval_line_rel VALUES (205,1),(206,1),(209,4),(211,1),(214,1)')
+        cursor.execute("INSERT INTO purchase_order VALUES (312,'UNIQUE_ADDED',true)")
+        cursor.execute('INSERT INTO purchase_order_line VALUES (215,312,11)')
+        cursor.execute('INSERT INTO vataga_po_approval_rel VALUES (312,101)')
 
         class Cursor:
             def execute(self, sql):
@@ -87,8 +90,8 @@ def main():
         records = Records(SimpleNamespace(id=i) for i in (1, 2, 3, 4, 6, 7))
         records._compute_vataga_purchase_documents()
         observed = {line.id: line.vataga_purchase_order_numbers for line in records}
-        assert observed == {1: 'P1, P4', 2: 'P2', 3: 'P3', 4: 'EXACT, ORIG', 6: 'HISTORY', 7: False}, observed
-        assert records[0].vataga_purchase_documents == [{'id':301,'name':'P1'}, {'id':304,'name':'P4'}]
+        assert observed == {1: 'P1, P4, UNIQUE_ADDED', 2: 'P2', 3: 'P3', 4: 'EXACT, ORIG', 6: 'HISTORY', 7: False}, observed
+        assert records[0].vataga_purchase_documents == [{'id':301,'name':'P1'}, {'id':304,'name':'P4'}, {'id':312,'name':'UNIQUE_ADDED'}]
         print('PASS native, old special copy, exact lineage, duplicate-product ambiguity (including hidden sibling), unrelated/edited/new lines, ordinary copy, dedup, history and visibility-input masking')
 
         query = records._search([])
@@ -106,7 +109,7 @@ def main():
             return {row[0] for row in cursor.fetchall()}
 
         assert search('ilike', 'P4') == {1}
-        assert search('=', 'P1, P4') == {1}
+        assert search('=', 'P1, P4, UNIQUE_ADDED') == {1}
         assert search('not ilike', 'P4') == {2,3,4,6,7}
         assert search('=', False) == {7}
         assert search('!=', False) == {1,2,3,4,6}
@@ -118,7 +121,7 @@ def main():
 
         cursor.execute('DELETE FROM purchase_order_line WHERE id=201')
         records._compute_vataga_purchase_documents()
-        assert records[0].vataga_purchase_order_numbers == 'P4'
+        assert records[0].vataga_purchase_order_numbers == 'P4, UNIQUE_ADDED'
         assert records[2].vataga_purchase_order_numbers == 'P3'
         print('PASS removing original item retains its exact special-copy evidence without rewiring the native FK')
         print('All SQL probes passed; TEMP tables rolled back. Not an Enterprise ORM or real-role test.')

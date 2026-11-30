@@ -35,7 +35,7 @@ class ApprovalProductLine(models.Model):
         sources = self._search(domain, order='id')
         self.flush_model(['approval_request_id', 'product_id', 'purchase_order_line_id'])
         self.env['purchase.order.line'].flush_model(['order_id', 'product_id', 'vataga_origin_approval_line_ids'])
-        self.env['purchase.order'].flush_model(['name', 'vataga_origin_approval_ids', 'vataga_lineage_tracked'])
+        self.env['purchase.order'].flush_model(['name', 'vataga_origin_approval_ids'])
         return SQL('''
             SELECT DISTINCT a.id, p.id AS purchase_line_id,
                             o.id AS order_id, o.name AS order_name
@@ -48,8 +48,7 @@ class ApprovalProductLine(models.Model):
                             WHERE r.order_id = o.id AND r.request_id = a.approval_request_id)
                    AND (EXISTS (SELECT 1 FROM vataga_pol_approval_line_rel e
                                  WHERE e.purchase_line_id = p.id AND e.approval_line_id = a.id)
-                        OR (NOT COALESCE(o.vataga_lineage_tracked, FALSE)
-                            AND NOT EXISTS (SELECT 1 FROM vataga_pol_approval_line_rel e
+                        OR (NOT EXISTS (SELECT 1 FROM vataga_pol_approval_line_rel e
                                              WHERE e.purchase_line_id = p.id)
                             AND (SELECT COUNT(*) FROM approval_product_line sibling
                                   WHERE sibling.approval_request_id = a.approval_request_id
@@ -60,8 +59,7 @@ class ApprovalProductLine(models.Model):
                  'purchase_order_line_id.order_id',
                  'approval_request_id.product_line_ids.product_id',
                  'approval_request_id.vataga_origin_purchase_order_ids.order_line.product_id',
-                 'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids',
-                 'approval_request_id.vataga_origin_purchase_order_ids.vataga_lineage_tracked')
+                 'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids')
     @api.depends_context('uid', 'company', 'allowed_company_ids', 'vataga_purchase_registry')
     def _compute_vataga_purchase_documents(self):
         documents = {line.id: {} for line in self}
