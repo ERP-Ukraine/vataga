@@ -43,6 +43,55 @@ class ApprovalRequest(models.Model):
     vataga_can_create_rfq = fields.Boolean(compute='_compute_vataga_rfq')
     vataga_rfq_block_reason = fields.Char(string='Готовність до закупівлі', compute='_compute_vataga_rfq')
     vataga_lines_locked = fields.Boolean(compute='_compute_vataga_lines_locked')
+    # Inverse of purchase.order.vataga_origin_approval_ids, on the EXISTING
+    # relation table. Odoo's native inverse-field triggers invalidate the
+    # nonstored count on link creation/removal, including order deletion.
+    vataga_origin_purchase_order_ids = fields.Many2many(
+        'purchase.order', 'vataga_po_approval_rel', 'request_id', 'order_id',
+        readonly=True, copy=False, exportable=False,
+        groups='purchase.group_purchase_user',
+        domain=lambda self: [('company_id', 'in', self.env.companies.ids)])
+    purchase_order_count = fields.Integer(
+        compute='_compute_purchase_order_count', store=False, compute_sudo=False)
+
+    def _vataga_related_purchase_orders(self):
+        """One authoritative, current-user-visible set for count and action."""
+        self.ensure_one()
+        self._vataga_check_access()
+        orders = self.env['purchase.order']
+        if not orders.check_access_rights('read', raise_exception=False):
+            return orders.browse()
+        # Search orders, rather than dereferencing potentially unreadable POLs.
+        # The native FK supplies evidence only; the final search applies the
+        # actual PO record rules and the active company selection, without sudo.
+        native_line_ids = self.product_line_ids.purchase_order_line_id.ids
+        return orders.search([
+            ('company_id', 'in', self.env.companies.ids),
+            '|', ('order_line', 'in', native_line_ids),
+            ('vataga_origin_approval_ids', 'in', self.ids),
+        ])
+
+    @api.depends('approval_type', 'product_line_ids.purchase_order_line_id.order_id',
+                 'vataga_origin_purchase_order_ids')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
+    def _compute_purchase_order_count(self):
+        purchase = self.filtered(lambda request: request.approval_type == 'purchase')
+        other = self - purchase
+        if other:
+            super(ApprovalRequest, other)._compute_purchase_order_count()
+        for request in purchase:
+            request.purchase_order_count = len(request._vataga_related_purchase_orders())
+
+    def action_open_purchase_orders(self):
+        self.ensure_one()
+        if self.approval_type != 'purchase':
+            return super().action_open_purchase_orders()
+        orders = self._vataga_related_purchase_orders()
+        # Keep the native action's title, context and view contract/extensions.
+        action = dict(super().action_open_purchase_orders())
+        action['domain'] = [('id', 'in', orders.ids)]
+        action.pop('res_id', None)
+        return action
 
     @api.model
     def _setup_complete(self):
