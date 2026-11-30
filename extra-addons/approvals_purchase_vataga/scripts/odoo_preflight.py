@@ -16,7 +16,8 @@ def preflight(env):
     required = {
         'approval.request': ['approval_type', 'category_id', 'request_owner_id', 'request_status',
                              'product_line_ids', 'automated_sequence', 'name', 'reference',
-                             'date_start', 'date_end', 'partner_id', 'create_uid', 'company_id'],
+                             'date_start', 'date_end', 'partner_id', 'create_uid', 'company_id',
+                             'purchase_order_count'],
         'approval.product.line': ['approval_request_id', 'product_id', 'description',
                                   'quantity', 'product_uom_id', 'purchase_order_line_id'],
         'approval.category': ['approval_type', 'automated_sequence'],
@@ -65,7 +66,8 @@ def preflight(env):
                                           if hasattr(env['approval.product.line'], '_get_seller_id') else None)
     report['rfq_mro'] = []
     for model_name, names in (
-        ('approval.request', ('action_create_purchase_orders',)),
+        ('approval.request', ('action_create_purchase_orders', '_compute_purchase_order_count',
+                              'action_open_purchase_orders')),
         ('approval.product.line', ('_get_purchase_orders_domain', '_get_seller_id')),
     ):
         for cls in type(env[model_name]).__mro__:

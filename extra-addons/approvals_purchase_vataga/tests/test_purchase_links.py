@@ -53,8 +53,11 @@ class TestPurchaseLinks(PurchaseApprovalCase):
         plain = second.copy()
         self.assertFalse(plain.vataga_origin_approval_ids)
         self.assert_orders(request, orders | first | second)
+        second.button_cancel()  # ERP-UA requires cancellation before deletion
+        self.assert_orders(request, orders | first | second)
         second.unlink()  # TEST-only fixture; no manual cache invalidation
         self.assert_orders(request, orders | first)
+        first.button_cancel()
         first.unlink()
         self.assert_orders(request, orders)
         self.assertEqual(request.product_line_ids.purchase_order_line_id.ids, original_links)
@@ -110,9 +113,13 @@ class TestPurchaseLinks(PurchaseApprovalCase):
 
     def test_other_approval_types_keep_native_count_and_action(self):
         request, orders = self.original()
-        special = self.special(orders)
         # New isolated fixture only; ordinary requests use the native methods.
-        ordinary = self.request(category=self.other_category)
+        ordinary = self.approve(self.request(category=self.other_category, user=self.catalog_buyer))
         self.assertEqual(ordinary.purchase_order_count, 0)
         self.assertEqual(ordinary.action_open_purchase_orders()['domain'], [('id', 'in', [])])
-        self.assertNotIn(special.id, ordinary.action_open_purchase_orders()['domain'][0][2])
+        ordinary.product_line_ids.write({'purchase_order_line_id': orders.order_line[0].id})
+        self.assert_orders(ordinary, orders)
+        special = self.special(orders)
+        self.assertIn(ordinary, special.vataga_origin_approval_ids)
+        self.assert_orders(ordinary, orders)  # native behavior ignores reverse-only copy
+        self.assert_orders(request, orders | special)
