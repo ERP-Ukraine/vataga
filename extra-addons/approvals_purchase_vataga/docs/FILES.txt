@@ -18,6 +18,7 @@ extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_6_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_7_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_8_RU.md
+extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_9_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_ROLES_UK.md
 extra-addons/approvals_purchase_vataga/docs/USER_GUIDE_UK.md
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/CON01-after.txt
@@ -51,6 +52,7 @@ extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/export-verified.
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/final-runtime.txt
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/original-copy-compare.txt
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/registry-v8.xlsx
+extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_9/acceptance.json
 extra-addons/approvals_purchase_vataga/docs/screenshots/registry-after-1036.jpg
 extra-addons/approvals_purchase_vataga/docs/screenshots/registry-after-1440.jpg
 extra-addons/approvals_purchase_vataga/docs/screenshots/registry-after-1920.jpg
@@ -115,6 +117,7 @@ extra-addons/approvals_purchase_vataga/tests/portable/test_install_diagnostic.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_odoo_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_policy.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_production_studio_xml.py
+extra-addons/approvals_purchase_vataga/tests/portable/test_purchase_links.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_registry_layout.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_rfq_projection.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_studio_fields.py
@@ -124,6 +127,7 @@ extra-addons/approvals_purchase_vataga/tests/portable/test_v8_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_workflow_bridge.py
 extra-addons/approvals_purchase_vataga/tests/test_production_studio.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_approval.py
+extra-addons/approvals_purchase_vataga/tests/test_purchase_links.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_registry.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_rfq.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_rpc.py

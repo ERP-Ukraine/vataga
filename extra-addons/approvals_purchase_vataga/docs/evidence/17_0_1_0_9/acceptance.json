@@ -1,0 +1,118 @@
+{
+  "version": "17.0.1.0.9",
+  "date": "2026-11-30",
+  "scope": "Current authorized staging browser session only; no impersonation",
+  "runtime_commit": "296971f71c38b1edbda2d71d9459327a932d6042",
+  "actions": {
+    "run": 46445761016,
+    "number": 510,
+    "conclusion": "success",
+    "erp_build": 4001,
+    "erp_state": "running"
+  },
+  "acceptance": {
+    "total": 17,
+    "pass": 16,
+    "fail": 0,
+    "blocked": 1,
+    "blocked_cases": [
+      "PO11 real denied-role / multi-company negative runtime"
+    ]
+  },
+  "runtime_facts": {
+    "version": "17.0.1.0.9",
+    "state": "installed",
+    "uid": 64,
+    "companies": [
+      1
+    ],
+    "example_number": "VPR/2026/000028",
+    "example_count": 3,
+    "example_opened": [
+      [
+        15180,
+        "P14931"
+      ],
+      [
+        15179,
+        "P14930"
+      ],
+      [
+        15178,
+        "P14929"
+      ]
+    ],
+    "example_write_dates_unchanged": true,
+    "example_native_ids": [
+      15178,
+      15179
+    ],
+    "test_matrix": [
+      [
+        2087,
+        "TEST-VATAGA-APPROVALS-UAT9 ONE",
+        1,
+        [
+          15181
+        ]
+      ],
+      [
+        2089,
+        "TEST-VATAGA-APPROVALS-UAT9 ORDINARY",
+        1,
+        [
+          15182
+        ]
+      ],
+      [
+        2088,
+        "TEST-VATAGA-APPROVALS-UAT9 TWO",
+        3,
+        [
+          15184,
+          15183,
+          15182
+        ]
+      ],
+      [
+        2086,
+        "TEST-VATAGA-APPROVALS-UAT9 ZERO",
+        0,
+        []
+      ]
+    ],
+    "deleted_test_copy": true,
+    "plain_sources": [],
+    "count_store": false,
+    "count_sudo": false
+  },
+  "supplemental_reports": [
+    {
+      "case": "TEST-same-environment-cache-and-guard",
+      "observed": "Недійсна операція\nЗакрити\n\nPASS cache counts=(3, 4, 4, 3) no manual invalidation; action=[15184, 15183, 15182] audit and agreed lines unchanged; RFQ repeat rejected. This probe is rolled back."
+    },
+    {
+      "case": "history-and-plain-copy",
+      "observed": "Недійсна операція\nЗакрити\n\nHistory [(2073, 'TESTHIST800001', 1, [(15173, 'P14924', [])], True), (2074, 'TESTHIST800002', 1, [(15173, 'P14924', [])], True), (2049, 'VPR/2026/000022', 1, [(15155, 'P14906', [])], True)] ordinary_copy=([], []) scope=[1]"
+    },
+    {
+      "case": "other-approval-native-super",
+      "observed": "TEST ordinary native super PASS\n{'request': 2089, 'native_order': 15182, 'counts': (0, 1, 1, 4), 'copy_sources': [2089, 2088], 'purchase_after_delete': 3, 'ordinary_after_delete': 1}"
+    },
+    {
+      "case": "inverse-write-guard",
+      "observed": "Недійсна операція\nЗакрити\n\nPASS inverse relation write rejected: Службові ознаки заявки не можна змінювати вручну. count=3"
+    }
+  ],
+  "local": {
+    "portable_pass": 97,
+    "url_pass": 16,
+    "python_parsed": 50,
+    "xml_parsed": 11,
+    "js_syntax_pass": 8,
+    "enterprise_collected": 104,
+    "enterprise_executed": 0
+  },
+  "previous_blockers": "Unchanged: full Enterprise execution/source, first Install, production Studio runtime, true concurrency, other roles and mobile runtime. Not counted as passed.",
+  "screenshots": "Original example JPEGs retained locally and delivered to the user; not published to Git."
+}
