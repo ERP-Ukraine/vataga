@@ -25,3 +25,4 @@ from . import production_case_stock_guards
 from . import production_unit
 from . import production_unit_scan
 from . import production_unit_stock
+from . import production_unit_continuation

@@ -99,6 +99,199 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         move._action_confirm(merge=False)
         return move
 
+    def _unit_continue_order(self, original, units, *, post=True):
+        production = self.env['mrp.production'].create({'product_id': original.product_id.id,
+            'product_qty': len(units), 'product_uom_id': original.product_uom_id.id,
+            'picking_type_id': original.picking_type_id.id, 'bom_id': original.bom_id.id})
+        production.action_confirm()
+        checks = production._quality_matrix_checks()
+        for point in original.quality_quarantine_point_ids - checks.point_id:
+            checks |= self._create_check_for_point(point, production_id=production.id,
+                workorder_id=production.workorder_ids.id, product_id=production.product_id.id,
+                company_id=production.company_id.id)
+        production.action_prepare_unit_continuation()
+        for unit in units.sorted('suffix', reverse=True):
+            production.move_raw_ids.select_physical_unit(unit.code)
+        production.write({'lot_producing_id': units.lot_id.id, 'qty_producing': len(units)})
+        if post:
+            production.button_mark_done()
+            for check in checks:
+                check.get_measurement_matrix_data()
+        return production, checks, original._quality_quarantine_location(), original.picking_type_id.warehouse_id.lot_stock_id
+
+    def test_unit_continuation_keeps_identity_lot_and_initial_history_across_three_mos(self):
+        original, units, quarantine, stock = self._unit_released_order(quantity=2)
+        first_source, first_release, codes = units.source_line_id, units.release_line_id, units.mapped('code')
+        original_check = original._quality_matrix_checks()
+        count = self.env['quality.production.unit'].search_count([('product_id', '=', original.product_id.id)])
+        previous = original
+        for _step in range(2):
+            continued, checks, _q, _s = self._unit_continue_order(previous, units)
+            self.assertFalse(continued.quality_unit_ids)
+            self.assertEqual(continued._quality_scope_units(), units)
+            self.assertEqual(units.lot_id, continued.lot_producing_id)
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock,
+                lot_id=units.lot_id), 0)
+            for check in checks:
+                check.action_prepare_unit_labels()
+                self._unit_scan(check, units)
+                check.do_pass()
+            self.assertEqual(continued.quality_disposition_ids.released_qty, 2)
+            movements = units.movement_line_ids
+            continued.button_mark_done()
+            self.assertEqual(units.movement_line_ids, movements)
+            previous = continued
+        self.assertEqual((units.source_line_id, units.release_line_id, units.mapped('code')),
+                         (first_source, first_release, codes))
+        self.assertEqual(original_check.quality_state, 'pass')
+        self.assertEqual(self.env['quality.production.unit'].search_count([('product_id', '=', original.product_id.id)]), count)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock, lot_id=units.lot_id), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine, lot_id=units.lot_id), 0)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            continued.write({'lot_producing_id': False})
+
+    def test_unit_continuation_serial_is_conserved_without_changing_tracking(self):
+        original, units, _q, stock = self._unit_released_order(quantity=1, tracking='serial')
+        previous = original
+        for _step in range(2):
+            continued, checks, _q, _s = self._unit_continue_order(previous, units)
+            self._unit_scan(checks, units)
+            checks.do_pass()
+            self.assertEqual(continued.quality_disposition_ids.released_qty, 1)
+            self.assertEqual(continued.move_raw_ids.move_line_ids.lot_id, original.lot_producing_id)
+            previous = continued
+        self.assertEqual((len(units), units.product_id.tracking, units.production_id), (1, 'serial', original))
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock, lot_id=units.lot_id), 1)
+
+    def test_unit_continuation_cannot_forge_mode_or_change_physical_lot(self):
+        original, units, quarantine, stock = self._unit_released_order(quantity=2)
+        injected = self.env['mrp.production'].with_context(default_quality_unit_continuation=True,
+            default_quality_continued_unit_ids=[Command.set(units.ids)]).create({
+                'product_id': original.product_id.id, 'product_qty': 2,
+                'product_uom_id': original.product_uom_id.id, 'picking_type_id': original.picking_type_id.id})
+        self.assertFalse(injected.quality_unit_continuation)
+        self.assertFalse(injected.quality_continued_unit_ids)
+        continued, _checks, _q, _s = self._unit_continue_order(original, units, post=False)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            continued.with_context(quality_vataga_unit_continuation=True).write({'quality_continued_unit_ids': [Command.set(units.ids)]})
+        foreign = units.lot_id.copy({'name': 'Not the same physical lot'})
+        continued.lot_producing_id = foreign
+        with self.assertRaises(UserError), self.cr.savepoint():
+            continued.button_mark_done()
+        self.assertNotEqual(continued.state, 'done')
+        self.assertEqual(sum(self.env['stock.quant']._gather(original.product_id, stock,
+            lot_id=units.lot_id, strict=True).mapped('quantity')), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=foreign), 0)
+
+    def test_unit_continuation_partial_fail_keeps_old_bad_and_scraps_only_new_bad(self):
+        original, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
+        original_snapshot = original.quality_disposition_ids.snapshot
+        continued, check, _q, _s = self._unit_continue_order(original, units[:2])
+        self._unit_scan(check, units[:2], failed=units[1].ids)
+        check.do_fail()
+        disposition = continued.quality_disposition_ids
+        self.assertEqual((disposition.produced_qty, disposition.released_qty, disposition.remaining_qty), (2, 1, 1))
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock,
+            lot_id=units.lot_id), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 3)
+        alert = self._stage_c_approve(continued.quality_production_case_ids)
+        alert.action_execute_board_quarantine()
+        operation = alert.production_residual_operation_ids
+        self.assertEqual(operation.quantity, 1)
+        self.assertEqual(operation.scrap_id.move_ids.move_line_ids.quality_unit_ids, units[1])
+        self.assertEqual(units[1].state, 'scrapped')
+        self.assertEqual(units[3:].mapped('state'), ['active', 'active'])
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 2)
+        alert.action_execute_board_quarantine()
+        self.assertEqual(alert.production_residual_operation_ids, operation)
+        self.assertEqual(original.quality_disposition_ids.snapshot, original_snapshot)
+        self.assertEqual((original._quality_matrix_checks().quality_state, check.quality_state), ('fail', 'fail'))
+        old_alert = self._stage_c_approve(original.quality_production_case_ids)
+        old_alert.action_execute_board_quarantine()
+        self.assertEqual(old_alert.production_residual_operation_ids.quantity, 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 0)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock,
+            lot_id=units.lot_id), 2)
+
+    def _unit_unidentified_quarantine_receipt(self, production, quarantine):
+        # Real native movement emulates an independent, unlabelled receipt.
+        # The private quarantine token belongs only to this isolated fixture.
+        move = self.env['stock.move'].with_context(**{
+            QUARANTINE_CONTEXT: QUARANTINE_OPERATION}).create({
+                'name': 'Independent unidentified quarantine receipt', 'product_id': production.product_id.id,
+                'product_uom': production.product_uom_id.id, 'product_uom_qty': 1,
+                'location_id': self.env.ref('stock.stock_location_suppliers').id,
+                'location_dest_id': quarantine.id, 'company_id': production.company_id.id})
+        move._action_confirm(merge=False)
+        move.move_line_ids.unlink()
+        move.write({'move_line_ids': [Command.create(dict(move._prepare_move_line_vals(quantity=1),
+            lot_id=production._quality_scope_units().lot_id.id))], 'picked': True})
+        move._action_done()
+        return move
+
+    def test_unit_continuation_unidentified_quant_blocks_release_and_residual_execution(self):
+        original, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
+        alert = self._stage_c_approve(original.quality_production_case_ids)
+        self._unit_unidentified_quarantine_receipt(original, quarantine)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.action_execute_board_quarantine()
+        self.assertFalse(alert.production_residual_operation_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 3)
+        continued, check, _q, _s = self._unit_continue_order(original, units[:2])
+        self._unit_scan(check, units[:2])
+        check.do_pass()
+        self.assertEqual(check.quality_state, 'pass')
+        self.assertFalse(continued.quality_disposition_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock,
+            lot_id=units.lot_id), 1)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 5)
+
+    def test_unit_continuation_legacy_origin_proofs_require_no_invented_backfill(self):
+        original, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
+        from ..models.production_unit_identity import identity_context
+        # Emulate the exact .60-.63 representation in an isolated transaction:
+        # canonical source/release pointers exist; newer cursor/M2M do not.
+        units.with_context(identity_context(self.env)).write({'current_line_id': False})
+        lines = units.source_line_id | units.release_line_id
+        self.cr.execute('DELETE FROM quality_unit_move_line_rel WHERE line_id IN %s', [tuple(lines.ids)])
+        self.env.invalidate_all()
+        continued, check, _q, _s = self._unit_continue_order(original, units[:2])
+        self._unit_scan(check, units[:2], failed=units[1].ids)
+        check.do_fail()
+        self.assertEqual(continued.quality_disposition_ids.released_qty, 1)
+        self.assertFalse(original.move_finished_ids.move_line_ids.quality_unit_ids)
+        self.assertEqual(units.production_id, original)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock,
+            lot_id=units.lot_id), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 3)
+
+    def test_unit_continuation_same_sku_cannot_manufacture_replacement_ids(self):
+        original, units, quarantine, stock = self._unit_released_order(quantity=2)
+        production = self.env['mrp.production'].create({'product_id': original.product_id.id,
+            'product_qty': 2, 'product_uom_id': original.product_uom_id.id,
+            'picking_type_id': original.picking_type_id.id})
+        production.action_confirm()
+        move = self.env['stock.move'].create(production._get_move_raw_values(
+            original.product_id, 2, original.product_uom_id))
+        move._action_confirm(merge=False)
+        for unit in units:
+            move.select_physical_unit(unit.code)
+        production.write({'qty_producing': 2, 'lot_producing_id': units.lot_id.id})
+        with self.assertRaisesRegex(UserError, 'явного режиму'), self.cr.savepoint():
+            production.button_mark_done()
+        self.assertFalse(production._quality_scope_units())
+        self.assertEqual(sum(self.env['stock.quant']._gather(original.product_id, stock,
+            lot_id=units.lot_id, strict=True).mapped('quantity')), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine,
+            lot_id=units.lot_id), 0)
+
     def test_unit_stock_reservation_and_pick_are_explicit_and_idempotent(self):
         production, units, _q, stock = self._unit_released_order()
         move = self._unit_consume_move(production)

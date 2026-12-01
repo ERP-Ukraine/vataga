@@ -101,10 +101,17 @@
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="quality_unit_ids" invisible="1" groups="quality.group_quality_user,stock.group_stock_user"/>
+                <field name="quality_continued_unit_ids" invisible="1" groups="quality.group_quality_user,stock.group_stock_user"/>
                 <button name="action_open_quality_units" type="object" class="oe_stat_button" icon="fa-qrcode"
-                        groups="quality.group_quality_user,stock.group_stock_user" invisible="not quality_unit_ids">
+                        groups="quality.group_quality_user,stock.group_stock_user" invisible="not quality_unit_ids and not quality_continued_unit_ids">
                     <div class="o_stat_info"><span class="o_stat_text">Вироби ВТК</span></div>
                 </button>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <field name="quality_unit_identity_enabled" invisible="1"/>
+                <field name="quality_unit_continuation" invisible="1"/>
+                <button name="action_prepare_unit_continuation" type="object" string="Продовжити обробку наявних виробів"
+                    groups="stock.group_stock_user" invisible="not quality_unit_identity_enabled or quality_unit_continuation or state != 'confirmed' or move_raw_ids"/>
             </xpath>
         </field>
     </record>

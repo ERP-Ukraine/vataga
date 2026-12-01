@@ -13,6 +13,7 @@ PRODUCTION_DISPOSITION_CONTEXT = 'quality_vataga_production_disposition'
 PRODUCTION_DISPOSITION_OPERATION = object()
 
 REASONS = {
+    'unit_stock_proof_required': 'Фізичні ID не мають повного підтвердження фактичного залишку карантину.',
     'parent_trace_required': 'Відскануйте фактично спожиті деталі для кожного нового фізичного виробу.',
     'missing_scope': 'Немає повного фактичного випуску та обов’язкових QCP.',
     'invalid_source': 'Неоднозначна або неціла фактична кількість.',

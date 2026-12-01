@@ -45,9 +45,12 @@ def check_residual_stock(env, scopes, *, lock=False):
             quants.flush_recordset()
             env.cr.execute('SELECT id FROM stock_quant WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(quants.ids)])
             quants.invalidate_recordset()
+        identified = bool(scope.get('unit_stock_proven'))
+        if identified:
+            source.move_id.production_id._quality_verify_residual_units(source, scope)
         if (any(quant.reserved_quantity or (quant.quantity and (quant.owner_id or quant.package_id))
                 or quant.quantity < 0 for quant in quants)
-                or not isclose(sum(quants.mapped('quantity')), quantity, rel_tol=0, abs_tol=1e-9)):
+                or (not identified and not isclose(sum(quants.mapped('quantity')), quantity, rel_tol=0, abs_tol=1e-9))):
             raise UserError(_('Фактичний карантин має точно відповідати залишку без резерву, власника та пакування.'))
 
 

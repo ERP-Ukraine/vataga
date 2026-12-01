@@ -64,6 +64,24 @@ class TestProductionResidualPlan(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan()
 
+    def test_shared_quarantine_requires_exact_confirmed_bad_physical_ids(self):
+        self.snapshot['plan']['lots'][0]['bad_unit_ids'] = [104, 105]
+        self.sources[0].update(exclusive=False, unit_stock_proven=True, held_unit_ids=[104, 105])
+        scope = self.plan()[0]
+        self.assertEqual((scope['quantity'], scope['held_unit_ids']), (2, [104, 105]))
+        self.sources[0]['held_unit_ids'] = [101, 105]
+        with self.assertRaises(ValueError):
+            self.plan()
+
+    def test_legacy_unique_approved_scope_keeps_its_canonical_shape(self):
+        before = self.plan()
+        self.snapshot['plan']['lots'][0]['bad_unit_ids'] = [104, 105]
+        self.sources[0].update(unit_stock_proven=True, held_unit_ids=[104, 105])
+        self.assertEqual(self.plan(), before)
+        self.sources[0].update(exclusive=True, unit_stock_proven=False, held_unit_ids=[104, 105])
+        with self.assertRaises(ValueError):
+            self.plan()
+
     def test_owner_and_package_are_held(self):
         for key in ('owner_id', 'package_id'):
             self.sources[0][key] = self.snapshot['sources'][0][key] = 7

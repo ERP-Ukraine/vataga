@@ -10,7 +10,7 @@ from collections import defaultdict
 
 
 def plan_production_release(sources, checks, required_points, tracking, *, unit_sources=None,
-                            require_unit_identity=False, parent_trace_complete=True):
+                            require_unit_identity=False, parent_trace_complete=True, require_stock_unit_proof=False):
     result = {'ready': False, 'produced': 0, 'good': 0, 'bad': 0, 'unidentified': 0,
               'allocations': {}, 'reasons': [], 'lots': []}
 
@@ -94,6 +94,10 @@ def plan_production_release(sources, checks, required_points, tracking, *, unit_
         for source in sources:
             if sum(item['source_id'] == source['id'] for item in units.values()) != source['quantity']:
                 return stop('invalid_unit_identity')
+            if require_stock_unit_proof and (not source.get('unit_stock_proven')
+                    or set(source.get('held_unit_ids', [])) != {
+                        key for key, item in units.items() if item['source_id'] == source['id']}):
+                return stop('unit_stock_proof_required')
         for lot, lot_checks in by_check.items():
             expected = {key for key, item in units.items() if item.get('lot_id') == lot}
             for check in lot_checks.values():
@@ -124,9 +128,12 @@ def plan_production_release(sources, checks, required_points, tracking, *, unit_
                 good, bad = len(permitted), len(failed)
                 for line in lines:
                     allowed = sorted(key for key in permitted if units[key]['source_id'] == line['id'])
-                    # Physical-label metadata alone does not relax the existing
-                    # stock provenance guard for a shared quarantine key.
-                    if allowed and len(allowed) != line['quantity'] and not line.get('exclusive'):
+                    # Only a runtime proof of current ID coverage AND native
+                    # quants can distinguish receipts sharing one quarantine key.
+                    covered_source = {key for key, item in units.items() if item['source_id'] == line['id']}
+                    stock_proven = (line.get('unit_stock_proven')
+                                    and set(line.get('held_unit_ids', [])) == covered_source)
+                    if allowed and len(allowed) != line['quantity'] and not (line.get('exclusive') or stock_proven):
                         return stop('shared_quarantine_identity')
                     if (allowed and len(allowed) != line['quantity']
                             and not line.get('partial_representable', False)):

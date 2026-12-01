@@ -57,6 +57,21 @@ class TestProductionUnitPlan(unittest.TestCase):
         self.assertFalse(result['allocations'])
         self.assertEqual(result['lots'][0]['bad_unit_ids'], [101, 102, 103, 104, 105])
 
+    def test_shared_key_requires_actual_native_stock_coverage(self):
+        checks = [self.check(1, [101, 102, 103, 104, 105], [104, 105])]
+        source = dict(self.sources[0], exclusive=False)
+        self.assertFalse(self.plan(checks, sources=[source])['ready'])
+        source.update(unit_stock_proven=True, held_unit_ids=[101, 102, 103, 104, 105])
+        self.assertEqual(self.plan(checks, sources=[source])['allocations'], {1: 3})
+        source['held_unit_ids'] = [101, 102, 103, 104, 999]
+        self.assertFalse(self.plan(checks, sources=[source])['ready'])
+
+    def test_runtime_stock_proof_cannot_be_replaced_by_exclusive_metadata(self):
+        checks = [self.check(1, [101, 102, 103, 104, 105])]
+        result = plan_production_release(self.sources, checks, [1], 'lot', unit_sources=self.units,
+            require_unit_identity=True, require_stock_unit_proof=True)
+        self.assertEqual(result['reasons'], ['unit_stock_proof_required'])
+
     def test_pending_measurement_blocks_all_units(self):
         check = self.check(1, [101, 102, 103, 104, 105], [105])
         check['samples'][0].update(complete=False, result='pending')

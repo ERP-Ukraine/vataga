@@ -76,6 +76,14 @@ class ProductionUnitStock(models.Model):
         # Existing .60-.63 identities retain their proven original references.
         return self.current_line_id or self.release_line_id or self.source_line_id
 
+    def _receipt_line_for(self, production):
+        self.ensure_one()
+        if production == self.production_id:
+            return self.source_line_id
+        return self.movement_line_ids.filtered(lambda line: line.state == 'done'
+            and line.move_id.production_id == production and line.product_id == self.product_id
+            and line.lot_id == self.lot_id and line.quantity > 0)
+
     def _check_stock_selection(self, move, line=False):
         self.ensure_one()
         source = self._current_stock_line()
@@ -423,8 +431,8 @@ class UnitGenealogyProduction(models.Model):
     def _quality_disposition_options(self, receipts, checks, sources, facts):
         result = super()._quality_disposition_options(receipts, checks, sources, facts)
         parents = self.move_raw_ids.filtered(lambda move: move.state == 'done').move_line_ids.quality_unit_ids
-        if self.quality_unit_identity_enabled and parents:
-            children = self.sudo().quality_unit_ids
+        if self.quality_unit_identity_enabled and parents and not self.quality_unit_continuation:
+            children = self.sudo()._quality_scope_units()
             if (not children or any(not unit.parent_ids or unit.parent_ids - parents for unit in children)
                     or children.parent_ids != parents):
                 result['parent_trace_complete'] = False

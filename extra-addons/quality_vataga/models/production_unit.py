@@ -100,13 +100,15 @@ class ProductionUnit(models.Model):
         # Odoo serialization retry obtains a fresh snapshot, also across MOs.
         lot.sudo().write({'write_date': fields.Datetime.now()})
         lot.flush_recordset(['write_date'])
-        units = self.sudo().search([('production_id', '=', production.id), ('lot_id', '=', lot.id)])
+        units = production.sudo()._quality_scope_units().filtered(lambda unit: unit.lot_id == lot)
         if units:
             if len(units) != count or any(unit.state != 'active' for unit in units):
                 raise UserError(_('Набір етикеток вже зафіксовано. Кількість або стан виробів змінилися.'))
             return units
         if not create:
             return units
+        if production.quality_unit_continuation:
+            raise UserError(_('Для продовження використовуються лише реально спожиті ID, без нових етикеток.'))
         if check.quality_state != 'none' or any(check.sample_ids.mapped('unit_id')):
             raise UserError(_('Не створюйте фізичні відповідності для завершеного історичного контролю.'))
         if self.sudo().search_count([('production_id', '=', production.id), ('lot_id', '!=', lot.id)], limit=1):
@@ -162,6 +164,9 @@ class ProductionUnitIdentity(models.Model):
     quality_unit_identity_enabled = fields.Boolean(readonly=True, copy=False)
     quality_unit_ids = fields.One2many('quality.production.unit', 'production_id', string='Вироби ВТК', readonly=True)
 
+    def _quality_scope_units(self):
+        return self.quality_unit_ids
+
     def action_open_quality_units(self):
         self.ensure_one()
         self.check_access_rights('read')
@@ -169,7 +174,7 @@ class ProductionUnitIdentity(models.Model):
         self.env['quality.production.unit'].check_access_rights('read')
         return {'type': 'ir.actions.act_window', 'name': _('Вироби ВТК'),
                 'res_model': 'quality.production.unit', 'view_mode': 'tree,form',
-                'domain': [('production_id', '=', self.id)],
+                'domain': [('id', 'in', self._quality_scope_units().ids)],
                 'context': dict(self.env.context, create=False)}
 
     @api.model_create_multi
@@ -200,7 +205,7 @@ class ProductionUnitIdentity(models.Model):
     def _quality_disposition_options(self, receipts, checks, sources, facts):
         if not self.quality_unit_identity_enabled:
             return super()._quality_disposition_options(receipts, checks, sources, facts)
-        records = self.sudo().quality_unit_ids
+        records = self.sudo()._quality_scope_units()
         unit_sources = []
         for source in sources:
             matching = [item for item in sources if item['lot_id'] == source['lot_id']]
@@ -208,10 +213,11 @@ class ProductionUnitIdentity(models.Model):
             # Never assign individual labels between multiple physical receipt
             # lines by row order. That requires a separate explicit allocation.
             if (len(matching) != 1 or len(pool) != source['quantity'] or source['owner_id']
-                    or source['package_id'] or any(item.source_line_id and item.source_line_id.id != source['id']
+                    or source['package_id'] or any(item._receipt_line_for(self) and item._receipt_line_for(self).id != source['id']
                                                   for item in pool)):
                 return {'unit_sources': [], 'require_unit_identity': True}
-            pool.with_context(identity_context(self.env)).write({'source_line_id': source['id']})
+            if not self.quality_unit_continuation:
+                pool.with_context(identity_context(self.env)).write({'source_line_id': source['id']})
             from .production_unit_stock import unit_allocation_context
             source_record = self.env['stock.move.line'].sudo().browse(source['id'])
             if source_record.quality_unit_ids and source_record.quality_unit_ids != pool:
@@ -219,8 +225,8 @@ class ProductionUnitIdentity(models.Model):
             if not source_record.quality_unit_ids:
                 source_record.with_context(unit_allocation_context(self.env, quarantine=True)).write({
                     'quality_unit_ids': [Command.set(pool.ids)]})
-            unit_sources.extend({'id': item.id, 'lot_id': item.lot_id.id, 'source_id': item.source_line_id.id,
-                                 'state': 'quarantine' if item.state == 'active' and not item.release_line_id
+            unit_sources.extend({'id': item.id, 'lot_id': item.lot_id.id, 'source_id': source['id'],
+                                 'state': 'quarantine' if item.state == 'active' and item._current_stock_line() == source_record
                                  else item.state} for item in pool)
         return {'unit_sources': unit_sources, 'require_unit_identity': True}
 
@@ -228,20 +234,21 @@ class ProductionUnitIdentity(models.Model):
         if not self.quality_unit_identity_enabled:
             return super()._quality_record_unit_release(releases, plan)
         for source_id, unit_ids in plan.get('unit_allocations', {}).items():
-            units = self.sudo().quality_unit_ids.filtered(lambda item: item.id in unit_ids)
+            units = self.sudo()._quality_scope_units().filtered(lambda item: item.id in unit_ids)
             source = self.env['stock.move.line'].sudo().browse(source_id)
             lines = releases.filtered(lambda move: move.quality_held_move_id == source.move_id
                                       and move.state == 'done').move_line_ids.filtered(
                 lambda line: line.lot_id == source.lot_id and line.quantity > 0)
-            if (len(units) != len(unit_ids) or len(lines) != 1 or units.source_line_id != source
-                    or any(item.release_line_id or item.state != 'active' for item in units)
+            if (len(units) != len(unit_ids) or len(lines) != 1
+                    or any(item._receipt_line_for(self) != source or item._current_stock_line() != source
+                           or item.state != 'active' for item in units)
                     or lines.location_id != source.location_dest_id
                     or lines.product_id != source.product_id or lines.company_id != source.company_id
                     or lines.owner_id or lines.package_id or lines.result_package_id
                     or lines.product_uom_id._compute_quantity(lines.quantity, self.env.ref('uom.product_uom_unit'),
                                                               round=False) != len(units)):
                 raise UserError(_('Проведений випуск не відповідає підтвердженим фізичним виробам.'))
-            units.with_context(identity_context(self.env)).write({'release_line_id': lines.id})
+            units.filtered(lambda unit: not unit.release_line_id).with_context(identity_context(self.env)).write({'release_line_id': lines.id})
             # Native movements are already done and were checked above. These
             # links describe their physical coverage; they do not move stock.
             from .production_unit_stock import unit_allocation_context
@@ -263,7 +270,7 @@ class SampleUnitIdentity(models.Model):
         unit = self.env['quality.production.unit'].sudo().browse(unit_id).exists()
         check = self.quality_check_id
         if (not unit or check.quality_state != 'none' or not check.production_id.quality_unit_identity_enabled
-                or unit.production_id != check.production_id or unit.lot_id != check.automatic_sample_lot_id
+                or unit not in check.production_id._quality_scope_units() or unit.lot_id != check.automatic_sample_lot_id
                 or unit.state != 'active' or (self.unit_id and self.unit_id != unit)
                 or (not self.unit_id and self._has_entered_results())):
             raise UserError(_('Етикетка не відповідає порожньому зразку поточної операції, партії або стану виробу.'))
@@ -380,10 +387,11 @@ class ProductionResidualUnitRetirement(models.Model):
                 continue
             plan = operation.disposition_id.snapshot['plan']
             bad_ids = set(key for lot in plan['lots'] for key in lot.get('bad_unit_ids', []))
-            units = production.sudo().quality_unit_ids.filtered(
-                lambda item: item.id in bad_ids and item.source_line_id == operation.source_line_id)
+            units = production.sudo()._quality_scope_units().filtered(
+                lambda item: item.id in bad_ids and item._receipt_line_for(production) == operation.source_line_id)
             lines = operation.scrap_id.move_ids.move_line_ids.filtered(lambda line: line.quantity > 0)
-            if (len(units) != operation.quantity or any(item.state != 'active' or item.release_line_id for item in units)
+            if (len(units) != operation.quantity or any(item.state != 'active'
+                    or item._current_stock_line() != operation.source_line_id for item in units)
                     or operation.scrap_id.state != 'done' or len(lines) != 1
                     or lines.lot_id != units.lot_id or lines.location_id != operation.source_line_id.location_dest_id
                     or lines.product_id != production.product_id or lines.company_id != production.company_id

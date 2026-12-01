@@ -43,7 +43,14 @@ def residual_scope(snapshot, current_sources, released, tracking):
         if not remaining:
             continue
         lot_id = source.get('lot_id') or 0
-        if lot_id in seen or not actual.get('exclusive') or source.get('package_id') or source.get('owner_id'):
+        bad_ids = lots.get(lot_id, {}).get('bad_unit_ids', [])
+        held_ids = actual.get('held_unit_ids', [])
+        unit_proven = (actual.get('unit_stock_proven') and len(bad_ids) == remaining
+                       and len(set(bad_ids)) == len(bad_ids) and set(held_ids) == set(bad_ids)
+                       and all(isinstance(key, int) and not isinstance(key, bool) and key > 0 for key in bad_ids))
+        if bad_ids and not unit_proven:
+            raise ValueError('unproven_unit_stock')
+        if lot_id in seen or not (actual.get('exclusive') or unit_proven) or source.get('package_id') or source.get('owner_id'):
             raise ValueError('ambiguous_identity')
         if tracking != 'none' and not lot_id:
             raise ValueError('ambiguous_identity')
@@ -53,7 +60,13 @@ def residual_scope(snapshot, current_sources, released, tracking):
         if lot.get('unidentified') or lot.get('quantity') != quantity or lot.get('bad') != remaining:
             raise ValueError('unproven_bad')
         seen.add(lot_id)
-        scopes.append(dict(source, quantity=remaining))
+        scope = dict(source, quantity=remaining)
+        if unit_proven and (not actual.get('exclusive') or source.get('unit_stock_proven')):
+            scope.update(unit_stock_proven=True, held_unit_ids=sorted(held_ids))
+        else:
+            scope.pop('unit_stock_proven', None)
+            scope.pop('held_unit_ids', None)
+        scopes.append(scope)
     if total != plan.get('produced') or sum(s['quantity'] for s in scopes) != plan.get('bad'):
         raise ValueError('unproven_bad')
     if not scopes:
