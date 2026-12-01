@@ -79,10 +79,12 @@
     <template id="production_unit_labels">
         <t t-call="web.basic_layout">
             <t t-foreach="docs" t-as="unit">
-                <div class="page" style="font-size: 8px; line-height: 1.1; text-align: center;">
+                <div class="page" t-att-style="'font-size:8px;line-height:1.1;text-align:center;page-break-inside:avoid;page-break-after:%s;' % ('auto' if unit_last else 'always')">
                     <strong t-field="unit.name" style="font-size: 11px;"/>
                     <div t-field="unit.product_id"/>
-                    <span t-field="unit.code" t-options="{'widget': 'barcode', 'symbology': 'QR', 'width': 90, 'height': 90, 'img_style': 'width:20mm;height:20mm;'}"/>
+                    <div style="height:22mm;">
+                        <span t-field="unit.code" t-options="{'widget': 'barcode', 'symbology': 'QR', 'width': 300, 'height': 300, 'quiet': 0, 'img_style': 'width:20mm;height:20mm;'}"/>
+                    </div>
                     <div t-field="unit.production_id"/>
                 </div>
             </t>

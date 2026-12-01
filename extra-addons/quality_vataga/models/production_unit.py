@@ -23,7 +23,7 @@ class ProductionUnit(models.Model):
     production_id = fields.Many2one('mrp.production', string='Виготовлено за MO', required=True,
                                   readonly=True, ondelete='restrict', check_company=True, index=True)
     company_id = fields.Many2one(related='production_id.company_id', store=True)
-    product_id = fields.Many2one(related='production_id.product_id', store=True)
+    product_id = fields.Many2one(related='production_id.product_id', string='Товар', store=True)
     lot_id = fields.Many2one('stock.lot', string='Спільна партія', required=True, readonly=True,
                            ondelete='restrict', check_company=True, index=True)
     state = fields.Selection([('active', 'Діючий'), ('scrapped', 'Списано'), ('unbuilt', 'Розібрано')],
