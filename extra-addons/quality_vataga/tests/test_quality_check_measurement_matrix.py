@@ -400,6 +400,45 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         with self.assertRaises(UserError), self.cr.savepoint():
             children[0].bind_consumed_parent(parents[0].code)
 
+    def test_unit_stock_native_mrp_backorder_preserves_only_picked_ids(self):
+        parent, units, quarantine, stock = self._unit_released_order()
+        product = self.env['product.product'].create({'name': 'Physical backorder output', 'type': 'product',
+            'tracking': 'lot', 'quality_partial_production_control': True,
+            'quality_production_case_control': True, 'quality_unit_identity_control': True})
+        bom = self.env['mrp.bom'].create({'product_tmpl_id': product.product_tmpl_id.id,
+            'product_uom_id': product.uom_id.id, 'product_qty': 1,
+            'bom_line_ids': [Command.create({'product_id': parent.product_id.id,
+                'product_qty': 1, 'product_uom_id': parent.product_id.uom_id.id})]})
+        production = self.env['mrp.production'].create({'product_id': product.id, 'product_qty': 3,
+            'product_uom_id': product.uom_id.id, 'bom_id': bom.id,
+            'picking_type_id': parent.picking_type_id.id})
+        production.action_confirm()
+        for unit in units[:2]:
+            production.move_raw_ids.select_physical_unit(unit.code)
+        lot = self.env['stock.lot'].create({'name': 'Physical partial output', 'product_id': product.id,
+                                          'company_id': production.company_id.id})
+        production.write({'qty_producing': 2, 'lot_producing_id': lot.id})
+        production.with_context(skip_backorder=True, mo_ids_to_backorder=production.ids).button_mark_done()
+        self.assertEqual(production.state, 'done')
+        self.assertEqual((production.product_qty, production.move_raw_ids.quantity), (2, 2))
+        self.assertEqual(production.move_raw_ids.move_line_ids.quality_unit_ids, units[:2])
+        backorder = production.procurement_group_id.mrp_production_ids - production
+        self.assertEqual(len(backorder), 1)
+        self.assertEqual(backorder.product_qty, 1)
+        self.assertFalse(backorder.move_raw_ids.move_line_ids.quality_unit_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            parent.product_id, stock, lot_id=units.lot_id), 3)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            backorder.move_raw_ids.select_physical_unit(units[0].code)
+        backorder.move_raw_ids.select_physical_unit(units[2].code)
+        next_lot = lot.copy({'name': 'Physical backorder output'})
+        backorder.write({'qty_producing': 1, 'lot_producing_id': next_lot.id})
+        backorder.button_mark_done()
+        self.assertEqual(backorder.state, 'done')
+        self.assertEqual(backorder.move_raw_ids.move_line_ids.quality_unit_ids, units[2])
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            parent.product_id, stock, lot_id=units.lot_id), 2)
+
     def test_unit_labels_created_once_for_two_operations_without_row_binding(self):
         production, checks, _q, _s = self._unit_order(second_check=True)
         for check in checks:

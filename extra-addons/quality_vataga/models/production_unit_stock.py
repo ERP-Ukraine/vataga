@@ -295,15 +295,23 @@ class UnitStockMoveLine(models.Model):
         if not fields_to_check:
             return
         involved = self.sudo()
+        creates_trace = False
         for key in fields_to_check:
             involved |= self.sudo()[key]
             for command in vals[key] or []:
                 if not isinstance(command, (list, tuple)) or not command:
                     raise UserError(_('Некоректна команда складської простежуваності.'))
+                creates_trace |= command[0] != 5 and (command[0] != 6 or bool(command[2]))
                 ids = command[2] if command[0] == 6 else [command[1]] if command[0] in (1, 2, 3, 4) else []
                 if any(not isinstance(key, int) or isinstance(key, bool) or key <= 0 for key in ids):
                     raise UserError(_('Для простежуваності потрібні точні ID складських рядків.'))
                 involved |= self.sudo().browse(ids)
+        # Native backorder copy_data includes empty consume/produce commands
+        # for a NEW output line. No existing trace is changed or inherited.
+        # Clears on existing lines and every nonempty/nested command remain
+        # subject to the immutable native-provenance guard below.
+        if not self and not creates_trace:
+            return
         protected = involved.filtered(lambda line: line.quality_unit_ids
             or line.move_id.production_id.quality_unit_identity_enabled
             or line.move_id.raw_material_production_id.quality_unit_identity_enabled)
