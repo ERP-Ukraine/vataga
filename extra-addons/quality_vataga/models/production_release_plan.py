@@ -10,7 +10,7 @@ from collections import defaultdict
 
 
 def plan_production_release(sources, checks, required_points, tracking, *, unit_sources=None,
-                            require_unit_identity=False):
+                            require_unit_identity=False, parent_trace_complete=True):
     result = {'ready': False, 'produced': 0, 'good': 0, 'bad': 0, 'unidentified': 0,
               'allocations': {}, 'reasons': [], 'lots': []}
 
@@ -26,6 +26,8 @@ def plan_production_release(sources, checks, required_points, tracking, *, unit_
 
     if tracking not in ('none', 'lot', 'serial') or not required_points or not sources:
         return stop('missing_scope')
+    if not parent_trace_complete:
+        return stop('parent_trace_required')
     required = set(required_points)
     by_lot = defaultdict(list)
     source_ids = set()

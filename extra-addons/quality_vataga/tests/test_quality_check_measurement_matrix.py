@@ -16,8 +16,15 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
-    def _unit_order(self, *, second_check=False, numeric=False):
-        original, original_check, quarantine, stock = self._create_quarantine_order()
+    def _unit_order(self, *, second_check=False, numeric=False, input_units=None,
+                    quantity=5, tracking='lot', previous_production=None, lot_name='000595'):
+        if previous_production:
+            original = previous_production
+            original_check = original._quality_matrix_checks()[:1]
+            quarantine = original.picking_type_id.quality_quarantine_location_id
+            stock = original.picking_type_id.warehouse_id.lot_stock_id
+        else:
+            original, original_check, quarantine, stock = self._create_quarantine_order()
         warehouse = original.picking_type_id.warehouse_id
         cab = self.env['stock.warehouse'].search([('code', '=', 'CAB'),
                                                    ('company_id', '=', original.company_id.id)], limit=1)
@@ -29,7 +36,7 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             warehouse.code = 'CAB'
         original.product_id.write({'quality_partial_production_control': True,
                                    'quality_unit_identity_control': True,
-                                   'quality_production_case_control': True})
+                                   'quality_production_case_control': True, 'tracking': tracking})
         points = original_check.point_id
         points.write({'picking_type_ids': [Command.set(warehouse.manu_type_id.ids)]})
         if numeric:
@@ -37,23 +44,32 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                                     'equipment_category_ids': [Command.set(self.no_equipment_category.ids)]})
         if second_check:
             points |= points.copy({'title': 'Друга операція фізичного виробу'})
+        if input_units:
+            self.env['mrp.bom.line'].create({
+                'bom_id': original.bom_id.id, 'product_id': input_units.product_id.id,
+                'product_qty': len(input_units) / quantity, 'product_uom_id': self.env.ref('uom.product_uom_unit').id})
         production = self.env['mrp.production'].create({
-            'product_id': original.product_id.id, 'product_qty': 5,
+            'product_id': original.product_id.id, 'product_qty': quantity,
             'product_uom_id': original.product_uom_id.id, 'picking_type_id': warehouse.manu_type_id.id,
             'bom_id': original.bom_id.id,
         })
         self.assertTrue(production.quality_unit_identity_enabled)
-        self.assertFalse(original.quality_unit_identity_enabled)
+        if not previous_production:
+            self.assertFalse(original.quality_unit_identity_enabled)
         production.action_confirm()
+        if input_units:
+            move = production.move_raw_ids.filtered(lambda item: item.product_id == input_units.product_id)
+            for unit in input_units:
+                move.select_physical_unit(unit.code)
         checks = production.quality_quarantine_check_ids.filtered(lambda check: check.point_id in points)
         for point in points - checks.point_id:
             checks |= self._create_check_for_point(point, production_id=production.id,
                                                    workorder_id=production.workorder_ids.id,
                                                    product_id=production.product_id.id,
                                                    company_id=production.company_id.id)
-        lot = self.env['stock.lot'].create({'name': '000595', 'product_id': production.product_id.id,
+        lot = self.env['stock.lot'].create({'name': lot_name, 'product_id': production.product_id.id,
                                           'company_id': production.company_id.id})
-        production.write({'lot_producing_id': lot.id, 'qty_producing': 5})
+        production.write({'lot_producing_id': lot.id, 'qty_producing': quantity})
         production.button_mark_done()
         for check in checks:
             check.get_measurement_matrix_data()
@@ -64,6 +80,325 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             result = check.bind_production_unit(unit.code, quick_pass=unit.id not in failed)
             if unit.id in failed:
                 check.update_measurement_visual_result(result['sample_id'], 'no')
+
+    def _unit_released_order(self, failed=(), **options):
+        production, check, quarantine, stock = self._unit_order(**options)
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(check, units, failed=units.filtered(lambda item: item.suffix in failed).ids)
+        check.do_fail() if failed else check.do_pass()
+        return production, units, quarantine, stock
+
+    def _unit_consume_move(self, production, quantity=2):
+        warehouse = production.picking_type_id.warehouse_id
+        move = self.env['stock.move'].create({
+            'name': 'Explicit physical consumption', 'product_id': production.product_id.id,
+            'product_uom': production.product_uom_id.id, 'product_uom_qty': quantity,
+            'location_id': warehouse.lot_stock_id.id, 'location_dest_id': production.production_location_id.id,
+            'company_id': production.company_id.id})
+        move._action_confirm(merge=False)
+        return move
+
+    def test_unit_stock_reservation_and_pick_are_explicit_and_idempotent(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        self.assertTrue(move.quality_unit_tracking_required)
+        move._action_assign()
+        self.assertFalse(move.move_line_ids)
+        result = move.select_physical_unit(units[0].code, operation='reserve')
+        line = move.move_line_ids
+        self.assertEqual((line.quantity, line.quality_unit_ids, line.picked), (1, units[0], False))
+        self.assertEqual(move.select_physical_unit(units[0].code, operation='reserve'), result)
+        self.assertEqual(move.move_line_ids, line)
+        move.select_physical_unit(units[0].code, operation='pick')
+        self.assertTrue(line.picked)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 4)
+        move.select_physical_unit(units[0].code, operation='unreserve')
+        self.assertFalse(move.move_line_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 5)
+
+    def test_unit_stock_consumes_only_scanned_items_and_rejects_reuse(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        for unit in units[:2]:
+            move.select_physical_unit(unit.code)
+        move._action_done()
+        self.assertEqual(move.state, 'done')
+        self.assertEqual(move.move_line_ids.quality_unit_ids, units[:2])
+        self.assertEqual(len(move.move_line_ids), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 3)
+        self.assertEqual(set(units[:2].mapped('current_line_id')), set(move.move_line_ids))
+        again = self._unit_consume_move(production)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            again.select_physical_unit(units[0].code)
+        self.assertFalse(again.move_line_ids)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            move.write({'raw_material_production_id': production.id})
+
+    def test_unit_stock_bad_and_retired_items_cannot_be_selected(self):
+        production, units, _q, _s = self._unit_released_order(failed=(4, 5))
+        move = self._unit_consume_move(production)
+        for unit in units[3:]:
+            with self.assertRaises(UserError), self.cr.savepoint():
+                move.select_physical_unit(unit.code)
+        alert = self._stage_c_approve(production.quality_production_case_ids)
+        alert.action_execute_board_quarantine()
+        self.assertEqual(units[3:].mapped('state'), ['scrapped', 'scrapped'])
+        for unit in units[3:]:
+            with self.assertRaises(UserError), self.cr.savepoint():
+                move.select_physical_unit(unit.code)
+        self.assertFalse(move.move_line_ids)
+
+    def test_unit_stock_direct_quantity_lot_and_identity_substitution_are_rejected(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['stock.move.line'].create(dict(move._prepare_move_line_vals(quantity=1),
+                                                   lot_id=units.lot_id.id))
+        self.assertFalse(move.move_line_ids)
+        move.select_physical_unit(units[0].code)
+        line = move.move_line_ids
+        other_lot = self.env['stock.lot'].create({'name': 'Wrong physical lot',
+            'product_id': production.product_id.id, 'company_id': production.company_id.id})
+        other_product = self.env['product.product'].create({'name': 'Wrong physical product', 'type': 'product'})
+        other_move = self._unit_consume_move(production)
+        for values in ({'quantity': 2}, {'quantity': 0}, {'lot_id': other_lot.id},
+                       {'product_id': other_product.id}, {'move_id': other_move.id}):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                line.write(values)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            line.with_context(quality_vataga_unit_stock=True).write({'quality_unit_ids': [Command.set(units[1].ids)]})
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            move.write({'quality_unit_tracking_required': False})
+        self.assertEqual((line.quantity, line.lot_id, line.quality_unit_ids), (1, units.lot_id, units[0]))
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 4)
+
+    def test_unit_stock_reservation_cannot_be_stolen_by_another_move(self):
+        production, units, _q, _s = self._unit_released_order()
+        first = self._unit_consume_move(production)
+        second = self._unit_consume_move(production)
+        first.select_physical_unit(units[0].code)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            second.select_physical_unit(units[0].code)
+        self.assertFalse(second.move_line_ids)
+        first._action_cancel()
+        second.select_physical_unit(units[0].code)
+        self.assertEqual(second.move_line_ids.quality_unit_ids, units[0])
+
+    def test_unit_stock_direct_terminal_state_and_line_posting_are_rejected(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        move.select_physical_unit(units[0].code)
+        for state in ('done', 'cancel'):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                move.with_context(quality_vataga_unit_posting=True).write({'state': state})
+            with self.assertRaises(UserError), self.cr.savepoint():
+                move.move_line_ids.write({'state': state})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            move.move_line_ids._action_done()
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 4)
+        self.assertEqual(move.move_line_ids.quality_unit_ids, units[0])
+        self.assertEqual(units[0]._current_stock_line(), units[0].release_line_id)
+        move._action_done()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            move.write({'state': 'confirmed'})
+
+    def test_unit_stock_partial_native_move_leaves_unselected_units_available(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production, quantity=5)
+        for unit in units[:2]:
+            move.select_physical_unit(unit.code)
+        move._action_done()
+        self.assertEqual(move.quantity, 2)
+        self.assertEqual(move.move_line_ids.quality_unit_ids, units[:2])
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 3)
+        next_move = self._unit_consume_move(production, quantity=3)
+        for unit in units[2:]:
+            next_move.select_physical_unit(unit.code)
+        self.assertEqual(next_move.move_line_ids.quality_unit_ids, units[2:])
+
+    def test_unit_stock_scanned_units_keep_two_distinct_native_lots(self):
+        first, units1, _q, stock = self._unit_released_order(quantity=2)
+        second, units2, _q2, _s2 = self._unit_released_order(
+            quantity=2, previous_production=first, lot_name='000596')
+        self.assertEqual(first.product_id, second.product_id)
+        move = self._unit_consume_move(first, quantity=2)
+        for unit in units1[:1] | units2[:1]:
+            move.select_physical_unit(unit.code)
+        self.assertEqual(len(move.move_line_ids), 2)
+        self.assertEqual(move.move_line_ids.lot_id, units1.lot_id | units2.lot_id)
+        move._action_done()
+        for units in (units1, units2):
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                first.product_id, stock, lot_id=units.lot_id), 1)
+
+    def test_unit_stock_native_serial_remains_one_physical_item(self):
+        production, units, _q, stock = self._unit_released_order(quantity=1, tracking='serial')
+        self.assertEqual(len(units), 1)
+        self.assertEqual(production.product_id.tracking, 'serial')
+        move = self._unit_consume_move(production, quantity=1)
+        move.select_physical_unit(units.code)
+        self.assertEqual((move.move_line_ids.quantity, move.move_line_ids.lot_id), (1, units.lot_id))
+        move._action_done()
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 0)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self._unit_consume_move(production, quantity=1).select_physical_unit(units.code)
+        self.assertEqual(production.product_id.tracking, 'serial')
+
+    def test_unit_stock_posted_scrap_destination_retires_only_selected_identity(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production, quantity=1)
+        move.location_dest_id = self.env['stock.scrap'].new({
+            'product_id': production.product_id.id, 'company_id': production.company_id.id}).scrap_location_id
+        move.select_physical_unit(units[0].code)
+        move._action_done()
+        self.assertEqual((units[0].state, units[0].terminal_line_id), ('scrapped', move.move_line_ids))
+        self.assertEqual(units[1:].mapped('state'), ['active'] * 4)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 4)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            units[0].action_print_labels()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self._unit_consume_move(production, quantity=1).select_physical_unit(units[0].code)
+
+    def test_unit_stock_quant_and_inventory_cannot_bypass_physical_selection(self):
+        production, units, _q, stock = self._unit_released_order()
+        quant = self.env['stock.quant']._gather(production.product_id, stock, lot_id=units.lot_id, strict=True)
+        for values in ({'quantity': 99}, {'reserved_quantity': 1}, {'inventory_quantity': 0}):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                quant.with_context(quality_vataga_unit_stock=True).write(values)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            quant.unlink()
+        self.assertEqual((sum(quant.mapped('quantity')), sum(quant.mapped('reserved_quantity'))), (5, 0))
+        for disabled in (False, 0, None):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                production.product_id.write({'quality_unit_identity_control': disabled})
+
+    def test_unit_stock_ordinary_unidentified_product_keeps_native_stock_flow(self):
+        production, _units, _q, stock = self._unit_released_order()
+        ordinary = self.env['product.product'].create({'name': 'Uncontrolled ordinary stock', 'type': 'product'})
+        self.env['stock.quant']._update_available_quantity(ordinary, stock, 5)
+        move = self.env['stock.move'].create({
+            'name': 'Unchanged native flow', 'product_id': ordinary.id, 'product_uom': ordinary.uom_id.id,
+            'product_uom_qty': 2, 'location_id': stock.id,
+            'location_dest_id': production.production_location_id.id, 'company_id': production.company_id.id})
+        move._action_confirm(merge=False)
+        move._action_assign()
+        self.assertFalse(move.quality_unit_tracking_required)
+        self.assertEqual(move.quantity, 2)
+        move.picked = True
+        move._action_done()
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(ordinary, stock), 3)
+        self.assertFalse(move.move_line_ids.quality_unit_ids)
+
+    def test_unit_stock_historical_unidentified_exit_does_not_invent_unit_availability(self):
+        production, units, _q, _s = self._unit_released_order()
+        from ..models.production_unit_identity import identity_context
+        units.sudo().with_context(identity_context(self.env)).write({'current_line_id': False})
+        # Emulate one real .63-era move before physical selection existed.
+        with patch.object(type(self.env['stock.move']), '_unit_selection_scope', lambda move: False):
+            historical = self._unit_consume_move(production, quantity=1)
+            historical.write({'move_line_ids': [Command.create(dict(
+                historical._prepare_move_line_vals(quantity=1), lot_id=units.lot_id.id))], 'picked': True})
+            historical._action_done()
+        current = self._unit_consume_move(production, quantity=1)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            current.select_physical_unit(units[0].code)
+        self.assertFalse(current.move_line_ids)
+
+    def test_unit_stock_nested_relational_create_cannot_forge_scanned_identity(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        ordinary = self.env['product.product'].create({'name': 'Ordinary outer line', 'type': 'product'})
+        nested = dict(move._prepare_move_line_vals(quantity=1), lot_id=units.lot_id.id,
+                      quality_unit_ids=[Command.set(units[0].ids)])
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.env['stock.move.line'].create({
+                'product_id': ordinary.id, 'product_uom_id': ordinary.uom_id.id,
+                'company_id': production.company_id.id,
+                'location_id': stock.id, 'location_dest_id': production.production_location_id.id,
+                'quantity': 0, 'consume_line_ids': [Command.create(nested)]})
+        self.assertFalse(move.move_line_ids)
+
+    def test_unit_stock_context_defaults_cannot_assign_ids_or_change_quants(self):
+        production, units, _q, stock = self._unit_released_order()
+        move = self._unit_consume_move(production)
+        values = dict(move._prepare_move_line_vals(quantity=1), lot_id=units.lot_id.id)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.env['stock.move.line'].with_context(
+                default_quality_unit_ids=[Command.set(units[0].ids)]).create(values)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['stock.move.line'].with_context(
+                default_quality_unit_tracking_required=False).create(values)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['stock.quant'].with_context(default_product_id=production.product_id.id,
+                default_location_id=stock.id, default_lot_id=units.lot_id.id).create({'quantity': 99})
+        ordinary = self.env['product.product'].create({'name': 'Outer context line', 'type': 'product'})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['stock.move.line'].with_context(
+                default_produce_line_ids=[Command.link(production.move_finished_ids.move_line_ids.id)]).create({
+                    'product_id': ordinary.id, 'product_uom_id': ordinary.uom_id.id,
+                    'company_id': production.company_id.id, 'location_id': stock.id,
+                    'location_dest_id': production.production_location_id.id, 'quantity': 0})
+        self.assertFalse(move.move_line_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 5)
+
+    def test_unit_stock_label_defaults_cannot_create_stock_proofs(self):
+        production, check, _q, _s = self._unit_order()
+        source = production.move_finished_ids.move_line_ids
+        check.with_context(default_current_line_id=source.id, default_source_line_id=source.id,
+            default_release_line_id=source.id, default_terminal_line_id=source.id,
+            default_movement_line_ids=[Command.link(source.id)], default_state='scrapped').action_prepare_unit_labels()
+        units = production.quality_unit_ids
+        self.assertEqual(len(units), 5)
+        self.assertEqual(units.mapped('state'), ['active'] * 5)
+        self.assertFalse(units.current_line_id | units.source_line_id | units.release_line_id | units.terminal_line_id)
+        self.assertFalse(units.movement_line_ids)
+        self.assertFalse(units.parent_ids)
+        self.assertFalse(check.sample_ids.unit_id)
+
+    def test_unit_stock_genealogy_uses_only_real_consumption_and_gates_release(self):
+        parent_mo, parents, _q, _s = self._unit_released_order()
+        child_mo, check, quarantine, stock = self._unit_order(input_units=parents)
+        self.assertEqual(child_mo.move_raw_ids.filtered(lambda move: move.state == 'done').move_line_ids.quality_unit_ids, parents)
+        output = child_mo.move_finished_ids.move_line_ids
+        consumed = child_mo.move_raw_ids.move_line_ids
+        for line, field in ((output, 'consume_line_ids'), (consumed, 'produce_line_ids')):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                line.write({field: [Command.clear()]})
+        check.action_prepare_unit_labels()
+        children = child_mo.quality_unit_ids.sorted('suffix')
+        self.assertFalse(children & parents)
+        self.assertNotEqual(children.product_id, parents.product_id)
+        self._unit_scan(check, children)
+        check.do_pass()
+        self.assertFalse(child_mo.quality_disposition_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            child_mo.product_id, stock, lot_id=children.lot_id), 0)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            child_mo.product_id, quarantine, lot_id=children.lot_id), 5)
+        for child, parent in zip(children, parents.sorted('suffix', reverse=True)):
+            child.bind_consumed_parent(parent.code)
+        self.assertEqual(child_mo.quality_disposition_ids.released_qty, 5)
+        self.assertEqual(children.parent_ids, parents)
+        previous = children[0].bind_consumed_parent(parents[-1].code)
+        self.assertEqual(previous['result'], parents[-1].name)
+        self.assertEqual(check.quality_state, 'pass')
+        self.assertEqual(parent_mo.quality_disposition_ids.released_qty, 5)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            parent_mo.product_id, stock, lot_id=parents.lot_id), 0)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self._unit_consume_move(parent_mo).select_physical_unit(parents[0].code)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            children[0].bind_consumed_parent(parents[0].code)
 
     def test_unit_labels_created_once_for_two_operations_without_row_binding(self):
         production, checks, _q, _s = self._unit_order(second_check=True)

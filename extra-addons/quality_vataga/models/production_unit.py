@@ -5,7 +5,7 @@ explicit physical ID, never the ordinal of another operation's matrix row.
 """
 import uuid
 
-from odoo import _, api, fields, models
+from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .production_unit_identity import identity_context, identity_internal
@@ -46,10 +46,17 @@ class ProductionUnit(models.Model):
     def create(self, vals_list):
         if not identity_internal(self.env):
             raise AccessError(_('Етикетки створюються лише з підтвердженої фактичної кількості QC.'))
-        return super().create(vals_list)
+        # Public QC actions preserve caller context. No default_* value may
+        # manufacture a stock proof, genealogy or a scanned sample binding.
+        return super().create([dict(vals, source_line_id=False, release_line_id=False,
+            terminal_line_id=False, current_line_id=False, parent_ids=[Command.clear()],
+            movement_line_ids=[Command.clear()], sample_ids=[Command.clear()], state='active',
+            create_uid=self.env.uid, create_date=fields.Datetime.now()) for vals in vals_list])
 
     def write(self, vals):
-        if not identity_internal(self.env) or set(vals) - {'source_line_id', 'release_line_id', 'terminal_line_id', 'state'}:
+        if not identity_internal(self.env) or set(vals) - {
+                'source_line_id', 'release_line_id', 'terminal_line_id', 'state',
+                'current_line_id', 'parent_ids', 'write_date'}:
             raise AccessError(_('Ідентичність виробу та її історія не редагуються.'))
         return super().write(vals)
 
@@ -127,13 +134,23 @@ class ProductUnitIdentity(models.Model):
         groups='quality.group_quality_manager,stock.group_stock_manager',
         help='Лише нові MO CAB з етапами B/C. Етикетку наносять на фізичний виріб і сканують на кожній операції.')
 
+    def write(self, vals):
+        if 'quality_unit_identity_control' in vals and not vals['quality_unit_identity_control']:
+            units = self.env['quality.production.unit'].sudo().search([
+                ('product_id.product_tmpl_id', 'in', self.ids), ('state', '=', 'active')])
+            if any(not unit._current_stock_line() or unit._current_stock_line().location_dest_id.usage == 'internal'
+                   for unit in units):
+                raise UserError(_('Не вимикайте фізичну ідентифікацію, доки є вироби на складі або в карантині.'))
+        return super().write(vals)
+
     @api.constrains('quality_unit_identity_control', 'quality_partial_production_control',
-                    'quality_production_case_control', 'tracking', 'uom_id')
+                    'quality_production_case_control', 'tracking', 'uom_id', 'type')
     def _check_unit_control_configuration(self):
         unit = self.env.ref('uom.product_uom_unit')
         for product in self.sudo():
             if product.quality_unit_identity_control and (
                     not product.quality_partial_production_control or not product.quality_production_case_control
+                    or product.type != 'product'
                     or product.tracking not in ('lot', 'serial')
                     or product.uom_id.category_id != unit.category_id):
                 raise ValidationError(_('Індивідуальні етикетки потребують етапів B/C та обліку партії або серії.'))
@@ -195,6 +212,13 @@ class ProductionUnitIdentity(models.Model):
                                                   for item in pool)):
                 return {'unit_sources': [], 'require_unit_identity': True}
             pool.with_context(identity_context(self.env)).write({'source_line_id': source['id']})
+            from .production_unit_stock import unit_allocation_context
+            source_record = self.env['stock.move.line'].sudo().browse(source['id'])
+            if source_record.quality_unit_ids and source_record.quality_unit_ids != pool:
+                raise UserError(_('Фізичний склад джерела вже зафіксовано інакше.'))
+            if not source_record.quality_unit_ids:
+                source_record.with_context(unit_allocation_context(self.env, quarantine=True)).write({
+                    'quality_unit_ids': [Command.set(pool.ids)]})
             unit_sources.extend({'id': item.id, 'lot_id': item.lot_id.id, 'source_id': item.source_line_id.id,
                                  'state': 'quarantine' if item.state == 'active' and not item.release_line_id
                                  else item.state} for item in pool)
@@ -218,6 +242,11 @@ class ProductionUnitIdentity(models.Model):
                                                               round=False) != len(units)):
                 raise UserError(_('Проведений випуск не відповідає підтвердженим фізичним виробам.'))
             units.with_context(identity_context(self.env)).write({'release_line_id': lines.id})
+            # Native movements are already done and were checked above. These
+            # links describe their physical coverage; they do not move stock.
+            from .production_unit_stock import unit_allocation_context
+            lines.with_context(unit_allocation_context(self.env, quarantine=True)).write({'quality_unit_ids': [Command.set(units.ids)]})
+            units.with_context(identity_context(self.env)).write({'current_line_id': lines.id})
 
 
 class SampleUnitIdentity(models.Model):
@@ -364,6 +393,9 @@ class ProductionResidualUnitRetirement(models.Model):
                                                               round=False) != len(units)):
                 raise UserError(_('Списання не відповідає утриманим фізичним виробам; операцію скасовано.'))
             units.with_context(identity_context(self.env)).write({'state': 'scrapped', 'terminal_line_id': lines.id})
+            from .production_unit_stock import unit_allocation_context
+            lines.with_context(unit_allocation_context(self.env, quarantine=True)).write({'quality_unit_ids': [Command.set(units.ids)]})
+            units.with_context(identity_context(self.env)).write({'current_line_id': lines.id})
         return records
 
 

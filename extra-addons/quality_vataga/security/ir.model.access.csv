@@ -21,3 +21,4 @@ access_production_residual_stock,production.residual.stock,model_quality_product
 access_production_unit_quality,production.unit.quality,model_quality_production_unit,quality.group_quality_user,1,0,0,0
 access_production_unit_stock,production.unit.stock,model_quality_production_unit,stock.group_stock_user,1,0,0,0
 access_production_unit_scan,production.unit.scan,model_quality_production_unit_scan,quality.group_quality_user,1,1,1,1
+access_production_unit_stock_scan,production.unit.stock.scan,model_quality_production_unit_scan,stock.group_stock_user,1,1,1,1

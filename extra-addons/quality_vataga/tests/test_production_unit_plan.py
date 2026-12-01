@@ -158,6 +158,14 @@ class TestProductionUnitPlan(unittest.TestCase):
         self.assertTrue(result['ready'])
         self.assertEqual(result['allocations'], {1: 5})
 
+    def test_missing_confirmed_parent_trace_holds_completed_pass(self):
+        result = plan_production_release(self.sources,
+            [self.check(1, [101, 102, 103, 104, 105])], [1], 'lot',
+            unit_sources=self.units, require_unit_identity=True, parent_trace_complete=False)
+        self.assertFalse(result['ready'])
+        self.assertFalse(result['allocations'])
+        self.assertEqual(result['reasons'], ['parent_trace_required'])
+
     def test_serial_identity_must_still_be_exactly_one(self):
         result = self.plan([self.check(1, [101])], sources=[dict(self.sources[0], quantity=1)],
                            units=[self.units[0]], tracking='serial')

@@ -8,24 +8,38 @@ class ProductionUnitScan(models.TransientModel):
     _inherit = 'barcodes.barcode_events_mixin'
     _description = 'Сканування фізичного виробу ВТК'
 
-    check_id = fields.Many2one('quality.check', string='Поточна перевірка', required=True)
+    check_id = fields.Many2one('quality.check', string='Поточна перевірка')
+    move_id = fields.Many2one('stock.move', string='Складський рух')
+    output_unit_id = fields.Many2one('quality.production.unit', string='Новий виріб')
+    operation = fields.Selection([('reserve', 'Зарезервувати'), ('pick', 'Відібрати для проведення'),
+                                  ('unreserve', 'Зняти резерв')], default='pick', required=True, string='Дія підбору')
     code = fields.Char(string='Код етикетки')
     quick_pass = fields.Boolean(string='Quick Pass: візуально придатний', default=True)
     last_result = fields.Char(string='Останній результат', readonly=True)
 
     def _scan(self, code):
         self.ensure_one()
-        result = self.check_id.bind_production_unit(code, quick_pass=self.quick_pass)
+        if sum(bool(scope) for scope in (self.check_id, self.move_id, self.output_unit_id)) != 1:
+            raise UserError(_('Сканування повинно мати одне поточне призначення.'))
+        if self.move_id:
+            result = self.move_id.select_physical_unit(code, operation=self.operation)
+        elif self.output_unit_id:
+            result = self.output_unit_id.bind_consumed_parent(code)
+        else:
+            result = self.check_id.bind_production_unit(code, quick_pass=self.quick_pass)
         self.code = False
-        self.last_result = _('%(unit)s — %(result)s. Обов’язкові вимірювання заповнюються в матриці.',
-                             unit=result['name'], result=result['result'])
+        self.last_result = _('%(unit)s — %(result)s', unit=result['name'], result=result['result'])
+        if self.check_id:
+            self.last_result += _('. Обов’язкові вимірювання заповнюються в матриці.')
 
     def on_barcode_scanned(self, barcode):
         self._scan(barcode)
 
     def action_scan(self):
         self._scan(self.code)
-        return {'type': 'ir.actions.act_window', 'name': _('Сканування виробів поточної операції'),
+        title = (_('Ідентифікований підбір виробів') if self.move_id else
+                 _('Фактично використані деталі') if self.output_unit_id else _('Сканування виробів поточної операції'))
+        return {'type': 'ir.actions.act_window', 'name': title,
                 'res_model': self._name,
                 'res_id': self.id, 'view_mode': 'form', 'target': 'new'}
 
