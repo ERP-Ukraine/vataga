@@ -145,6 +145,16 @@ class ProductionUnitIdentity(models.Model):
     quality_unit_identity_enabled = fields.Boolean(readonly=True, copy=False)
     quality_unit_ids = fields.One2many('quality.production.unit', 'production_id', string='Вироби ВТК', readonly=True)
 
+    def action_open_quality_units(self):
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        self.env['quality.production.unit'].check_access_rights('read')
+        return {'type': 'ir.actions.act_window', 'name': _('Вироби ВТК'),
+                'res_model': 'quality.production.unit', 'view_mode': 'tree,form',
+                'domain': [('production_id', '=', self.id)],
+                'context': dict(self.env.context, create=False)}
+
     @api.model_create_multi
     def create(self, vals_list):
         productions = super().create([dict(vals, quality_unit_identity_enabled=False) for vals in vals_list])
