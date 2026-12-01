@@ -25,7 +25,8 @@ class ProductionUnitScan(models.TransientModel):
 
     def action_scan(self):
         self._scan(self.code)
-        return {'type': 'ir.actions.act_window', 'res_model': self._name,
+        return {'type': 'ir.actions.act_window', 'name': _('Сканування виробів поточної операції'),
+                'res_model': self._name,
                 'res_id': self.id, 'view_mode': 'form', 'target': 'new'}
 
 

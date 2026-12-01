@@ -114,6 +114,44 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertFalse(production.quality_disposition_ids)
         self.assertEqual(check.quality_state, 'none')
 
+    def test_unit_incomplete_visual_fail_is_rejected_before_freezing_matrix(self):
+        production, check, quarantine, stock = self._unit_order()
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(check, units[:4], failed=units[3].ids)
+        last = check.bind_production_unit(units[4].code)
+        for finalize in (lambda: check.write({'quality_state': 'fail'}), check.do_fail):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                finalize()
+        self.assertEqual(check.quality_state, 'none')
+        self.assertFalse(production.quality_disposition_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 0)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=production.lot_producing_id), 5)
+        check.update_measurement_visual_result(last['sample_id'], 'no')
+        check.do_fail()
+        self.assertEqual((production.quality_disposition_ids.released_qty,
+                          production.quality_disposition_ids.remaining_qty), (3, 2))
+
+    def test_unit_incomplete_numeric_fail_does_not_freeze_unchecked_values(self):
+        production, check, _q, _s = self._unit_order(numeric=True)
+        check.action_prepare_unit_labels()
+        self._unit_scan(check, production.quality_unit_ids)
+        column = check.measurement_column_ids
+        accepted = str((column.min_tolerance + column.max_tolerance) / 2)
+        for sample in check.sample_ids[:4]:
+            check.update_measurement_value(sample.measurement_value_ids.id, {'numeric_input': accepted})
+        for finalize in (lambda: check.write({'quality_state': 'fail'}), check.do_fail):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                finalize()
+        self.assertEqual(check.quality_state, 'none')
+        self.assertFalse(production.quality_disposition_ids)
+        check.update_measurement_value(check.sample_ids[-1].measurement_value_ids.id, {'numeric_input': '25'})
+        check.do_fail()
+        self.assertEqual((production.quality_disposition_ids.released_qty,
+                          production.quality_disposition_ids.remaining_qty), (4, 1))
+
     def test_unit_public_write_create_and_context_boolean_cannot_forge_identity(self):
         production, check, _q, _s = self._unit_order()
         check.action_prepare_unit_labels()

@@ -314,6 +314,10 @@ class QualityCheckUnitIdentity(models.Model):
                 if not units or set(check.sample_ids.unit_id.ids) != set(units.ids) or any(
                         not sample.unit_id for sample in check.sample_ids):
                     raise UserError(_('Прив’яжіть фізичну етикетку кожного виробу перед завершенням QC.'))
+                # A final FAIL freezes the matrix too. Keep incomplete items
+                # editable rather than leaving an unrecoverable pending unit.
+                if any(not sample.is_complete for sample in check.sample_ids):
+                    raise UserError(_('Завершіть усі обов’язкові поштучні перевірки перед завершенням QC.'))
         return super().write(vals)
 
     def get_measurement_matrix_data(self):
