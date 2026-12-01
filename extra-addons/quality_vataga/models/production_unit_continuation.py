@@ -46,6 +46,23 @@ class ProductionUnitContinuation(models.Model):
     def _quality_scope_units(self):
         return super()._quality_scope_units() | self.quality_continued_unit_ids
 
+    @api.onchange('product_id', 'move_raw_ids')
+    def _onchange_product_id(self):
+        for production in self:
+            original = production._origin
+            moves = production.move_raw_ids
+            # Native MRP removes self-SKU inputs from the form. Only the
+            # already persisted, explicitly prepared continuation is exempt.
+            # Client flags or newly substituted lines cannot enable this.
+            if (original.quality_unit_continuation and production.quality_unit_identity_enabled
+                    and production.product_id == original.product_id and len(moves) == 1
+                    and moves.product_id == production.product_id
+                    and moves._origin == original.move_raw_ids):
+                continue
+            warning = super(ProductionUnitContinuation, production)._onchange_product_id()
+            if warning:
+                return warning
+
     def _quality_held_unit_proof(self, source):
         """Prove named stock coverage against native quants, not label counts alone."""
         self.ensure_one()

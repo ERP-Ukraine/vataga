@@ -119,6 +119,25 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                 check.get_measurement_matrix_data()
         return production, checks, original._quality_quarantine_location(), original.picking_type_id.warehouse_id.lot_stock_id
 
+    def test_unit_continuation_form_onchange_preserves_only_prepared_native_input(self):
+        original, units, _q, _s = self._unit_released_order(quantity=2)
+        continued, _checks, _q, _s = self._unit_continue_order(original, units, post=False)
+        move = continued.move_raw_ids
+        values = {'product_id': continued.product_id.id,
+                  'picking_type_id': continued.picking_type_id.id,
+                  'quality_unit_continuation': True,
+                  'move_raw_ids': [Command.link(move.id)]}
+        form = self.env['mrp.production'].new(values, origin=continued)
+        self.assertFalse(form._onchange_product_id())
+        self.assertEqual(form.move_raw_ids._origin, move)
+        self.assertEqual(move.move_line_ids.quality_unit_ids, units)
+        # A client flag is not a prepared continuation, even in onchange.
+        forged = self.env['mrp.production'].new(values, origin=original)
+        self.assertIn('warning', forged._onchange_product_id())
+        self.assertFalse(forged.move_raw_ids)
+        self.assertEqual(continued.move_raw_ids, move)
+        self.assertNotEqual(continued.state, 'done')
+
     def test_unit_continuation_keeps_identity_lot_and_initial_history_across_three_mos(self):
         original, units, quarantine, stock = self._unit_released_order(quantity=2)
         first_source, first_release, codes = units.source_line_id, units.release_line_id, units.mapped('code')
