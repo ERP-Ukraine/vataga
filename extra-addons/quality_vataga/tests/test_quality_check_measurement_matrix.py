@@ -138,6 +138,37 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual(continued.move_raw_ids, move)
         self.assertNotEqual(continued.state, 'done')
 
+    def test_unit_continuation_native_form_saves_workorders_before_stock_selection(self):
+        from odoo.tests import Form
+
+        original, units, _q, _s = self._unit_released_order(quantity=2)
+        center = self.env['mrp.workcenter'].create({'name': 'Continuation form operation'})
+        bom = self.env['mrp.bom'].create({'product_tmpl_id': original.product_id.product_tmpl_id.id,
+            'product_qty': 1, 'operation_ids': [Command.create({'name': 'Explicit continuation',
+                                                              'workcenter_id': center.id})]})
+        continued = self.env['mrp.production'].with_context(**{
+            QUARANTINE_CONTEXT: QUARANTINE_OPERATION}).create({'product_id': original.product_id.id,
+            'product_qty': 2, 'product_uom_id': original.product_uom_id.id,
+            'picking_type_id': original.picking_type_id.id, 'bom_id': bom.id,
+            'location_dest_id': original._quality_quarantine_location().id})
+        continued.quality_quarantine_point_ids = [Command.set(original.quality_quarantine_point_ids.ids)]
+        continued.action_confirm()
+        continued.action_prepare_unit_continuation()
+        move = continued.move_raw_ids
+        self.assertEqual(move.workorder_id, continued.workorder_ids)
+        for unit in units:
+            move.select_physical_unit(unit.code)
+        selected = move.move_line_ids
+        with Form(continued) as form:
+            form.lot_producing_id = units.lot_id
+            form.qty_producing = 2
+        self.assertEqual(continued.move_raw_ids, move)
+        self.assertEqual(move.move_line_ids, selected)
+        self.assertEqual(selected.quality_unit_ids, units)
+        continued.button_mark_done()
+        self.assertEqual(continued.state, 'done')
+        self.assertEqual(continued._quality_scope_units(), units)
+
     def test_unit_continuation_keeps_identity_lot_and_initial_history_across_three_mos(self):
         original, units, quarantine, stock = self._unit_released_order(quantity=2)
         first_source, first_release, codes = units.source_line_id, units.release_line_id, units.mapped('code')

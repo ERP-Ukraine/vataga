@@ -170,6 +170,9 @@ class ProductionUnitContinuation(models.Model):
         values = self._get_move_raw_values(self.product_id, self.product_qty, self.product_uom_id)
         move = self.env['stock.move'].create(values)
         move._action_confirm(merge=False)
+        # Complete native WO linkage before physical selection freezes the
+        # move's stock/production bindings. Later web_save must be idempotent.
+        self._link_workorders_and_moves()
         self.message_post(body=_('Продовження тих самих фізичних виробів: потрібен явний підбір ID і збереження партії. Нові ID не створюються.'))
         return True
 
