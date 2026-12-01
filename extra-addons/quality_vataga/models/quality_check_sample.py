@@ -2,6 +2,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from .measurement_utils import format_number
+from .production_unit_identity import identity_internal
 
 # An RPC context cannot provide this server-side token.
 AUTOMATIC_SAMPLE_INITIALIZATION = object()
@@ -156,7 +157,7 @@ class QualityCheckSample(models.Model):
                 'Не можна додавати зразки до завершеної перевірки.',
             ))
         samples = super().create([
-            dict(vals, x_was_reworked=False, initial_failures=False, rework_pending=False)
+            dict(vals, x_was_reworked=False, initial_failures=False, rework_pending=False, unit_id=False)
             for vals in vals_list
         ])
         values_to_create = []
@@ -175,11 +176,19 @@ class QualityCheckSample(models.Model):
         return samples
 
     def write(self, vals):
+        if 'unit_id' in vals:
+            if set(vals) != {'unit_id'} or not identity_internal(self.env):
+                raise UserError(_('Фізичний виріб прив’язується лише скануванням етикетки.'))
+            for sample in self:
+                sample._validate_unit_binding(vals['unit_id'])
+            return super().write(vals)
         if set(vals) - {'visual_result'}:
             raise UserError(_(
                 'У зразку можна змінювати лише результат візуального '
                 'контролю.',
             ))
+        if vals and any(sample.quality_check_id.quality_unit_identity_required and not sample.unit_id for sample in self):
+            raise UserError(_('Спочатку відскануйте фізичний виріб для цього зразка.'))
         previous = self._before_measurement_change()
         if any(
             sample.quality_check_id.quality_state != 'none'
@@ -201,6 +210,11 @@ class QualityCheckSample(models.Model):
                 'reason': _('Візуальний контроль не пройдено.') if self.visual_result == 'no' else '',
             },
         }
+        if self.unit_id:
+            snapshot['physical_unit'] = {
+                'name': _('фізичний виріб'), 'value': self.unit_id.id,
+                'display': self.unit_id.name, 'reason': '',
+            }
         for cell in self.measurement_value_ids:
             if cell.parameter_type == 'numeric':
                 value = cell.numeric_value if cell.has_numeric_value else None

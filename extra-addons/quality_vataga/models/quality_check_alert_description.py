@@ -11,18 +11,20 @@ class QualityCheckAlertDescription(models.Model):
         items = []
         for sample in self.sample_ids:
             current = sample._measurement_snapshot()
+            label = (f'{sample.display_name} [{sample.unit_id.name}]'
+                     if sample.unit_id else sample.display_name)
             for key, detail in (sample.initial_failures or {}).items():
                 if not current.get(key, {}).get('reason') or current[key]['value'] != detail['value']:
                     items.append(_(
                         '%(sample)s — початкова невідповідність «%(parameter)s»: %(actual)s. %(reason)s',
-                        sample=sample.display_name, parameter=detail['name'],
+                        sample=label, parameter=detail['name'],
                         actual=detail['display'], reason=detail['reason'],
                     ))
             for detail in current.values():
                 if detail['reason']:
                     items.append(_(
                         '%(sample)s — %(parameter)s: %(actual)s. %(reason)s',
-                        sample=sample.display_name, parameter=detail['name'],
+                        sample=label, parameter=detail['name'],
                         actual=detail['display'], reason=detail['reason'],
                     ))
         if not items:

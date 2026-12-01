@@ -1,19 +1,23 @@
 """Pure, conservative allocation of completed QC facts to posted MRP sources.
 
 sample_number is deliberately not an input: ordinal numbers cannot identify
-the same physical item across checks. Only a confirmed serial can do that in B1.
+the same physical item across checks. A confirmed serial or explicitly scanned
+physical unit can do that; callers without physical IDs retain B1 behavior.
 All quantities here are whole pieces, never rounded stock quantities.
 """
 import math
 from collections import defaultdict
 
 
-def plan_production_release(sources, checks, required_points, tracking):
+def plan_production_release(sources, checks, required_points, tracking, *, unit_sources=None,
+                            require_unit_identity=False):
     result = {'ready': False, 'produced': 0, 'good': 0, 'bad': 0, 'unidentified': 0,
               'allocations': {}, 'reasons': [], 'lots': []}
 
     def stop(reason):
-        result['reasons'] = [reason]
+        result.update(ready=False, good=0, bad=0, unidentified=0,
+                      allocations={}, lots=[], reasons=[reason])
+        result.pop('unit_allocations', None)
         return result
 
     def pieces(value):
@@ -67,13 +71,68 @@ def plan_production_release(sources, checks, required_points, tracking):
             if check['state'] == 'pass' and any(sample['result'] != 'pass' for sample in samples):
                 return stop('inconsistent_pass')
     result['ready'] = True
+    identified = unit_sources is not None or require_unit_identity
+    units = {}
+    if identified:
+        if not unit_sources:
+            return stop('unit_identity_required')
+        for item in unit_sources:
+            key = item.get('id')
+            if (not isinstance(key, int) or isinstance(key, bool) or key <= 0
+                    or key in units or not isinstance(item.get('source_id'), int)
+                    or isinstance(item.get('source_id'), bool) or item['source_id'] not in source_ids
+                    or not isinstance(item.get('lot_id'), int) or isinstance(item.get('lot_id'), bool)
+                    or item.get('state') != 'quarantine'):
+                return stop('invalid_unit_identity')
+            source = next(line for line in sources if line['id'] == item['source_id'])
+            if (item.get('lot_id') != source.get('lot_id') or source.get('owner_id')
+                    or source.get('package_id')):
+                return stop('invalid_unit_identity')
+            units[key] = item
+        for source in sources:
+            if sum(item['source_id'] == source['id'] for item in units.values()) != source['quantity']:
+                return stop('invalid_unit_identity')
+        for lot, lot_checks in by_check.items():
+            expected = {key for key, item in units.items() if item.get('lot_id') == lot}
+            for check in lot_checks.values():
+                actual = [sample.get('unit_id') for sample in check['samples']]
+                if not all(actual):
+                    return stop('unit_identity_required')
+                if (any(not isinstance(key, int) or isinstance(key, bool) for key in actual)
+                        or len(set(actual)) != len(actual) or set(actual) != expected):
+                    return stop('invalid_unit_identity')
+        result['unit_allocations'] = {}
     for lot, lines in by_lot.items():
         quantity = sum(int(line['quantity']) for line in lines)
         lot_checks = list(by_check[lot].values())
         all_pass = all(check['state'] == 'pass' for check in lot_checks)
         good = bad = unidentified = 0
         reason = False
-        if all_pass:
+        if identified:
+            by_unit = [{sample['unit_id']: sample['result'] for sample in check['samples']}
+                       for check in lot_checks]
+            identities = {key for key, item in units.items() if item.get('lot_id') == lot}
+            failed = {key for key in identities if any(values[key] == 'fail' for values in by_unit)}
+            if not all_pass and any(check['state'] == 'fail' and all(
+                    sample['result'] == 'pass' for sample in check['samples']) for check in lot_checks):
+                unidentified = quantity
+                reason = 'global_fail_without_failed_item'
+            else:
+                permitted = identities - failed
+                good, bad = len(permitted), len(failed)
+                for line in lines:
+                    allowed = sorted(key for key in permitted if units[key]['source_id'] == line['id'])
+                    # Physical-label metadata alone does not relax the existing
+                    # stock provenance guard for a shared quarantine key.
+                    if allowed and len(allowed) != line['quantity'] and not line.get('exclusive'):
+                        return stop('shared_quarantine_identity')
+                    if (allowed and len(allowed) != line['quantity']
+                            and not line.get('partial_representable', False)):
+                        return stop('unrepresentable_quantity')
+                    if allowed:
+                        result['allocations'][line['id']] = len(allowed)
+                        result['unit_allocations'][line['id']] = allowed
+        elif all_pass:
             good = quantity
             for line in lines:
                 result['allocations'][line['id']] = int(line['quantity'])
@@ -111,7 +170,11 @@ def plan_production_release(sources, checks, required_points, tracking):
         result['unidentified'] += unidentified
         if reason and reason not in result['reasons']:
             result['reasons'].append(reason)
-        result['lots'].append({'lot_id': lot, 'quantity': quantity, 'good': good,
-                               'bad': bad, 'unidentified': unidentified, 'reason': reason})
+        entry = {'lot_id': lot, 'quantity': quantity, 'good': good,
+                 'bad': bad, 'unidentified': unidentified, 'reason': reason}
+        if identified:
+            entry.update(good_unit_ids=sorted(permitted) if not unidentified else [],
+                         bad_unit_ids=sorted(failed) if not unidentified else [])
+        result['lots'].append(entry)
     assert result['good'] + result['bad'] + result['unidentified'] == result['produced']
     return result

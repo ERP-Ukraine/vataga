@@ -16,6 +16,306 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def _unit_order(self, *, second_check=False, numeric=False):
+        original, original_check, quarantine, stock = self._create_quarantine_order()
+        warehouse = original.picking_type_id.warehouse_id
+        cab = self.env['stock.warehouse'].search([('code', '=', 'CAB'),
+                                                   ('company_id', '=', original.company_id.id)], limit=1)
+        if cab:
+            warehouse = cab
+            quarantine = cab.manu_type_id.quality_quarantine_location_id
+            stock = cab.lot_stock_id
+        else:
+            warehouse.code = 'CAB'
+        original.product_id.write({'quality_partial_production_control': True,
+                                   'quality_unit_identity_control': True,
+                                   'quality_production_case_control': True})
+        points = original_check.point_id
+        points.write({'picking_type_ids': [Command.set(warehouse.manu_type_id.ids)]})
+        if numeric:
+            self.numeric_line.copy({'quality_point_id': points.id,
+                                    'equipment_category_ids': [Command.set(self.no_equipment_category.ids)]})
+        if second_check:
+            points |= points.copy({'title': 'Друга операція фізичного виробу'})
+        production = self.env['mrp.production'].create({
+            'product_id': original.product_id.id, 'product_qty': 5,
+            'product_uom_id': original.product_uom_id.id, 'picking_type_id': warehouse.manu_type_id.id,
+            'bom_id': original.bom_id.id,
+        })
+        self.assertTrue(production.quality_unit_identity_enabled)
+        self.assertFalse(original.quality_unit_identity_enabled)
+        production.action_confirm()
+        checks = production.quality_quarantine_check_ids.filtered(lambda check: check.point_id in points)
+        for point in points - checks.point_id:
+            checks |= self._create_check_for_point(point, production_id=production.id,
+                                                   workorder_id=production.workorder_ids.id,
+                                                   product_id=production.product_id.id,
+                                                   company_id=production.company_id.id)
+        lot = self.env['stock.lot'].create({'name': '000595', 'product_id': production.product_id.id,
+                                          'company_id': production.company_id.id})
+        production.write({'lot_producing_id': lot.id, 'qty_producing': 5})
+        production.button_mark_done()
+        for check in checks:
+            check.get_measurement_matrix_data()
+        return production, checks.sorted('id'), quarantine, stock
+
+    def _unit_scan(self, check, units, failed=()):
+        for unit in units:
+            result = check.bind_production_unit(unit.code, quick_pass=unit.id not in failed)
+            if unit.id in failed:
+                check.update_measurement_visual_result(result['sample_id'], 'no')
+
+    def test_unit_labels_created_once_for_two_operations_without_row_binding(self):
+        production, checks, _q, _s = self._unit_order(second_check=True)
+        for check in checks:
+            check.action_prepare_unit_labels()
+        units = production.quality_unit_ids
+        self.assertEqual(len(units), 5)
+        self.assertEqual(units.mapped('name'), ['000595-001', '000595-002', '000595-003', '000595-004', '000595-005'])
+        self.assertEqual(len(set(units.mapped('code'))), 5)
+        self.assertFalse(checks.sample_ids.unit_id)
+        for check in checks:
+            check.action_prepare_unit_labels()
+        self.assertEqual(production.quality_unit_ids, units)
+        self.assertEqual(production.product_id.tracking, 'lot')
+
+    def test_unit_two_operations_reordered_release_only_intersection_pass(self):
+        production, checks, quarantine, stock = self._unit_order(second_check=True)
+        checks[0].action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(checks[0], units, failed=units[3].ids)
+        checks[0].do_fail()
+        self.assertFalse(production.quality_disposition_ids)
+        self._unit_scan(checks[1], units.sorted('suffix', reverse=True), failed=units[4].ids)
+        checks[1].do_fail()
+        disposition = production.quality_disposition_ids
+        self.assertEqual((disposition.produced_qty, disposition.good_qty, disposition.bad_qty,
+                          disposition.released_qty, disposition.remaining_qty), (5, 3, 2, 3, 2))
+        self.assertEqual(units.filtered('release_line_id'), units[:3])
+        self.assertEqual(units.source_line_id, production.move_finished_ids.move_line_ids)
+        self.assertEqual(set(checks.mapped('quality_state')), {'fail'})
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=production.lot_producing_id), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 3)
+        before = disposition.release_move_ids
+        production._quality_release_if_passed()
+        self.assertEqual(disposition.release_move_ids, before)
+
+    def test_unit_missing_scan_blocks_direct_final_state(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            sample = check.sample_ids[0]
+            check.update_measurement_visual_result(sample.id, 'yes')
+        for state in ('pass', 'fail'):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                check.write({'quality_state': state})
+        self.assertFalse(production.quality_disposition_ids)
+        self.assertEqual(check.quality_state, 'none')
+
+    def test_unit_public_write_create_and_context_boolean_cannot_forge_identity(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        unit = production.quality_unit_ids[0]
+        for values in ({'name': 'FORGED'}, {'state': 'scrapped'}, {'source_line_id': False}):
+            with self.assertRaises(AccessError), self.cr.savepoint():
+                unit.with_context(quality_vataga_unit_identity=True).write(values)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            unit.copy()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            unit.unlink()
+        for context in ({}, {'quality_vataga_unit_identity': True}):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                check.sample_ids[0].sudo().with_context(**context).write({'unit_id': unit.id})
+        self.assertFalse(check.sample_ids.unit_id)
+
+    def test_unit_scan_is_idempotent_and_explicit_rebinding_is_rejected(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids
+        first = check.bind_production_unit(units[0].code, quick_pass=True)
+        self.assertEqual(check.bind_production_unit(units[0].code, quick_pass=True), first)
+        self.assertEqual(check.sample_ids.unit_id, units[0])
+        with self.assertRaises(UserError), self.cr.savepoint():
+            check.bind_production_unit(units[1].code, sample_id=first['sample_id'])
+        self.assertEqual(check.sample_ids.unit_id, units[0])
+
+    def test_unit_unknown_foreign_and_wrong_sample_scans_are_rejected(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        other, foreign, _q2, _s2 = self._unit_order()
+        foreign.action_prepare_unit_labels()
+        for code, sample in [('QVU:UNKNOWN', False), (other.quality_unit_ids[0].code, False),
+                             (production.quality_unit_ids[0].code, foreign.sample_ids[0].id)]:
+            with self.assertRaises(UserError), self.cr.savepoint():
+                check.bind_production_unit(code, sample_id=sample)
+        self.assertFalse(check.sample_ids.unit_id)
+
+    def test_unit_quick_pass_preserves_numeric_gates_and_fail(self):
+        production, check, _q, _s = self._unit_order(numeric=True)
+        check.action_prepare_unit_labels()
+        first = check.bind_production_unit(production.quality_unit_ids[0].code, quick_pass=True)
+        sample = check.sample_ids.filtered(lambda item: item.id == first['sample_id'])
+        self.assertEqual(sample.visual_result, 'yes')
+        self.assertEqual(sample.sample_result, 'pending')
+        self.assertFalse(sample.measurement_value_ids.has_numeric_value)
+        check.update_measurement_value(sample.measurement_value_ids.id, {'numeric_input': '25'})
+        self.assertEqual(sample.sample_result, 'fail')
+        with self.assertRaises(UserError), self.cr.savepoint():
+            check.bind_production_unit(sample.unit_id.code, quick_pass=True)
+        self.assertEqual(sample.measurement_value_ids.numeric_value, 25)
+        self.assertEqual(sample.sample_result, 'fail')
+
+    def test_unit_visual_fail_is_not_erased_by_quick_pass(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        result = check.bind_production_unit(production.quality_unit_ids[0].code)
+        check.update_measurement_visual_result(result['sample_id'], 'no')
+        with self.assertRaises(UserError), self.cr.savepoint():
+            check.bind_production_unit(production.quality_unit_ids[0].code, quick_pass=True)
+        self.assertEqual(check.sample_ids[0].visual_result, 'no')
+
+    def test_unit_pending_operation_releases_no_unchecked_quantity(self):
+        production, checks, _q, stock = self._unit_order(second_check=True)
+        checks[0].action_prepare_unit_labels()
+        self._unit_scan(checks[0], production.quality_unit_ids)
+        checks[0].do_pass()
+        self.assertFalse(production.quality_disposition_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 0)
+
+    def test_unit_all_pass_full_release_keeps_five_unique_labels(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        self._unit_scan(check, production.quality_unit_ids)
+        check.do_pass()
+        self.assertEqual(production.quality_disposition_ids.released_qty, 5)
+        self.assertEqual(len(production.quality_unit_ids.filtered('release_line_id')), 5)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            check.bind_production_unit(production.quality_unit_ids[0].code, quick_pass=True)
+
+    def test_unit_all_fail_retains_five_identified_units(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        self._unit_scan(check, production.quality_unit_ids, failed=production.quality_unit_ids.ids)
+        check.do_fail()
+        self.assertEqual((production.quality_disposition_ids.bad_qty,
+                          production.quality_disposition_ids.released_qty), (5, 0))
+        self.assertFalse(production.quality_unit_ids.release_line_id)
+
+    def test_unit_c_scrap_retires_only_bad_two_preserving_good_three_and_qc(self):
+        production, checks, quarantine, stock = self._unit_order(second_check=True)
+        checks[0].action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(checks[0], units, failed=units[3].ids)
+        self._unit_scan(checks[1], units.sorted('suffix', reverse=True), failed=units[4].ids)
+        checks.do_fail()
+        evidence = production.quality_production_case_ids.production_case_evidence
+        self.assertEqual({row['current']['physical_unit']['value']
+                          for facts in evidence.values() for row in facts['samples']}, set(units.ids))
+        alert = self._stage_c_approve(production.quality_production_case_ids)
+        alert.action_execute_board_quarantine()
+        units.invalidate_recordset()
+        self.assertEqual(units[:3].mapped('state'), ['active', 'active', 'active'])
+        self.assertEqual(units[3:].mapped('state'), ['scrapped', 'scrapped'])
+        self.assertFalse(units[:3].terminal_line_id)
+        self.assertEqual(units[3:].terminal_line_id, alert.production_residual_operation_ids.scrap_id.move_ids.move_line_ids)
+        self.assertTrue(production.lot_producing_id.exists())
+        self.assertEqual(set(checks.mapped('quality_state')), {'fail'})
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=production.lot_producing_id), 0)
+        previous = alert.production_residual_operation_ids.scrap_id.move_ids
+        alert.action_execute_board_quarantine()
+        self.assertEqual(alert.production_residual_operation_ids.scrap_id.move_ids, previous)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['report.quality_vataga.production_unit_labels']._get_report_values(units[3:].ids)
+
+    def test_unit_setting_does_not_backfill_or_allow_rpc_activation(self):
+        production, check, _q, _s = self._unit_order()
+        production.product_id.quality_unit_identity_control = False
+        new = self.env['mrp.production'].create({'product_id': production.product_id.id,
+            'product_qty': 1, 'product_uom_id': production.product_uom_id.id,
+            'picking_type_id': production.picking_type_id.id, 'quality_unit_identity_enabled': True})
+        self.assertFalse(new.quality_unit_identity_enabled)
+        production.product_id.quality_unit_identity_control = True
+        self.assertFalse(new.quality_unit_identity_enabled)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            new.with_context(quality_vataga_unit_identity=True).write({'quality_unit_identity_enabled': True})
+        self.assertFalse(check.sample_ids.unit_id)
+
+    def test_unit_labels_qweb_contains_same_codes_without_creating_new_units(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids
+        before = units.mapped('code')
+        for _attempt in range(2):
+            units.action_print_labels()
+            html, _kind = self.env['ir.actions.report']._render_qweb_html(
+                'quality_vataga.production_unit_label_report', units.ids)
+            self.assertIn(b'000595-001', html)
+            self.assertIn(b'<img', html)
+        self.assertEqual(production.quality_unit_ids.mapped('code'), before)
+
+    def test_unit_native_barcode_handler_repeats_without_new_binding(self):
+        production, check, _q, _s = self._unit_order(numeric=True)
+        check.action_prepare_unit_labels()
+        wizard = self.env['quality.production.unit.scan'].create({'check_id': check.id, 'quick_pass': True})
+        code = production.quality_unit_ids[0].code
+        wizard.on_barcode_scanned(code)
+        first = check.sample_ids.filtered('unit_id')
+        wizard.on_barcode_scanned(code)
+        self.assertEqual(check.sample_ids.filtered('unit_id'), first)
+        self.assertEqual(first.sample_result, 'pending')
+        self.assertFalse(first.measurement_value_ids.has_numeric_value)
+        self.assertIn(first.unit_id.name, wizard.last_result)
+
+    def test_unit_standard_non_matrix_qc_can_keep_native_completion(self):
+        production, _check, _q, _s = self._unit_order()
+        native = self.env['quality.check'].create({'production_id': production.id,
+            'product_id': production.product_id.id, 'company_id': production.company_id.id,
+            'quality_state': 'pass'})
+        self.assertFalse(native.quality_unit_identity_required)
+        self.assertEqual(native.quality_state, 'pass')
+        self.assertFalse(native.sample_ids.unit_id)
+
+    def test_unit_stock_role_cannot_act_as_quality_inspector(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        stock_user = self._stage_c_user('unit-stock-only-%s' % production.id, ['stock.group_stock_user'])
+        self.assertEqual(production.quality_unit_ids[0].with_user(stock_user).name, '000595-001')
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            check.with_user(stock_user).bind_production_unit(production.quality_unit_ids[0].code, quick_pass=True)
+        self.assertFalse(check.sample_ids.unit_id)
+
+    def test_unit_ordinary_separate_executor_retires_only_held_ids(self):
+        production, check, _q, _s = self._unit_order()
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(check, units, failed=units[3:].ids)
+        check.do_fail()
+        alert = production.quality_production_case_ids
+        coordinator = self._stage_c_user('unit-coordinator-%s' % production.id, ['quality.group_quality_manager'])
+        master = self._stage_c_user('unit-master-%s' % production.id, ['quality_vataga.group_quality_production_master'])
+        executor = self._stage_c_user('unit-executor-%s' % production.id,
+                                     ['quality_vataga.group_quality_production_executor', 'stock.group_stock_user'])
+        alert.with_user(coordinator).write({'production_master_id': master.id, 'production_executor_id': executor.id,
+                                           'production_assignment_reason': 'Physical unit ordinary test'})
+        alert.with_user(master).write({'decision_type': 'scrap', 'decision_reason': 'Two held labelled items',
+                                       'reason_id': self._stage_c_root_cause().id})
+        alert.with_user(master).action_confirm_ordinary_production()
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            alert.with_user(master).action_execute_ordinary_production()
+        alert.with_user(executor).action_execute_ordinary_production()
+        units.invalidate_recordset()
+        self.assertEqual(units[:3].mapped('state'), ['active', 'active', 'active'])
+        self.assertEqual(units[3:].mapped('state'), ['scrapped', 'scrapped'])
+        previous = alert.production_residual_operation_ids
+        alert.with_user(executor).action_execute_ordinary_production()
+        self.assertEqual(alert.production_residual_operation_ids, previous)
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

@@ -244,6 +244,8 @@ class QualityCheckMeasurementValue(models.Model):
                 'У комірці можна змінювати лише фактичне значення та '
                 'ручний результат.',
             ))
+        if vals and any(value.quality_check_id.quality_unit_identity_required and not value.sample_id.unit_id for value in self):
+            raise UserError(_('Спочатку відскануйте фізичний виріб для цього зразка.'))
         samples = self.sample_id
         previous = samples._before_measurement_change() if vals else {}
         if (

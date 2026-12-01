@@ -22,3 +22,5 @@ from . import production_release
 from . import production_quality_case
 from . import production_case_authority
 from . import production_case_stock_guards
+from . import production_unit
+from . import production_unit_scan

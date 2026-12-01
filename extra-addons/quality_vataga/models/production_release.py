@@ -25,6 +25,7 @@ REASONS = {
     'inconsistent_pass': 'Загальний PASS суперечить результатам зразків.',
     'global_fail_without_failed_item': 'QC FAIL без однозначного розподілу фізичних виробів.',
     'unit_identity_required': 'Для змішаних результатів кількох QC потрібна стала ідентифікація кожного виробу.',
+    'invalid_unit_identity': 'Етикетки не відповідають фізичним виробам, партії або фактичному джерелу.',
     'ambiguous_source_lines': 'Годні вироби не прив’язані до конкретних рядків, власників або пакувань.',
     'shared_quarantine_identity': 'Ключ партії у карантині використовувався іншим випуском; частковий вибір неоднозначний.',
     'unrepresentable_quantity': 'Поштучна кількість не представима з точністю складської одиниці.',
@@ -209,7 +210,8 @@ class MrpProductionPartial(models.Model):
         if self.quality_disposition_ids:
             return
         receipts, checks, sources, facts = self._quality_disposition_facts()
-        plan = plan_production_release(sources, facts, self.quality_quarantine_point_ids.ids, self.product_tracking)
+        plan = plan_production_release(sources, facts, self.quality_quarantine_point_ids.ids, self.product_tracking,
+                                       **self._quality_disposition_options(receipts, checks, sources, facts))
         note = '\n'.join(REASONS[code] for code in plan['reasons'])
         context = dict(self.env.context, **{PRODUCTION_DISPOSITION_CONTEXT: PRODUCTION_DISPOSITION_OPERATION})
         self.with_context(context).write({'quality_partial_release_note': note or False})
@@ -225,6 +227,7 @@ class MrpProductionPartial(models.Model):
             self._quality_complete_release(releases)
         elif allocated:
             complete_partial_production_release(releases, plan['allocations'])
+        self._quality_record_unit_release(releases, plan)
         decision = self.env['quality.production.disposition'].sudo().with_context(context).create({
             'production_id': self.id, 'check_ids': [Command.set(checks.ids)],
             'source_move_ids': [Command.set(receipts.ids)], 'release_move_ids': [Command.set(releases.ids)],
@@ -236,6 +239,12 @@ class MrpProductionPartial(models.Model):
             'Розподіл ВТК: виготовлено %(total)s, випущено %(released)s, у карантині %(held)s. Початкові QC збережено.',
             total=plan['produced'], released=decision.released_qty, held=decision.remaining_qty),
             subtype_xmlid='mail.mt_note')
+
+    def _quality_disposition_options(self, receipts, checks, sources, facts):
+        return {}
+
+    def _quality_record_unit_release(self, releases, plan):
+        return None
 
     def action_open_quality_disposition(self):
         self.ensure_one()

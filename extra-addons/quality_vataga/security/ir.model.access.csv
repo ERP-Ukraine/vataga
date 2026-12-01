@@ -18,3 +18,6 @@ access_production_disposition_quality,production.disposition.quality,model_quali
 access_production_disposition_stock,production.disposition.stock,model_quality_production_disposition,stock.group_stock_user,1,0,0,0
 access_production_residual_quality,production.residual.quality,model_quality_production_residual_operation,quality.group_quality_user,1,0,0,0
 access_production_residual_stock,production.residual.stock,model_quality_production_residual_operation,stock.group_stock_user,1,0,0,0
+access_production_unit_quality,production.unit.quality,model_quality_production_unit,quality.group_quality_user,1,0,0,0
+access_production_unit_stock,production.unit.stock,model_quality_production_unit,stock.group_stock_user,1,0,0,0
+access_production_unit_scan,production.unit.scan,model_quality_production_unit_scan,quality.group_quality_user,1,1,1,1

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="production_unit_tree" model="ir.ui.view">
+        <field name="name">quality.production.unit.tree</field>
+        <field name="model">quality.production.unit</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0" delete="0">
+                <field name="name"/><field name="product_id"/><field name="lot_id"/>
+                <field name="production_id"/><field name="state"/>
+                <button name="action_print_labels" type="object" string="Етикетка" icon="fa-print" invisible="state != 'active'"/>
+            </tree>
+        </field>
+    </record>
+    <record id="production_unit_form" model="ir.ui.view">
+        <field name="name">quality.production.unit.form</field>
+        <field name="model">quality.production.unit</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header><button name="action_print_labels" type="object" string="Друк етикетки" invisible="state != 'active'"/></header>
+                <sheet>
+                    <h1><field name="name"/></h1>
+                    <group><field name="product_id"/><field name="lot_id"/><field name="production_id"/><field name="state"/></group>
+                    <field name="sample_ids">
+                        <tree create="0" edit="0" delete="0"><field name="quality_check_id"/><field name="sample_number"/><field name="sample_result"/></tree>
+                    </field>
+                    <details><summary>Складські докази</summary>
+                        <group><field name="source_line_id"/><field name="release_line_id"/><field name="terminal_line_id"/><field name="code"/></group>
+                    </details>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="production_unit_scan_form" model="ir.ui.view">
+        <field name="name">quality.production.unit.scan.form</field>
+        <field name="model">quality.production.unit.scan</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="_barcode_scanned" widget="barcode_handler"/>
+                <group><field name="check_id" readonly="1"/><field name="quick_pass"/><field name="code"/><field name="last_result" readonly="1"/></group>
+                <p>Скануйте етикетку поточного фізичного виробу. Для ручного введення натисніть «Перевірити код».</p>
+                <footer><button name="action_scan" type="object" string="Перевірити код" class="btn-primary"/><button string="Закрити" special="cancel"/></footer>
+            </form>
+        </field>
+    </record>
+    <record id="quality_check_unit_buttons" model="ir.ui.view">
+        <field name="name">quality.check.physical.unit</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_vataga.quality_check_view_form_measurement_matrix"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_unit_identity_required" invisible="1"/>
+                <button name="action_prepare_unit_labels" type="object" string="Етикетки виробів" groups="quality.group_quality_user" invisible="not quality_unit_identity_required or quality_state != 'none'"/>
+                <button name="action_scan_production_unit" type="object" string="Сканувати виріб" groups="quality.group_quality_user" invisible="not quality_unit_identity_required or quality_state != 'none'"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="production_unit_product_control" model="ir.ui.view">
+        <field name="name">product.template.physical.unit.control</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="quality_vataga.production_control_product_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quality_partial_production_control']" position="after">
+                <field name="quality_unit_identity_control" groups="quality.group_quality_manager,stock.group_stock_manager" invisible="not quality_partial_production_control"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="production_unit_label_paper" model="report.paperformat">
+        <field name="name">Індивідуальна етикетка ВТК 60×40 мм</field>
+        <field name="format">custom</field><field name="page_width">60</field><field name="page_height">40</field>
+        <field name="orientation">Portrait</field><field name="margin_top">2</field><field name="margin_bottom">2</field>
+        <field name="margin_left">2</field><field name="margin_right">2</field><field name="dpi">90</field>
+    </record>
+    <record id="production_unit_label_report" model="ir.actions.report">
+        <field name="name">Індивідуальні етикетки ВТК</field><field name="model">quality.production.unit</field>
+        <field name="report_type">qweb-pdf</field><field name="report_name">quality_vataga.production_unit_labels</field>
+        <field name="paperformat_id" ref="production_unit_label_paper"/>
+        <field name="binding_model_id" ref="model_quality_production_unit"/><field name="binding_type">report</field>
+    </record>
+    <template id="production_unit_labels">
+        <t t-call="web.basic_layout">
+            <t t-foreach="docs" t-as="unit">
+                <div class="page" style="font-size: 8px; line-height: 1.1; text-align: center;">
+                    <strong t-field="unit.name" style="font-size: 11px;"/>
+                    <div t-field="unit.product_id"/>
+                    <span t-field="unit.code" t-options="{'widget': 'barcode', 'symbology': 'QR', 'width': 90, 'height': 90, 'img_style': 'width:20mm;height:20mm;'}"/>
+                    <div t-field="unit.production_id"/>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>
