@@ -77,6 +77,7 @@
                         <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
                     </group>
                     <group string="Рішення майстра / передача критичного випадку">
+                        <div class="text-muted" colspan="2">Визначте першопричину перед підтвердженням рішення. Розпочати розслідування або передати випадок техраді можна до її визначення.</div>
                         <field name="production_case_proposal" readonly="production_current_decision_id or is_approved or is_board_approval_stage or not production_case_ready or (not production_case_can_confirm and not production_case_can_assign)"/>
                         <field name="decision_reason" string="Підстава пропозиції / передачі техраді"
                                readonly="production_current_decision_id or is_approved or is_board_approval_stage or (not production_case_can_confirm and not production_case_can_assign)"/>

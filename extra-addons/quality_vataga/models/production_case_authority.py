@@ -174,6 +174,12 @@ class ProductionCaseAuthority(models.Model):
 
     def _authority_event(self, event, reason, *, scope=False, supersedes=False):
         case = self.sudo()
+        if event == 'confirmed':
+            cause = self._require_production_root_cause()
+            # Reuse the existing immutable event text. Renaming a standard
+            # Root Cause later must not rewrite the reason for this decision.
+            reason = _('%(reason)s\nПершопричина: %(cause)s [ID %(cause_id)s].',
+                       reason=reason, cause=cause.display_name, cause_id=cause.id)
         return self.env['quality.production.case.decision'].sudo().with_context(case_context(self.env)).create({
             'alert_id': self.id, 'disposition_id': case.production_disposition_id.id,
             'event': event, 'route': case.production_route, 'decision_type': case.decision_type,
@@ -181,6 +187,13 @@ class ProductionCaseAuthority(models.Model):
             'executor_id': case.approval_user_id.id if case.production_route == 'board' else case.production_executor_id.id,
             'actor_id': self.env.uid, 'reason': reason, 'scope': scope, 'supersedes_id': supersedes,
         })
+
+    def _require_production_root_cause(self):
+        self.ensure_one()
+        cause = self.sudo().reason_id.exists()
+        if not cause or ('active' in cause._fields and not cause.active):
+            raise UserError(_('Визначте першопричину перед підтвердженням рішення щодо виробничого браку.'))
+        return cause
 
     def action_confirm_ordinary_production(self):
         self._authority_lock('master')
@@ -194,6 +207,7 @@ class ProductionCaseAuthority(models.Model):
         self._authority_assignments(require_executor=True)
         if case.decision_type not in ('scrap', 'unbuild') or not (case.decision_reason or '').strip():
             raise UserError(_('Вкажіть рішення та причину звичайного браку.'))
+        self._require_production_root_cause()
         scope = case._production_residual_scope()
         case.with_context(case_context(self.env)).write({'production_route': 'ordinary'})
         decision = self._authority_event('confirmed', case.decision_reason, scope=scope)
@@ -258,6 +272,8 @@ class ProductionCaseAuthority(models.Model):
         self._authority_lock('board')
         if self.sudo().production_route != 'board':
             raise UserError(_('Техрада затверджує лише явно переданий критичний випадок.'))
+        if not self.sudo().is_approved:
+            self._require_production_root_cause()
         result = super().action_approve_technical_board()
         if not self.sudo().production_current_decision_id:
             decision = self._authority_event('confirmed', self.decision_reason, scope=self.production_residual_approval)
@@ -332,7 +348,22 @@ class ProductionCaseAuthority(models.Model):
         if not case_internal(self.env):
             if CONTROLLED & vals.keys():
                 raise AccessError(_('Маршрут і підтверджене рішення змінюються лише перевіреними діями C.'))
+            cases = self.filtered('production_case_mo_id')
+            if 'reason_id' in vals and cases:
+                cases.check_access_rights('write')
+                cases.check_access_rule('write')
+                # Root Cause is Alert metadata: preserving native write access
+                # must not grant or require an extra MRP/Stock role. Lock the
+                # immutable parent IDs in the same order as C confirmation.
+                for production in cases.sudo().production_case_mo_id.sorted('id'):
+                    production.write({'write_date': fields.Datetime.now()})
+                cases._lock_board_records()
+                cases.check_access_rule('write')
             for case in self.filtered('production_case_mo_id'):
+                if 'reason_id' in vals:
+                    if ((case.production_current_decision_id or case.is_approved)
+                            and case.reason_id.id != (vals['reason_id'] or False)):
+                        raise UserError(_('Першопричину підтвердженого рішення не можна змінювати.'))
                 if ASSIGNMENTS & vals.keys():
                     case._authority_lock('coordinator')
                     if (case.production_current_decision_id or case.production_route == 'board'

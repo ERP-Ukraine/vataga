@@ -1,0 +1,162 @@
+# Единая матрица требований: схемы входного и межоперационного контроля, презентация
+
+Дата: 01.12.2026. Аудируемая версия **17.0.2.58**. Локальная база после fast-forward: `1ad1c6b45e3d837eab80025290497bb7e3dc2d86`, совпадает с прочитанной GitHub `staging`. Изменений `quality_vataga` между `c75af87d` и этой базой нет. Матрица описывает исходный код .58, а не обещает PASS новых требований. Результаты последующих кандидатов должны быть отдельными колонками/отчётами.
+
+## Первичные источники и способ чтения
+
+- **F-A** — первая оригинальная PNG-схема: `codex-clipboard-c201a978-eee8-4e1a-9546-214ac646d974.png`, прочитаны узлы и стрелки, включая возврат отказанного отклонения и повторный FAIL к выбору решения.
+- **F-B** — вторая оригинальная PNG-схема: `codex-clipboard-c26f8875-1054-4795-ae1a-4058418a6c20.png`, прочитаны две точки входа в контроль, три исхода, мастер/техсовет, физическое разделение компонентов и конечный изолятор.
+- **P1–P7** — PDF «Міжопераційний контроль якості презентація»,7 страниц; SHA256 `15145a29880193054320cf94ff697c7f2396dc3aa1eac67fe46b7ba2fcc2fa62`. Все страницы отрисованы и визуально прочитаны, текст извлечён дополнительно. P1 — назначение процесса; P2 — инициация и псевдосерийность; P3 — сканер/исходы; P4 — ожидание и первопричина; P5 — мастер/MRB/компонент; P6 — разборка/идентификатор; P7 — окончательное списание и пополнение.
+- **T** — актуализированное ТЗ из вложений `4c3e63ce-2306-407f-8ebf-9b328b3eee5d` и `a17ab92c-fd51-43ca-bfde-4c36229c5bbf`; SHA256 обоих `5f663ae83ae22da73acd98d8bd76caf5921725109a03e84db9baca5cb50f4c02`. Это одинаковый текст, не два разных ТЗ.
+
+Исходники, отрисованные страницы, извлечённый текст и новые браузерные наблюдения сохранены локально в `output/quality-compliance-20261201/`. Старые отчёты — история прежней приёмки, не доказательство новых требований. IMPLEMENTED ниже означает наличие реализации по коду, а не новую полную Enterprise/браузерную приёмку.
+
+## Карта файлов и существующих тестов
+
+Все пути ниже относительно `extra-addons/quality_vataga/`, если не указан другой модуль.
+
+| Код | Файл / существующая ответственность |
+|---|---|
+| A-ST | `models/incoming_stock.py`: IncomingMove, IncomingWarehouse, IncomingQuant |
+| A-H | `models/incoming_hold.py`: `_inspect`, `_execute`, `_check_stock`, `_release_stock`, `_return_supplier`; inspection/operation/wizard |
+| A-Q | `models/incoming_quality.py`: `_start_checks`, `_sampling_passed`, `_record_failure_alert`, IncomingAlert server guards |
+| A-UI | `models/incoming_ui.py`, `views/incoming_quality_views.xml`: стандартное поступление, hold и мастера |
+| QC | `models/quality_check.py`: `_get_in_process_sample_quantity`, `_get_in_process_registration_quantity`, `_create_measurement_samples`, `update_measurement_visual_result`, `_validate_measurement_can_pass`, `write`, `action_open_quality_recheck` |
+| SAMPLE | `models/quality_check_sample.py`, `quality_check_measurement_value.py`: результаты, комплектность, snapshots и история предварительных исправлений |
+| B | `models/production_release.py`, `production_release_plan.py`, `production_release_stock.py`: факты, консервативный план и стандартный выпуск |
+| Q-ST | `models/stock_quarantine.py`, `mrp_quality_quarantine.py`: запреты quant/move/move.line, регистрация выработки, производственный карантин |
+| C | `models/production_quality_case.py`: `_quality_ensure_production_case`, `_production_residual_scope`, `_execute_production_residual`, compute статусов |
+| C-A | `models/production_case_authority.py`: `_authority_lock`, `_authority_event`, ordinary confirm/execute/revoke, board escalation/approval |
+| C-ST | `models/production_case_stock_guards.py`, `production_residual_plan.py`, `production_residual_stock.py`: C-G01, доказанный остаток, стандартный scrap |
+| MRB | `models/quality_alert.py`, `quality_alert_quarantine.py`, `quality_alert_full_control_line.py`, `views/quality_alert_views.xml`: прежний единоличный совет и whole-batch операции |
+| UI | `views/production_case_views.xml`, `production_release_views.xml`, `quality_check_views.xml`, `static/src/components/measurement_matrix/*` |
+| SEC | `security/production_case.xml`, `incoming_quality.xml`, `production_release.xml`, `technical_board.xml`, `ir.model.access.csv` |
+| tA | `tests/test_incoming_stock.py`, `test_incoming_quality.py` |
+| tB | `tests/test_production_release_plan.py`, `test_production_release_stock.py` |
+| tC | `tests/test_production_residual_plan.py`, `test_production_residual_stock.py` |
+| tQC | `tests/test_quality_check_measurement_matrix.py`, `test_quality_check_production.py`, `test_quality_check_product_quantity.py` |
+| tMRB | `tests/test_quality_technical_board.py` |
+| tJS | `static/tests/measurement_matrix_tests.js`, `shop_floor_workorder_validation_tests.js`, `shop_floor_my_workorders_tests.js` |
+
+`NEW:<ID>` означает обязательный будущий сквозной/негативный тест, которого пока нет; это не выполненный тест. `t*` — найденный существующий файл, его полный EE-прогон отдельно ограничен доступным контуром. Для каждого stock-теста критерий включает реальные move lines/quants/резервы и отсутствие побочных операций, не только UI-статус.
+
+## A. Входной контроль: все узлы, переходы и конечные состояния F-A
+
+| ID | Источник | Требование / переход | Реализация .58: файл, метод | Статус | Изменение | Критерий приёмки | Тесты |
+|---|---|---|---|---|---|---|---|
+| A01 | F-A:поступление→карантин; T3 | Автоматическая изоляция входа | A-ST IncomingMove; Q-ST guards | IMPLEMENTED | Сохранить CAB/incoming opt-in, проверить актуальный контур | Полученное вQ, обычное резервирование0 | tA |
+| A02 | F-A:блокирование; T3 | Нельзя использовать до решения | Q-ST quant/move guards; A-ST IncomingQuant | IMPLEMENTED | Регрессия всех стандартных путей | Ни подбор, ни потребление, ни inventory/RPC обход | tA; NEW:A02-ALT |
+| A03 | F-A:выборочный; T3 | Настраиваемая выборка и критерии | A-Q `_start_checks`, quality.point fields | IMPLEMENTED | Не менять sampling policy на выдуманный план | Без настроенного плана нет auto-release | tA |
+| A04 | F-A:OK→склад | Выпуск после всех обязательных PASS | A-Q `_sampling_passed`, A-H `_execute` | IMPLEMENTED | Сохранить | Все required QC_PASS → только доступное количество | tA |
+| A05 | F-A:выявлено→Alert | FAIL автоматически сообщает и удерживает | A-Q `_record_failure_alert` | IMPLEMENTED | Проверить multiple lines/checks | Один связанный Alert, исходный FAIL неизменен | tA |
+| A06 | F-A:швидке→повернуто | Быстрый возврат без обязательного100%контроля | A-H `_return_supplier`, `_execute` | IMPLEMENTED | Сохранить связь реальному входу | Возврат изQ с origin-returned move, не изStock | tA |
+| A07 | F-A:решение→суцільний | Переход к100%контролю | A-H `_inspect`, A-UI wizard | IMPLEMENTED | Сохранить | good+bad≤unchecked, автор/причина | tA |
+| A08 | F-A:придатні→склад | Частично выпустить годное | A-H `_execute('release','good',...)` | IMPLEMENTED | Сохранить | good уменьшается ровно на done move | tA |
+| A09 | F-A:брак→выбор с разделением | Несколько разных решений одного случая | A-H только release/return и buckets | PARTIAL | Единый журнал количественных назначений/исполнений новых решений | Одна физическая часть не расходуется двумя решениями | tA; NEW:A09-MIX |
+| A10 | F-A:часткове повернення→закрыто | Частичный возврат плохого | A-H `_return_supplier` | IMPLEMENTED | Не закрывать весь случай при оставшемсяQ | Возвращено ровно выбранное; остаток сохранён | tA |
+| A11 | F-A:дозвіл→конструктор/GQAR | Разрешение на отклонение с согласованием | MRB accept_as_is не является этим маршрутом; incoming board actions запрещены | MISSING | Отдельное согласование scope через подходящий стандартный Approvals | Только согласованный bad-scope допускается; исходный FAIL | NEW:A11-APPROVE |
+| A12 | F-A:відмовлено→выбор | Отказ отклонения возвращает к выбору | Нет входного deviation workflow | MISSING | Снять невыполненное назначение с аудитом отказа | Нет stock move; доступен новый выбор того же остатка | NEW:A12-REJECT |
+| A13 | F-A:Інший→ручне | Комментарий и ручная обработка | В A-H нет kind other | MISSING | Небухгалтерское решение с обязательным текстом; никаких автоматических движений | Комментарий есть, количество остаётся удержанным до законного документа | NEW:A13-OTHER |
+| A14 | F-A:списання→изолятор/списано | Входной scrap/утилизация | A-H kind только release/return; стандартный raw scrap Q закрыт | MISSING | Проверенный scope и standard stock.scrap | bad изQ списан один раз, не повторно после перевода в изолятор | NEW:A14-SCRAP |
+| A15 | F-A:ремонт/доопрацювання→физическое | Фактическая операция ремонта входа | Нет связи incoming с repair.order | MISSING | Standard Repair, назначение и количественный scope | Нельзя repair одновременно return/scrap/release | NEW:A15-REPAIR |
+| A16 | F-A:ремонт→повторний | Управляемая новая QC после ремонта | QC `action_open_quality_recheck` всегда запрещён | MISSING | Новый закрытый repair→QC lifecycle; исходный FAIL не менять | QC возможна только после реально завершённого ремонта конкретного scope | NEW:A16-RECHECK |
+| A17 | F-A:повторний OK→склад | Успешный повторный контроль разрешает остаток | Нет incoming recheck-release | MISSING | Разрешение новой QC-попытки + реальный stock scope | Выпуск проверенной части без повторного прихода | NEW:A17-PASS |
+| A18 | F-A:повторний FAIL→знову→выбор | Повторный брак возвращается к решению | Нет маршрута попыток | MISSING | Новый цикл решения, сохраняющий обе QC | ОстатокQ сохранён, вся история доступна | NEW:A18-FAIL |
+| A19 | F-A:конечные состояния; T3 | Общий материальный баланс | A-H `_compute_balances`, immutable operations | PARTIAL | Расширить баланс repair/assigned/scrapped без double-count | received=accepted+returned+scrapped+held, assigned подмножествоheld | tA; NEW:A19-BALANCE |
+| A20 | F-A; T8 | UI обычного поступления | A-UI; A-Q IncomingAlert | IMPLEMENTED | Новые решения через формы/мастера/связи, не второй stockUI | Работник начинает из receipt, видит актуальные допустимые действия | NEW:A20-UI; прежняя UI-приёмка не новыйPASS |
+
+## B. MO/Shop Floor, физическая идентичность и матрица
+
+| ID | Источник | Требование / переход | Реализация .58: файл, метод | Статус | Изменение | Критерий приёмки | Тесты |
+|---|---|---|---|---|---|---|---|
+| B01 | F-B:MO→изготовление; P2 | Встроенный операционный QC | QC; Q-ST set_qty_producing; ShopFloor assets | IMPLEMENTED | Не переписывать регистрацию | Матрица следует подтверждённой фактической выработке | tQC,tJS |
+| B02 | F-B:закрытиеMO→контроль; P2 | Контроль фактического закрытого MO | QC `_get_in_process_sample_quantity`; posted move source | PARTIAL | Отделить исходный QC от поздней назначенной проверки | После закрытия QC на факт, без второго production move | tQC; NEW:B02-POSTMO |
+| B03 | P2; T4.B1 | Отдельная проверка по решению ВТК/MRB | Свободный recheck запрещён; назначенный процесс отсутствует | MISSING | Явное назначение/цель/scope, собственная QC-попытка | Новая QC не переписывает старую, не выпускает случайно заново | NEW:B03-ASSIGNED |
+| B04 | F-B:количество предыдущей операции | Количество получено с предыдущей операции | QC WO/MO registered/output quantity; нет unit-handoff | PARTIAL | Подтверждённая передача идентифицированных единиц | Нет контроля ещё не полученных/утраченных деталей | tQC; NEW:B04-HANDOFF |
+| B05 | P2; T4.B2 | Общее lot + индивидуальный suffix | SAMPLE sample_number уникален только внутри QC | MISSING | Отдельная физическая unit identity без сменыtracking | 000595-001 и т.д. связаны с lot и физической единицей | NEW:B05-UNIT |
+| B06 | P2 | Жёсткая связь строки QC с деталью | Нет unit_id на SAMPLE | MISSING | M2O на неизменяемую identity + уникальностьcheck/unit | Один physicalunit в однойматрице один раз | NEW:B06-BIND |
+| B07 | P2; T4.B2 | Печать этикетки и сканируемый код | Нет label report для sample/unit | MISSING | Standard QWeb/barcode report; повторная печать того же ID | Reprint не создаёт unit; scan возвращает ту же деталь | NEW:B07-LABEL |
+| B08 | T4.B2; F-B:операции | Идентичность между операциями/backorder | B намеренно не сопоставляет sample_number | PARTIAL | Явный перенос доказанных units, backorder не копирует identity как новую | Нет фиктивных связей историческим данным | tB; NEW:B08-LINEAGE |
+| B09 | P3 | Quick Pass конкретнойдетали | QC только ручной visual/value RPC; scanner отсутствует | MISSING | Узкий scan→провереннаяunit→visual-pass, обычная форма | Только нужная unit текущего QC; автор/время | NEW:B09-SCAN |
+| B10 | P3; T4.B3 | Повторный/неизвестный scan | Нет scan API | MISSING | Идемпотентный scan и серверная валидация | Повтор no-op; неизвестныйкод отказ без изменений | NEW:B10-REPEAT |
+| B11 | T4.B3 | Чужая lot/операция scan | Нет scan API | MISSING | Проверка scope и identity custody | Обе попытки отвергнуты до измененияматрицы | NEW:B11-FOREIGN |
+| B12 | T4.B3; P6/P7 | Scan погашенной/списаннойдетали | Нет lifecycle unit | MISSING | Терминальные unit states и проверка всех публичных путей | Нельзя пройти/потребить погашенную unit | NEW:B12-RETIRED |
+| B13 | P3; T4.B3 | Quick Pass не заменяет numeric | QC `_validate_measurement_can_pass` уже проверяет параметры | PARTIAL | Scan не подставляет измерения и не завершает QC автоматически | Обязательный numeric pending/FAIL не становитсяPASS | tQC; NEW:B13-NUMERIC |
+| B14 | P3 | Ручная фиксация отклонений | QC update_measurement_value/visual; SAMPLE snapshots | IMPLEMENTED | Сохранить | Измерения и исходныеотклонения читаются изAlert | tQC |
+| B15 | F-B:всёOK→прохождение→склад; P3 | Полный выпуск PASS | B plan/full release | IMPLEMENTED | Регрессия с identities | Stock всё, Q0, общийlot | tB,tQC |
+| B16 | F-B:частичноOK→придатні→склад; P3 | Частичный выпуск пригодных | B single-QC lot/confirmedserial | PARTIAL | Расширить только на доказанные units несколькихопераций | 5=3Stock+2Q, ровно нужные IDs | tB,tQC; NEW:B16-UNITS |
+| B17 | F-B:частичноOK→брак→изолятор; P3 | Удержание плохойчасти с тем жеlot | B + Q-ST | PARTIAL | Unit allocations поверх стандартныхstockmoves | Общийlot сохранён, плохиеIDs не доступны производству | tB,tC; NEW:B17-AVAILABILITY |
+| B18 | F-B:всёбрак→невдалий→изолятор; P3 | Полное удержание FAIL | B plan | IMPLEMENTED | Регрессия | Stock0/Qвсё, ни один unit не освобождён | tB,tC |
+| B19 | T4/T10 | Незавершённые обязательныеобразцы | B plan pending_checks/pending_samples | IMPLEMENTED | Сохранить ранее согласованное завершение всегоscope | Непроверенное не выпущено; без fakePASS | tB,tC |
+| B20 | P2/P3; T8 | Lot/serial не смешивать | B serial specialcase, Q-ST identity guards | PARTIAL | НезависимыйunitID, nativeSN остаётся отдельнымполем | Tracking товара не меняется, historicalmappingне создаётся | tB; NEW:B20-TRACKING |
+
+## C. Изолятор ожидания, Alert и решения
+
+| ID | Источник | Требование / переход | Реализация .58: файл, метод | Статус | Изменение | Критерий приёмки | Тесты |
+|---|---|---|---|---|---|---|---|
+| C01 | F-B:изолятор→Alert; P4 | Автоизоляция и каноническийAlert | C `_quality_ensure_production_case`, Q-ST | IMPLEMENTED | Сохранить | FAIL не требует введённой причины для созданияAlert | tQC:multiple_qcs_and_repeats; tC |
+| C02 | P4; T5.C1 | MO/WO/lot/измерения/отклонения | C evidence/check_ids; QC description | PARTIAL | Добавить physicalunit IDs после B05 | Snapshot исходногоFAIL не переписан | tQC; NEW:C02-UNIT-EVIDENCE |
+| C03 | P4 | Четыре первопричины стандартнымRootCause | Native `reason_id` есть; все4 значения реально найдены вUI01.12 | PARTIAL | Не создавать второй справочник; gate перед решением | Неизвестнаяпричина не мешаетAlert/эскалации, но нет окончательногорешения безпричины | NEW:C03-ROOT |
+| C04 | P4; T5.C1 | Обязательность и история первопричины | C-A не проверяетreason_id и не фиксирует его вdecision | MISSING | Сервернаяпроверка/неизменныйаудит, freeze после решения | Import/RPC не подменяют cause утверждённогорешения | NEW:C04-AUDIT |
+| C05 | F-B:мастер→брак; P5 | Мастер подтверждаетобычныйscrap, другойскладисполняет | C-A ordinary confirm/execute, SEC | IMPLEMENTED | Завершитьролевуюприёмку124/125 | РазныеUID, released3защищены, scrapтолько2 | tQC:authority_ordinary_separate_actors_and_idempotent_scrap; browserBLOCKEDauth |
+| C06 | F-B:мастер→разборка; P5 | Решение о физическойразборке | C `_execute_production_residual` только ставитDrequested | PARTIAL | РеальныйD с новымконтролируемымexecutor | Заявка не считаетсяразборкой; новыйunbuild толькопо scope | tQC:authority_ordinary_d_request_has_no_stock_movement; NEW:D01 |
+| C07 | F-B:критическое→командасовета; P5 | Передача критического/неочевидного | C-A action_send_for_board_approval; native team_id | PARTIAL | Связать подходящуюMRBteam/approvaltemplate, не выдумыватькритичность | Ручнаяпричина и выбраннаякоманда; обычныйrouteнеподменён | tQC:authority_critical_keeps_board_executor_and_rejects_master; NEW:C07-TEAM |
+| C08 | P5 | Коллективное консенсусноесогласование | MRB одинapproval_user_id/is_approved | CONFLICT | Standard Approvals request/approverlines, согласованныйсостав/правила | Одинголос не даётбольше разрешений, чем реальныйсогласованныйquorum | NEW:C08-MRB |
+| C09 | P5 | Расследование/комментарии/история | Native Alert/chatter/team + C-A immutableevents | PARTIAL | Связать расследование и версию коллективногорешения | Всеголоса/отказы/измененияпредложенияпрослеживаются | tMRB; NEW:C09-HISTORY |
+| C10 | P5 | MRB инициирует100%входнойконтроль компонентов | Нет sourcecomponent→incoming investigation | MISSING | Реальныеconsume lines/receiptlinks + новый quarantineinspectioncase | Без переписывания первоначальногоreceipt/QC | NEW:C10-RECALL |
+| C11 | T5.C4 | Зарезервированное/потреблённое/разныесклады | A работает только первичныйincomingCAB | MISSING | Scope остатков и обработка резервов до изоляции | Потреблённое не возвращается фиктивно, резервы не исчезают скрыто | NEW:C11-RESERVES |
+| C12 | T5.C2/T8 | Сохранностьreleased3 и идемпотентность | C-ST residual_scope/check_residual_stock/guards | IMPLEMENTED | Не ослаблять при новыхветках | Одинsource неисполняетсядвумя stockрешениями | tC; tQC:stage_c_g01_* |
+
+## D/E. Разборка, замена, окончательное выбытие и пополнение
+
+| ID | Источник | Требование / переход | Реализация .58: файл, метод | Статус | Изменение | Критерий приёмки | Тесты |
+|---|---|---|---|---|---|---|---|
+| D01 | F-B:разборка; P5/P6 | Standard mrp.unbuild по подтверждённомурешению | C unbuildguard запрещает; legacy MRB._unbuild_board_batch дляцелоговыпуска | MISSING | CheckedDexecutor изреальногоQ, неCABStock | Только доказанныеизолированныеbadunits расходуются | NEW:D01-UNBUILD |
+| D02 | P6; T6 | Реальныйсостав и потребление | Legacy `_unbuild_board_batch` частичнаяtraceпроверка | PARTIAL | Проверитьactualconsume/produceMRO/lot/SN на ERP-UA | Нельзя создать компоненты толькоизcurrentBoMбезфакта | tMRB; NEW:D02-COMPOSITION |
+| D03 | F-B:физическийподіл; P6 | Подтверждениепригодных/испорченных | Нет recovery/inspectionledger | MISSING | Quarantineвыходов и фактическийконтроль | receivedкомпонентов=good+bad+pending поSKU/UoM/lot | NEW:D03-SORT |
+| D04 | F-B:врятовані→складновыхзаказов; P6 | Выпусквосстановленныхгодных | Legacy unbuild возвращаетвproduction.location_src_id безinspection | CONFLICT | Сначалаизолированнаясортировка, затемstandardtransfer | Good доступенновымзаказам; pendingне резервируется | NEW:D04-RELEASE |
+| D05 | F-B:зіпсовані→брак→изолятор; P6 | Badкомпоненты→окончательноесписание | Нет C/Dcomponentexecutor | MISSING | Отдельныйbadscope иstandardstock.scrap | Не double-scrap послеinternaltransfer | NEW:D05-SCRAP |
+| D06 | P5/P6; T6.D1 | Аннулироватьидентификатор разобраннойдетали | ФизическихunitIDs/lifecycle нет | MISSING | Погашениеunit сaudit, безудаленияstock.lot | Releasedgoodс темжеобщимlot живы; retiredIDневозобновим | NEW:D06-RETIRE |
+| D07 | P6:«номерзнищується»; T6.D1 | Уничтожениеобщегоlotне должносломатьживыеизделия | Native stock.lot систорией | CONFLICT | ИнтерпретацияактуализированногоТЗ: погаситьunit, общийlotсохранить | Трассировка иqty3сохранены послеразборки2 | NEW:D07-SHAREDLOT |
+| D08 | P6:«неприв'язані»; T6 | Доступностькомпонентов независимоотbadполуфабриката | Нет managedD | MISSING | Снятьоперационнуюблокировку толькопослеcomponentPASS, историюнеудалять | НоваяMO потребляетgoodcomponent ссохранённымtrail | NEW:D08-REUSE |
+| D09 | P5; T6.D2 | Заменаодногокомпонента безполнойразборки | Нетrepair.orderintegration | MISSING | StandardRepair add/remove/recycle + новыйQCscope | Дефектныйснятыйкомпонент учтёноднимдвижением; заменафактическирасходована | NEW:D09-REPLACE |
+| D10 | T6.D2 | Нельзя списать уже потреблённоекомпонентноеколичествоизStockповторно | Cguards защищаютC, но managedремонтотсутствует | PARTIAL | Документироватьснятиеизизделия вrepair, затемвыбытие, нефиктивныйrefund | НетотрицательногоStock/двойногорасхода finishedMOcomponent | NEW:D10-REMOVED |
+| D11 | P5; T6.D2 | Потребностьвзамене и контрользамены | Нетrepair→replacement→QC связей | MISSING | Reservation/procurement стандартногоRepair, управляемаяQCпослезавершения | Нетсвободного re-QC/непроверенноговыпуска | NEW:D11-AFTERREPAIR |
+| E01 | F-B:итоговыйизолятор; P7 | Отличатьожиданиеотокончательноговыбытия | Q-ST internalQ и C standardvirtualscrap ужеразличны | IMPLEMENTED | Показатьраздельныестатусы/количества во всехновыхветках | Terminalscrap не считаетсяwaitingQ | tC; NEW:E01-ALLROUTES |
+| E02 | P7 | Окончательнобракнедоступенпроизводству | stock.scrap ведётвvirtualinventorylocation | PARTIAL | Терминальныйunit guard во всех путяхвозврата/сканирования | Ниunitниqty не возвращены альтернативнымstockдокументом | tC; NEW:E02-NORETURN |
+| E03 | P7; T7.E1 | Автозаявкаилиуведомлениепофактическомудефициту | C scrap задаётshould_replenish=False, notificationотсутствует | MISSING | Сначалаявнаяpolicy; предпочтительностандартнаяactivity/replenishment | Нетсобытиядодone; повтородинраз; дефицитучитываетsupply | NEW:E03-SHORTAGE |
+| E04 | T7.E1 | Переиспользоватьзакупочныйпроцесс | Вактуальнойstagingестьapprovals_purchase_vataga.10, procurement/orderpoints | PARTIAL | Не дублироватьrequest/PO; не вызывать purchase-onlyпротокол MRB | Нетauto-confirmedPO; обычныезакупки/согласованиянеизменны | NEW:E04-INTEGRATION |
+| E05 | T7.E1 | ОтличатьBuycomponents отMakeполуфабрикатов | Стандартныеproduct/routes/sellers/orderpoints есть | PARTIAL | Policyпо маршруту/незакрытойпотребности; непокупноенеRFQ | Смешанныеroutes/покрытыйдефицит не даютложнуюзакупку | NEW:E05-ROUTE |
+| E06 | P7; T7.E1 | Запасы/заказы/потребность/дедупликация | Нет связывающегоqualityevent | MISSING | Уникальныйeventkey+nativeforecast/queuedactivityscope | Несколькособытий не дублируютодиннепокрытыйдефицит | NEW:E06-CONCURRENT |
+
+## Общие инварианты и конфликты
+
+| ID | Источник | Требование | Реализация .58 | Статус | Изменение | Критерий приёмки | Тесты |
+|---|---|---|---|---|---|---|---|
+| X01 | T8/T12 | StandardOdoo, безручныхquants/параллельногосклада | A/B/C используютstockmoves/scrap | IMPLEMENTED | Новыемаршрутытолькостандартныедокументы | Quantsследуютdone movement, ненапрямуюwrite | tA,tB,tC; NEW:X01 |
+| X02 | T8 | ACL+RPC/import+company | SEC+C/A/Qguards | PARTIAL | Все новыеmodels/publicactions с темижеграницами | ЧужойUID/company/defaultcontext не даютобход | tA,tQC,tMRB; NEW:X02 |
+| X03 | T8 | Конкуренция+идемпотентность | MO/Alert/quantlocks, uniques вA/B/C | PARTIAL | Стабильныйпорядокlocks/unitallocations/decisions | Дваисполнителя→одиндокумент илибезопасныйconflict | tA,tC; NEW:X03 |
+| X04 | T8 | ИсторияQC/решений/старыхданных | C/Aimmutableaudit, failguard; oldrecheckcompatfields | IMPLEMENTED | Нетbackfillфиктивныхunits; толькоявныеновыеоперации | UpgradeнепереписываетQC/lot/moves | tQC,tMRB; NEW:X04-UPGRADE |
+| X05 | T8 | ПростойукраинскийUI | UI/A-UI существуют; technicallabelsчастичноанглийские | PARTIAL | Nativeforms/smartbuttons; labelsдляновыхполейuk | НетотдельногосложногоJSstockинтерфейса | tJS; NEW:X05-UI |
+| X06 | T12 | Толькоstaging/тестовыедокументы | ПрежняяприёмкасохранилаBLOCKED | IMPLEMENTED | Сохранятьвсеограничения | Нетизмененийproduction/main/реальныхправ | Review+новыеbrowserreceipts |
+| X07 | T10 | EE/браузерпослеустановки | Ранее93контрактныхтеста неравныEE | PARTIAL | Отдельнаяреальнаяприёмкакаждогомаршрута | BLOCKEDнепревращёнвPASS; фактическиеостаткидоказаны | NEW:X07-ENDTOEND |
+| X08 | T8 | Неизбыточнаяархитектура | СтарыеfullcontrolиAinspectionпохожи, нонеэквивалентны | PARTIAL | Неунифицироватьбезmigrationproof; убратьтолькодоказанныедубли | Legacyдокументычитаются, новыйпроцесс неимеетдвухавторитетныхбалансов | Code review |
+
+## Ключевые результаты аудита
+
+1. Две схемы и презентация согласуются по основному потоку; P2/P3 существенно уточняют физическую идентификацию, которой раньше не было. Без неё нельзя просто снять ограничение B на несколько операций.
+2. «Уничтожить номер партии» P5/P6 буквально противоречит общему lot у good/bad в P3. Актуализированное ТЗ разрешает конфликт: погашать индивидуальный ID разобранного изделия, сохранять общийlot и историю.
+3. «Компоненты больше не связаны с бракованной партией» P6 следует понимать как доступность для новыхзаказов послеcomponentPASS, не удаление traceability.
+4. Прежнийсовет единоличен. Он сохранён ради действующего маршрута, но **не считается коллективным MRB**. Нужно согласовать composition/quorum/rejection, а не заменять одним чекбоксом.
+5. Стандартный RootCause уже содержит нужные4 причины в staging; новый справочник/selection не нужен. Не хватает серверной обязательности и аудита в момент решения.
+6. `action_open_quality_recheck` намеренно выключен. Нельзя включить свободное копированиеQC радиB03/A16/D11: нужен связанный repair/assignment workflow.
+7. Legacy `_unbuild_board_batch` не годится какC/Dexecutor: whole-batch предположения и возвраткомпонентов без сортировки. Его нельзя глобально заменить или разблокироватьrawunbuild.
+8. A требует два полномочия одновременно приrelease (QualityUser+StockUser); это реальное ограничение, но отменять его без согласования нельзя. C уже используетразныхmaster/executor; новыеMRBправа также не расширятьмолча.
+9. `quality.alert.full.control.line` не дублирует безопасныйmaterialledger `quality.incoming.inspection`: первое — старыйсовет/декларативныерезультаты, второе — баланс/исполнениевхода. Автоматическоеслияниеопасно. Старые rework/recheckполя сохраняютисторию/совместимость; по одному отсутствиюкнопки удалятьих нельзя.
+10. Scope CAB/newopt-in сохраняется до отдельногорешения. Новое требованиеmultiwarehouse не разрешаетавтоматическиизолироватьостатки/сниматьрезервывдругихскладах.
+
+## Следующий независимый шаг
+
+Однозначная минимальная часть: C03/C04 — стандартная первопричина обязательна перед окончательным ordinary/board решением, автоматический Alert и расследование/эскалация без установленнойпричины разрешены. Использовать существующие поля `reason_id` и неизменяемое `quality.production.case.decision.reason`, без новых ролей/справочника/складскойлогики. Это не закрывает коллективныйMRB, B-unit-traceability, A-remediation, D илиE.
+
+До реализации влияющих наостатки частей требуется согласованный проект по [ARCHITECTURE_AND_DECISIONS_20261201_RU.md](ARCHITECTURE_AND_DECISIONS_20261201_RU.md). Прежние D-01–D-09 пересмотрены и не считаются утверждёнными.

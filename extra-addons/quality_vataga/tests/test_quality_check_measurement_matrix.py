@@ -955,11 +955,16 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         master = self._stage_c_user('critical-master-%s' % alert.id, ['quality_vataga.group_quality_production_master'])
         alert = alert.with_user(board)
         alert.write({'decision_type': decision, 'approval_user_id': board.id,
+                     'reason_id': self._stage_c_root_cause().id,
                      'production_master_id': master.id, 'production_assignment_reason': 'Ізольоване призначення критичного випадку',
                      'decision_reason': 'Ізольований ORM-тест C: підтверджений залишок'})
         alert.with_user(master).action_send_for_board_approval()
         alert.action_approve_technical_board()
         return alert
+
+    def _stage_c_root_cause(self):
+        model = self.env['quality.alert']._fields['reason_id'].comodel_name
+        return self.env[model].create({'name': 'AQC-C-TEST: якість частин'})
 
     def _stage_c_user(self, suffix, group_names):
         groups = self.env.ref('base.group_user')
@@ -984,8 +989,102 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             'production_master_id': master.id, 'production_executor_id': executor.id,
             'production_assignment_reason': 'Isolated C assignment',
         })
-        alert.with_user(master).write({'decision_type': decision, 'decision_reason': 'Confirmed ordinary defect'})
+        alert.with_user(master).write({'decision_type': decision, 'decision_reason': 'Confirmed ordinary defect',
+                                      'reason_id': self._stage_c_root_cause().id})
         return production, check, quarantine, stock, alert, coordinator, master, executor
+
+    def test_stage_c_root_cause_auto_alert_does_not_require_reason(self):
+        production, check, _quarantine, _stock = self._stage_c_order()
+        self._stage_c_results(check, 3)
+        alert = production.quality_production_case_ids
+        self.assertEqual(len(alert), 1)
+        self.assertFalse(alert.reason_id)
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertEqual(production.quality_disposition_ids.remaining_qty, 2)
+
+    def test_stage_c_root_cause_non_c_board_retains_existing_approval(self):
+        board = self._stage_c_user('root-cause-legacy-board', ['quality.group_quality_manager'])
+        alert = self.env['quality.alert'].with_user(board).create({
+            'name': 'AQC-C-TEST: legacy non-C approval', 'decision_type': 'scrap',
+            'approval_user_id': board.id, 'company_id': self.env.company.id,
+        })
+        self.assertFalse(alert.production_case_mo_id)
+        self.assertFalse(alert.reason_id)
+        alert.action_send_for_board_approval()
+        alert.action_approve_technical_board()
+        self.assertTrue(alert.is_approved)
+
+    def test_stage_c_root_cause_ordinary_refuses_before_any_stock_operation(self):
+        production, check, _q, _s, alert, _coordinator, master, _executor = self._stage_c_ordinary()
+        alert.with_user(master).write({'reason_id': False})
+        with self.assertRaisesRegex(UserError, 'першопричину'), self.cr.savepoint():
+            alert.with_user(master).action_confirm_ordinary_production()
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertFalse(alert.production_residual_operation_ids)
+        self.assertEqual(production.quality_disposition_ids.remaining_qty, 2)
+        self.assertEqual(check.quality_state, 'fail')
+        alert.with_user(master).write({'reason_id': self._stage_c_root_cause().id})
+        alert.with_user(master).action_confirm_ordinary_production()
+        self.assertTrue(alert.production_current_decision_id)
+
+    def test_stage_c_root_cause_audit_survives_catalog_rename_and_reconfirmation(self):
+        _production, _check, _q, _s, alert, coordinator, master, _executor = self._stage_c_ordinary()
+        cause = alert.reason_id
+        old_name = cause.display_name
+        alert.with_user(master).action_confirm_ordinary_production()
+        original = alert.production_current_decision_id
+        original_text = original.reason
+        self.assertIn(old_name, original_text)
+        self.assertIn('[ID %s]' % cause.id, original_text)
+        replacement = self._stage_c_root_cause()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(coordinator).write({'reason_id': replacement.id})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(master).write({'reason_id': False})
+        cause.write({'name': 'AQC-C-TEST: перейменована причина'})
+        self.assertEqual(original.reason, original_text)
+        alert.with_user(coordinator).write({'production_assignment_reason': 'Review cause before execution'})
+        alert.with_user(coordinator).action_revoke_ordinary_production()
+        alert.with_user(master).write({'reason_id': replacement.id})
+        alert.with_user(master).action_confirm_ordinary_production()
+        self.assertNotEqual(alert.production_current_decision_id, original)
+        self.assertEqual(original.reason, original_text)
+        self.assertIn('[ID %s]' % replacement.id, alert.production_current_decision_id.reason)
+
+    def test_stage_c_root_cause_escalation_allowed_but_board_approval_requires_reason(self):
+        production, _check, _q, _s, alert, coordinator, master, _executor = self._stage_c_ordinary()
+        board = self._stage_c_user('root-cause-board', ['quality.group_quality_manager',
+                                                      'stock.group_stock_user', 'mrp.group_mrp_user'])
+        alert.with_user(coordinator).write({'approval_user_id': board.id, 'reason_id': False})
+        alert.with_user(master).action_send_for_board_approval()
+        self.assertEqual(alert.production_route, 'board')
+        with self.assertRaisesRegex(UserError, 'першопричину'), self.cr.savepoint():
+            alert.with_user(board).action_approve_technical_board()
+        self.assertFalse(alert.is_approved)
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertEqual(production.quality_disposition_ids.remaining_qty, 2)
+        alert.with_user(board).write({'reason_id': self._stage_c_root_cause().id})
+        alert.with_user(board).action_approve_technical_board()
+        self.assertTrue(alert.is_approved)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(board).write({'reason_id': False})
+
+    def test_stage_c_root_cause_d_request_preserves_stock_and_repeat(self):
+        production, check, _q, _s, alert, _coordinator, master, executor = self._stage_c_ordinary(decision='unbuild')
+        alert.with_user(master).write({'reason_id': False})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(master).action_confirm_ordinary_production()
+        self.assertFalse(alert.production_d_requested_at)
+        alert.with_user(master).write({'reason_id': self._stage_c_root_cause().id})
+        alert.with_user(master).action_confirm_ordinary_production()
+        alert.with_user(executor).action_execute_ordinary_production()
+        requested_at = alert.production_d_requested_at
+        alert.with_user(executor).action_execute_ordinary_production()
+        self.assertEqual(alert.production_d_requested_at, requested_at)
+        self.assertFalse(alert.production_residual_operation_ids)
+        self.assertFalse(self.env['mrp.unbuild'].search([('mo_id', '=', production.id)]))
+        self.assertEqual(production.quality_disposition_ids.remaining_qty, 2)
+        self.assertEqual(check.quality_state, 'fail')
 
     def test_stage_c_authority_ordinary_separate_actors_and_idempotent_scrap(self):
         production, check, _quarantine, _stock, alert, _coordinator, master, executor = self._stage_c_ordinary()
