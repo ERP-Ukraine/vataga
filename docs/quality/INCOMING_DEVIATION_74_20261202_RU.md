@@ -14,14 +14,22 @@
 
 | Проверка | Результат |
 |---|---|
-| Финальный upgrade source/native Stock | **PASS157**, `native-deviation74-release-upgrade.log`, clean69b |
-| Финальная чистая установка | **PASS157**, `native-deviation74-release-install.log`, новая clean74release |
+| Финальный upgrade source/native Stock | **PASS158**, `native-deviation74-fixed-upgrade.log`, исходная73 clean73final |
+| Финальная чистая установка | **PASS158**, `native-deviation74-fixed-install.log`, новая clean74fixed |
 | Чистые расчёты release/residual/unit | **PASS57**,18+20+19 |
 | Новая конкурентность | **PASS8**: execute/execute, approve/approve, execute/revoke, execute/cancel, approve/refuse, approve/execute, send/send, send/route. Реальные PostgreSQL транзакции, штатный retry, реальные quants и native Stock |
 | Прежняя конкурентная регрессия | **PASS33**:22 B/Stock/continuation/assigned/backorder +6 MRB +5 incoming claims |
-| Побайтовое соответствие адаптера | **PASS28** actual model files;124 исходных test bodies AST-identical, включая13 новых deviation tests; AST/XML/manifest/diff checks |
+| Побайтовое соответствие адаптера | **PASS28** actual model files;125 исходных test bodies AST-identical, включая14 новых deviation tests; AST/XML/manifest/diff checks |
 
-Новые13 tests включают constructor-only/GQAR-only/both, один голос недостаточен; mixed5=good3+deviation1+scrap1; отказ/reselect/history; route/member/role/minimum revoke; direct/default/foreign/reset/delete; no-Stock actor; legacy bad release запрет; serial/owner/package; exact native destination rollback; default claim не получает чужое approval.
+Новые14 tests включают constructor-only/GQAR-only/both, один голос недостаточен; mixed5=good3+deviation1+scrap1; отказ/reselect/history; route/member/role/minimum revoke; direct/default/foreign/reset/delete; no-Stock actor; legacy bad release запрет; serial/owner/package; exact native destination rollback; default claim не получает чужое approval; реальный отдельный native approver tree вместо несуществующего inline tree.
+
+## Обнаруженный дефект VIEW74-01
+
+Первый commit `1c32fd98b35309efb4842a90410c970260d20fa1` опубликован на staging, [Actions532](https://github.com/ERP-Ukraine/vataga/actions/runs/46893824490) **FAIL**, ERP-UA4036 failed. Apps Upgrade не запускался. Staging продолжил обслуживать .73 (проверено в Apps). GitHub содержит только status failed, полный ERP-UA traceback недоступен без отдельной авторизованной vendor session; повтор вслепую не запускался.
+
+Независимо через штатные средства разработчика прочитана фактическая Enterprise архитектура: [view1638](https://vataga-staging.erpu.cloud/web?debug=1#id=1638&model=ir.ui.view&view_type=form), `approvals.approval_category_view_form`, содержит только `<field name="approver_ids"/>`. Дерево автоматически подставляется из отдельного [view1640](https://vataga-staging.erpu.cloud/web?debug=1#id=1640&model=ir.ui.view&view_type=form), `approvals.approval_category_approver_view_tree`. Исходный XPath74 ошибочно искал inline tree. Объявленный адаптер содержал выдуманный inline tree, поэтому первоначальные157 не выявили интеграционный дефект.
+
+После приведения адаптера к реально прочитанной структуре старый кандидат воспроизвёл **RED ParseError: XPath cannot be located in parent view**, `native-deviation74-actual-parent-RED.log`. Исправление наследует отдельный native tree модели approval.category.approver. Добавлен негативный тест старого XPath и положительная проверка правильного subview. Повторные158 upgrade/install относятся к исправленному кандидату; прежние157 остаются историческим preflight. Native views читались без редактирования/сохранения. Это установленный дефект кода и вероятная причина4036; причинность конкретного ERP-UA traceback не подменяется догадкой.
 
 Граница: лицензированные базовые Quality/Approvals модели и часть parent views объявлены адаптером; фактические расширения и Community Stock/MRP загружены. Это **не полная Enterprise ORM приёмка**. Первый preflight154 имел2 ошибки настройки тестового coordinator (не имел Quality Manager); fixture исправлена, серверная проверка не ослаблена. Первый race preflight использовал неактивный локальный OdooBot как согласующего и корректно получил отказ; заменён отдельным активным локальным test voter. Финальные157/57/41 PASS относятся к актуальному исходному коду. Полные EE ORM, две авторизованные сессии для two-voter/C Master≠Executor, hardware scanner/printer остаются BLOCKED. Браузер64 проверяется отдельно и не заменяется адаптером.
 

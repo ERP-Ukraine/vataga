@@ -2,7 +2,8 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from odoo import Command
-from odoo.exceptions import AccessError, UserError
+from lxml import etree
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from .test_incoming_stock import IncomingStockFixture
@@ -281,3 +282,19 @@ class TestIncomingDeviation(IncomingStockFixture):
         with self.assertRaises(UserError):
             another.action_execute()
         self.assertFalse(hold.operation_ids)
+
+    def test_native_approver_subview_does_not_require_inline_tree(self):
+        parent = self.env.ref('approvals.approval_category_view_form')
+        raw = etree.fromstring(parent.arch_db.encode())
+        self.assertTrue(raw.xpath(".//field[@name='approver_ids']"))
+        self.assertFalse(raw.xpath(".//field[@name='approver_ids']/tree"))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.env['ir.ui.view'].create({
+                'name': 'Negative old incoming deviation parent', 'model': 'approval.category',
+                'inherit_id': parent.id,
+                'arch_db': '<xpath expr="//field[@name=\'approver_ids\']/tree/field[@name=\'user_id\']" position="after"><field name="required"/></xpath>'})
+        actual = self.env['ir.ui.view'].search([('name', '=', 'approval.category.approver.incoming.deviation')])
+        self.assertEqual(len(actual), 1)
+        self.assertEqual(actual.model, 'approval.category.approver')
+        self.assertEqual(actual.inherit_id, self.env.ref('approvals.approval_category_approver_view_tree'))
+        self.assertTrue(actual._get_combined_arch().xpath(".//field[@name='quality_incoming_role']"))

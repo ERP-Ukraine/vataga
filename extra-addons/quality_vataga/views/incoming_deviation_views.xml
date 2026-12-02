@@ -10,10 +10,10 @@
         </field>
     </record>
     <record id="incoming_deviation_category_form" model="ir.ui.view">
-        <field name="name">approval.category.incoming.deviation</field><field name="model">approval.category</field>
-        <field name="inherit_id" ref="approvals.approval_category_view_form"/>
+        <field name="name">approval.category.approver.incoming.deviation</field><field name="model">approval.category.approver</field>
+        <field name="inherit_id" ref="approvals.approval_category_approver_view_tree"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='approver_ids']/tree/field[@name='user_id']" position="after">
+            <xpath expr="//field[@name='user_id']" position="after">
                 <field name="quality_incoming_role" optional="hide"/>
             </xpath>
         </field>
