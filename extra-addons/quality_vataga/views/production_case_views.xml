@@ -105,7 +105,7 @@
                             class="oe_highlight" invisible="not production_case_ready or not production_case_can_escalate or not is_board_analysis_stage or is_approved"/>
                     <button name="action_approve_technical_board" type="object" string="Затвердити рішення техради"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
-                            invisible="production_route != 'board' or not production_case_ready or not is_board_approval_stage or is_approved or approval_user_id != uid"/>
+                            invisible="quality_mrb_required or production_route != 'board' or not production_case_ready or not is_board_approval_stage or is_approved or approval_user_id != uid"/>
                     <button name="action_execute_board_quarantine" type="object" string="Підтвердити списання залишку"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             confirm="Списати весь підтверджений залишок з карантину?"

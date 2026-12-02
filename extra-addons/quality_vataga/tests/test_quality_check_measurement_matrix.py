@@ -1188,6 +1188,85 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                           production.quality_disposition_ids.released_qty), (5, 0))
         self.assertFalse(production.quality_unit_ids.release_line_id)
 
+    def _unit_mrb_case(self, decision='scrap'):
+        production, checks, quarantine, stock = self._unit_order(second_check=True)
+        board = self._stage_c_user('mrb-stock-%s' % production.id,
+            ['quality.group_quality_manager', 'stock.group_stock_user', 'mrp.group_mrp_user',
+             'quality_vataga.group_quality_production_executor'])
+        second = self._stage_c_user('mrb-second-%s' % production.id,
+                                   ['quality_vataga.group_quality_board_approval'])
+        master = self._stage_c_user('mrb-master-%s' % production.id,
+                                   ['quality_vataga.group_quality_production_master'])
+        category = self.env['approval.category'].create({
+            'name': 'AQC-C-TEST collective source scope', 'company_id': production.company_id.id,
+            'approval_minimum': 2, 'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': user.id, 'required': True}) for user in (board, second)]})
+        checks.team_id.write({'quality_mrb_category_id': category.id})
+        checks[0].action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(checks[0], units, failed=units[3].ids)
+        self._unit_scan(checks[1], units.sorted('suffix', reverse=True), failed=units[4].ids)
+        checks.do_fail()
+        alert = production.quality_production_case_ids.with_user(board)
+        alert.write({'decision_type': decision, 'approval_user_id': board.id,
+            'reason_id': self._stage_c_root_cause().id, 'production_master_id': master.id,
+            'production_executor_id': board.id, 'production_assignment_reason': 'Isolated MRB test assignments',
+            'decision_reason': 'Only two proven physical bad IDs, never the released three'})
+        return production, checks, units, quarantine, stock, alert, board, second, master
+
+    def test_unit_collective_mrb_preserves_three_and_scraps_only_two_or_requests_D(self):
+        for decision in ('scrap', 'unbuild'):
+            production, checks, units, quarantine, stock, alert, board, second, master = self._unit_mrb_case(decision)
+            original_releases = production.quality_disposition_ids.release_move_ids.filtered(lambda move: move.state == 'done')
+            alert.with_user(master).action_send_for_board_approval()
+            request = alert.quality_mrb_request_id
+            self.assertEqual(sum(item['quantity'] for item in request.quality_mrb_snapshot['stock']['production_residual_approval']), 2)
+            self.assertIn(units[3].name, request.reason)
+            self.assertIn(units[4].name, request.reason)
+            self.assertNotIn(units[0].name, request.reason)
+            request.with_user(board).action_approve()
+            with self.assertRaises(UserError):
+                alert.action_execute_board_quarantine()
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                production.product_id, stock, lot_id=production.lot_producing_id), 3)
+            request.with_user(second).action_approve()
+            self.assertEqual(alert.production_current_decision_id.actor_id, second)
+            self.assertEqual(alert.production_current_decision_id.executor_id, board)
+            alert.action_execute_board_quarantine()
+            operations = alert.production_residual_operation_ids
+            alert.action_execute_board_quarantine()
+            self.assertEqual(alert.production_residual_operation_ids, operations)
+            self.assertEqual(production.quality_disposition_ids.release_move_ids.filtered(lambda move: move.state == 'done'),
+                             original_releases)
+            self.assertEqual(set(checks.mapped('quality_state')), {'fail'})
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                production.product_id, stock, lot_id=production.lot_producing_id), 3)
+            if decision == 'scrap':
+                self.assertEqual(sum(operations.mapped('quantity')), 2)
+                self.assertEqual(operations.scrap_id.location_id, quarantine)
+                self.assertEqual(units[3:].mapped('state'), ['scrapped', 'scrapped'])
+                self.assertFalse(units[:3].terminal_line_id)
+                self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                    production.product_id, quarantine, lot_id=production.lot_producing_id), 0)
+            else:
+                self.assertTrue(alert.production_d_requested_at)
+                self.assertFalse(operations)
+                self.assertFalse(alert.board_unbuild_id)
+                self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                    production.product_id, quarantine, lot_id=production.lot_producing_id), 2)
+
+    def test_unit_collective_mrb_team_does_not_change_ordinary_authority(self):
+        production, checks, units, quarantine, stock, alert, board, _second, master = self._unit_mrb_case()
+        alert.with_user(master).action_confirm_ordinary_production()
+        self.assertEqual(alert.production_route, 'ordinary')
+        self.assertFalse(alert.quality_mrb_request_id)
+        alert.action_execute_ordinary_production()
+        self.assertEqual(sum(alert.production_residual_operation_ids.mapped('quantity')), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=production.lot_producing_id), 3)
+        self.assertEqual(set(checks.mapped('quality_state')), {'fail'})
+        self.assertEqual(units[3:].mapped('state'), ['scrapped', 'scrapped'])
+
     def test_unit_c_scrap_retires_only_bad_two_preserving_good_three_and_qc(self):
         production, checks, quarantine, stock = self._unit_order(second_check=True)
         checks[0].action_prepare_unit_labels()

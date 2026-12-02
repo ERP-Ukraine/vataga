@@ -15,6 +15,7 @@
             <!-- Own controls: no dependency on an Enterprise header or notebook. -->
             <xpath expr="/form/sheet | /form[not(sheet)]" position="inside">
                 <field name="incoming_hold_id" invisible="1"/>
+                <field name="quality_mrb_required" invisible="1"/>
                 <group name="technical_board_action" invisible="incoming_hold_id">
                     <field name="is_board_analysis_stage" invisible="1"/>
                     <field name="is_board_approval_stage" invisible="1"/>
@@ -25,7 +26,7 @@
                     <button name="action_approve_technical_board" type="object"
                             string="Затвердити рішення" class="oe_highlight"
                             groups="quality_vataga.group_quality_board_approval"
-                            invisible="is_approved or not is_board_approval_stage or approval_user_id != uid"/>
+                            invisible="quality_mrb_required or is_approved or not is_board_approval_stage or approval_user_id != uid"/>
                     <button name="action_execute_board_quarantine" type="object"
                             string="Виконати складське рішення" class="oe_highlight"
                             groups="quality_vataga.group_quality_board_approval"

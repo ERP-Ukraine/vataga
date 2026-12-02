@@ -23,3 +23,4 @@ access_production_unit_stock,production.unit.stock,model_quality_production_unit
 access_production_unit_scan,production.unit.scan,model_quality_production_unit_scan,quality.group_quality_user,1,1,1,1
 access_production_unit_stock_scan,production.unit.stock.scan,model_quality_production_unit_scan,stock.group_stock_user,1,1,1,1
 access_production_inspection_request,quality.production.inspection.request,model_quality_production_inspection_request,quality.group_quality_user,1,1,1,1
+access_quality_mrb_return,quality.mrb.return,model_quality_mrb_return,quality_vataga.group_quality_board_approval,1,1,1,1
