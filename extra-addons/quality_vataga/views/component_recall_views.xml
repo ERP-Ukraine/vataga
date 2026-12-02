@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="component_control_request_form" model="ir.ui.view">
+        <field name="name">quality.component.control.form</field>
+        <field name="model">quality.component.control</field>
+        <field name="arch" type="xml">
+            <form string="Підозріла партія компонентів">
+                <group><field name="alert_id"/><field name="production_id"/>
+                    <field name="consumption_line_id" options="{'no_create': True}"/>
+                    <field name="inspector_id" options="{'no_create': True}"/><field name="reason"/></group>
+                <p>Обсяг визначається проведеним споживанням та вільним залишком CAB. Резерви не знімаються. Підготовка не створює руху; ізоляцію окремо виконає призначений MRB після всіх погоджень.</p>
+                <footer><button name="action_prepare" type="object" string="Підготувати розслідування" class="btn-primary"/>
+                    <button string="Закрити" special="cancel"/></footer>
+            </form>
+        </field>
+    </record>
+    <record id="component_control_alert_form" model="ir.ui.view">
+        <field name="name">quality.alert.component.control</field>
+        <field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.quality_alert_collective_mrb_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='technical_board_action']" position="before">
+                <field name="quality_component_can_prepare" invisible="1"/>
+                <field name="quality_component_proposal" invisible="1"/>
+                <group string="Розслідування компонентів" invisible="incoming_hold_id or (not quality_component_can_prepare and not quality_component_proposal)">
+                    <button name="action_prepare_component_control" type="object" string="Перевірити партію компонентів"
+                        groups="quality.group_quality_manager" invisible="not quality_component_can_prepare"/>
+                    <button name="action_execute_component_control" type="object" string="Ізолювати компоненти за MRB"
+                        groups="quality_vataga.group_quality_board_approval" invisible="decision_type != 'component_control' or not is_approved or approval_user_id != uid"/>
+                    <details invisible="not quality_component_proposal"><summary>Обсяг та винятки розслідування</summary>
+                        <field name="quality_component_evidence_text" readonly="1" nolabel="1"/>
+                    </details>
+                </group>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Контроль підозрілих компонентів" groups="quality.group_quality_user" invisible="not quality_component_check_ids">
+                    <field name="quality_component_check_ids" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="component_control_check_form" model="ir.ui.view">
+        <field name="name">quality.check.component.control</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_vataga.assigned_quality_check_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_component_can_release" invisible="1"/>
+                <button name="action_release_component_control" type="object" string="Прийняти перевірені компоненти"
+                    groups="stock.group_stock_user" invisible="not quality_component_can_release"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Компонентне розслідування MRB" invisible="not quality_component_alert_id">
+                    <field name="quality_component_alert_id"/><field name="quality_component_request_id"/>
+                    <field name="quality_component_root_id" invisible="not quality_component_root_id"/>
+                    <field name="quality_component_hold_id" invisible="not quality_component_hold_id"/>
+                    <field name="quality_component_release_ids" invisible="not quality_component_release_ids"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

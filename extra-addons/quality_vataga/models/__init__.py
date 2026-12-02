@@ -31,3 +31,5 @@ from . import production_assigned_case
 from . import collective_mrb
 from . import incoming_disposition
 from . import incoming_deviation
+from . import component_recall
+from . import component_recall_stock

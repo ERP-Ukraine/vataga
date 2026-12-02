@@ -14,3 +14,5 @@ from . import test_production_unit_plan
 from . import test_collective_mrb
 from . import test_incoming_disposition
 from . import test_incoming_deviation
+from . import test_component_recall_plan
+from . import test_component_recall

@@ -26,3 +26,4 @@ access_production_inspection_request,quality.production.inspection.request,model
 access_quality_mrb_return,quality.mrb.return,model_quality_mrb_return,quality_vataga.group_quality_board_approval,1,1,1,1
 access_incoming_disposition_quality,incoming.disposition.quality,model_quality_incoming_disposition,quality.group_quality_user,1,0,0,0
 access_incoming_disposition_stock,incoming.disposition.stock,model_quality_incoming_disposition,stock.group_stock_user,1,0,0,0
+access_component_control_coordinator,quality.component.control.coordinator,model_quality_component_control,quality.group_quality_manager,1,1,1,1

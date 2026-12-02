@@ -218,6 +218,16 @@ class QualityAlertMRB(models.Model):
                                  for row in case.full_control_line_ids.sorted('id')],
                 'policy': self._quality_mrb_policy(), 'stock': self._prepare_board_quarantine_approval()}
 
+    def _quality_mrb_requires_root_cause(self):
+        """Final C decisions retain their gate; investigations specialize it."""
+        return bool(self.production_case_mo_id)
+
+    def _quality_mrb_record_consensus(self):
+        if self.production_case_mo_id:
+            event = self._authority_event('confirmed', self.decision_reason,
+                                          scope=self.production_residual_approval)
+            self.sudo().with_context(case_context(self.env)).write({'production_current_decision_id': event.id})
+
     def _quality_mrb_request_reason(self, snapshot):
         self.ensure_one()
         # The existing master has scoped case access, not generic stock.lot
@@ -407,7 +417,7 @@ class ApprovalRequestMRB(models.Model):
                 or request.approval_type
                 or request.quality_mrb_snapshot != alert._quality_mrb_snapshot()):
             raise UserError(_('Ця версія MRB не відповідає чинному рішенню, складу або фактичному залишку.'))
-        if alert.production_case_mo_id:
+        if alert._quality_mrb_requires_root_cause():
             alert._require_production_root_cause()
         expected = request.quality_mrb_snapshot['policy']['users']
         rows = request.approver_ids
@@ -460,10 +470,7 @@ class ApprovalRequestMRB(models.Model):
                               approved_by_id=alert.approval_user_id.id, approved_at=fields.Datetime.now(),
                               stage_id=self.env.ref(BOARD_STAGE_XMLIDS[2]).id)
                 alert._quality_mrb_write_metadata(values)
-                if alert.production_case_mo_id:
-                    event = alert._authority_event('confirmed', alert.decision_reason,
-                                                   scope=alert.production_residual_approval)
-                    alert.sudo().with_context(case_context(self.env)).write({'production_current_decision_id': event.id})
+                alert._quality_mrb_record_consensus()
                 alert.message_post(body=_('Усі обов’язкові учасники погодили версію MRB %s. Складське виконання дозволено призначеному виконавцю.',
                                           self.quality_mrb_revision))
             return True

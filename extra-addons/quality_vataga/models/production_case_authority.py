@@ -69,7 +69,8 @@ class ProductionCaseDecision(models.Model):
                               ('revoked', 'Відкликання'), ('escalated', 'Передача техраді')], required=True, readonly=True)
     route = fields.Selection([('unclassified', 'Не класифіковано'), ('ordinary', 'Звичайний брак'),
                               ('board', 'Технічна рада')], required=True, readonly=True)
-    decision_type = fields.Selection([('scrap', 'Списання'), ('unbuild', 'Заявка D')], readonly=True)
+    decision_type = fields.Selection([('scrap', 'Списання'), ('unbuild', 'Заявка D'),
+                                     ('component_control', 'Розслідування компонентів MRB')], readonly=True)
     master_id = fields.Many2one('res.users', readonly=True)
     executor_id = fields.Many2one('res.users', readonly=True)
     actor_id = fields.Many2one('res.users', required=True, readonly=True)
@@ -116,6 +117,7 @@ class ProductionCaseAuthority(models.Model):
     production_current_decision_id = fields.Many2one('quality.production.case.decision', readonly=True, copy=False, ondelete='restrict')
     production_decision_ids = fields.One2many('quality.production.case.decision', 'alert_id', readonly=True)
     production_case_can_confirm = fields.Boolean(compute='_compute_authority')
+    production_case_can_prepare = fields.Boolean(compute='_compute_authority')
     production_case_can_assign = fields.Boolean(compute='_compute_authority')
     production_case_can_escalate = fields.Boolean(compute='_compute_authority')
     production_case_can_revoke = fields.Boolean(compute='_compute_authority')
@@ -297,16 +299,22 @@ class ProductionCaseAuthority(models.Model):
         return super()._execute_production_residual()
 
     @api.depends_context('uid')
-    @api.depends('production_master_id', 'production_executor_id', 'production_route', 'production_current_decision_id',
-                 'approval_user_id', 'production_residual_operation_ids', 'production_d_requested_at', 'stage_id')
+    @api.depends('production_master_id', 'production_executor_id', 'production_route', 'production_current_decision_id', 'decision_type',
+                 'approval_user_id', 'production_residual_operation_ids', 'production_d_requested_at', 'stage_id', 'is_approved')
     def _compute_authority(self):
         for case in self:
             open_case = bool(case.production_case_mo_id and not case.production_residual_operation_ids and not case.production_d_requested_at)
             draft = open_case and not case.production_current_decision_id and case.production_route != 'board'
             master = self.env.user.has_group(MASTER) and case.production_master_id == self.env.user
-            case.production_case_can_confirm = draft and master
+            case.production_case_can_confirm = draft and master and case.decision_type in ('scrap', 'unbuild')
+            # A critical route stays critical on rework. Decision preparation
+            # mirrors existing write permissions without reopening assignments.
+            case.production_case_can_prepare = bool(open_case and not case.production_current_decision_id
+                and not case.is_approved and case.is_board_analysis_stage
+                and (master or self.env.user.has_group(COORDINATOR)))
             case.production_case_can_assign = draft and self.env.user.has_group(COORDINATOR)
-            case.production_case_can_escalate = draft and master
+            case.production_case_can_escalate = bool(open_case and not case.production_current_decision_id
+                and master and case.is_board_analysis_stage and not case.is_approved)
             case.production_case_can_revoke = open_case and case.production_route == 'ordinary' and bool(case.production_current_decision_id) and self.env.user.has_group(COORDINATOR)
 
     @api.depends_context('uid')

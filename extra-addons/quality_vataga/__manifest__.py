@@ -1,7 +1,7 @@
 {
     'name': 'Параметри якості обладнання Vataga',
     'summary': 'Параметри обладнання та налаштування контролю якості',
-    'version': '17.0.2.74',
+    'version': '17.0.2.75',
     'category': 'Manufacturing/Quality',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -40,6 +40,7 @@
         'views/collective_mrb_views.xml',
         'views/incoming_disposition_views.xml',
         'views/incoming_deviation_views.xml',
+        'views/component_recall_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
