@@ -6,6 +6,7 @@ extra-addons/approvals_purchase_vataga/docs/BROWSER_ACCEPTANCE_RU.md
 extra-addons/approvals_purchase_vataga/docs/BUSINESS_DECISIONS_RU.md
 extra-addons/approvals_purchase_vataga/docs/CODE_REVIEW_RU.md
 extra-addons/approvals_purchase_vataga/docs/FILES.txt
+extra-addons/approvals_purchase_vataga/docs/FINAL_REGRESSION_2026_12_02_RU.md
 extra-addons/approvals_purchase_vataga/docs/FINAL_REVIEW_17_0_1_0_4_RU.md
 extra-addons/approvals_purchase_vataga/docs/FINAL_STUDIO_COMPATIBILITY_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/FOLLOWUP_ACCEPTANCE_RU.md
@@ -54,6 +55,7 @@ extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/final-runtime.tx
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/original-copy-compare.txt
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_8/registry-v8.xlsx
 extra-addons/approvals_purchase_vataga/docs/evidence/17_0_1_0_9/acceptance.json
+extra-addons/approvals_purchase_vataga/docs/evidence/final-regression-20261202.json
 extra-addons/approvals_purchase_vataga/docs/evidence/v10-browser-receipt.json
 extra-addons/approvals_purchase_vataga/docs/screenshots/registry-after-1036.jpg
 extra-addons/approvals_purchase_vataga/docs/screenshots/registry-after-1440.jpg
