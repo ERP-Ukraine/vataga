@@ -74,7 +74,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual(picking.move_ids.move_line_ids.quality_unit_ids, units[:2])
         self.assertEqual(len(picking.move_ids.move_line_ids), 2)
         self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 1)
-        root.get_measurement_matrix_data()
+        root.action_scan_production_unit()
+        self.assertEqual(root.automatic_sample_count, 2)
         self._unit_scan(root, units[:2].sorted('suffix', reverse=True))
         root.do_pass()
         result = root.quality_assignment_disposition_id
@@ -100,6 +101,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         root.do_fail()
         alert = root.quality_assignment_alert_id
         result = root.quality_assignment_disposition_id
+        self.assertEqual(alert.product_id, production.product_id)
+        self.assertEqual(alert.product_tmpl_id, production.product_id.product_tmpl_id)
         self.assertEqual((result.released_qty, result.remaining_qty), (3, 2))
         self.assertFalse(production.quality_production_case_ids)
         self.assertEqual(production.quality_all_production_case_ids, alert)
@@ -146,6 +149,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         root, _request = self._unit_assignment(production, units)
         assigned = root._assignment_checks()
         self.assertEqual(len(assigned), 2)
+        self.assertEqual(set(production.quality_assigned_check_ids.ids), set(assigned.ids))
+        self.assertEqual(set(production.action_open_assigned_inspections()['domain'][0][2]), set(assigned.ids))
         self._unit_scan(assigned[:1], units, failed=units[-1:].ids)
         assigned[:1].do_fail()
         self.assertFalse(root.quality_assignment_disposition_id)

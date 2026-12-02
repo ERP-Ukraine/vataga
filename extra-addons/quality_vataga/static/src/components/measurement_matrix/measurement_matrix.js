@@ -2,18 +2,18 @@
 
 import {
     Component,
-    onWillStart,
-    onWillUpdateProps,
     useState,
 } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
+import { useRecordObserver } from "@web/model/relational_model/utils";
 
 export class QualityMeasurementMatrix extends Component {
     setup() {
         this.orm = useService("orm");
         this.notification = useService("notification");
+        this.loadRequestId = 0;
         this.state = useState({
             loading: true,
             saving: false,
@@ -29,12 +29,11 @@ export class QualityMeasurementMatrix extends Component {
                 equipment_complete: false,
             },
         });
-        onWillStart(() => this.load());
-        onWillUpdateProps((nextProps) => {
-            if (nextProps.record.resId !== this.props.record.resId) {
-                return this.load(nextProps.record.resId);
-            }
-        });
+        // The normal form reloads its computed JSON field after closing a
+        // scanner or completing QC, including when resId did not change.
+        useRecordObserver((record) => this.load(
+            record.data[this.props.name]?.quality_check_id || record.resId
+        ));
     }
 
     get checkId() {
@@ -46,19 +45,25 @@ export class QualityMeasurementMatrix extends Component {
     }
 
     async load(checkId = this.checkId) {
+        const requestId = ++this.loadRequestId;
         if (!checkId) {
             this.state.loading = false;
             return;
         }
         this.state.loading = true;
         try {
-            this.state.data = await this.orm.call(
+            const data = await this.orm.call(
                 "quality.check",
                 "get_measurement_matrix_data",
                 [[checkId]]
             );
+            if (requestId === this.loadRequestId) {
+                this.state.data = data;
+            }
         } finally {
-            this.state.loading = false;
+            if (requestId === this.loadRequestId) {
+                this.state.loading = false;
+            }
         }
     }
 

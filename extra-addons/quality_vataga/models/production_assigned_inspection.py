@@ -66,7 +66,7 @@ class ProductionAssignedInspection(models.Model):
     _inherit = 'mrp.production'
 
     quality_assigned_check_ids = fields.One2many('quality.check', 'production_id',
-        domain=[('quality_assignment_state', '!=', False)], readonly=True, string='Окремі перевірки ВТК',
+        domain=[('quality_assignment_root_id', '!=', False)], readonly=True, string='Окремі перевірки ВТК',
         groups='quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor')
 
     def _quality_matrix_checks(self):

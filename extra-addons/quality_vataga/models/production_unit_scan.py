@@ -49,6 +49,11 @@ class QualityCheckScanner(models.Model):
 
     def action_scan_production_unit(self):
         self._ensure_unit_inspector()
+        # Prepare the same automatic matrix as the Indicators tab. Opening
+        # the scanner must not depend on which tab the inspector visited first.
+        message = self._prepare_automatic_measurement_samples()
+        if message:
+            raise UserError(message)
         if not self.env['quality.production.unit']._for_check(self):
             raise UserError(_('Спочатку створіть та нанесіть індивідуальні етикетки виробів.'))
         wizard = self.env['quality.production.unit.scan'].create({'check_id': self.id})

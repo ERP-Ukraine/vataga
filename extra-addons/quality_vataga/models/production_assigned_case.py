@@ -199,13 +199,17 @@ class AssignedCaseCheck(models.Model):
         context = dict(case_context(self.env), **assignment_context(self.env))
         if not alert:
             first = failures[:1]
-            alert = self.env['quality.alert'].with_context(context).create({
+            model = self.env['quality.alert'].with_context(context)
+            values = {
                 'name': _('Брак окремого контролю: %(mo)s / %(qc)s', mo=self.production_id.name, qc=self.name),
                 'production_case_mo_id': self.production_id.id, 'production_inspection_check_id': self.id,
                 'production_case_check_ids': [Command.set(checks.ids)], 'production_case_evidence': evidence,
                 'company_id': self.company_id.id, 'product_id': self.product_id.id, 'lot_id': self.lot_id.id,
                 'team_id': first.team_id.id, 'check_id': first.id,
-                'description': Markup('<p>%s</p>') % self.quality_assignment_reason + Markup('').join(additions)})
+                'description': Markup('<p>%s</p>') % self.quality_assignment_reason + Markup('').join(additions)}
+            if 'product_tmpl_id' in model._fields:
+                values['product_tmpl_id'] = self.product_id.product_tmpl_id.id
+            alert = model.create(values)
             self.with_context(context).write({'quality_assignment_alert_id': alert.id})
             self.production_id.invalidate_recordset(['quality_production_case_ids'])
         elif additions:
