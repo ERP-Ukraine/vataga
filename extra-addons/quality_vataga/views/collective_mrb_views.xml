@@ -24,7 +24,7 @@
                     <button name="action_open_quality_mrb" type="object" string="Погодження MRB" class="oe_highlight"/>
                     <button name="action_rework_quality_mrb" type="object" string="На доопрацювання"
                             groups="quality.group_quality_manager"
-                            invisible="board_executed_at or production_residual_operation_ids or production_d_requested_at"/>
+                            invisible="is_board_analysis_stage or board_executed_at or production_residual_operation_ids or production_d_requested_at"/>
                     <details><summary>Історія версій і голосів</summary>
                         <field name="quality_mrb_request_ids" readonly="1" nolabel="1">
                             <tree create="0" delete="0"><field name="name"/><field name="quality_mrb_revision"/>
@@ -54,7 +54,7 @@
         <field name="model">quality.mrb.return</field>
         <field name="arch" type="xml">
             <form string="Повернення MRB на доопрацювання">
-                <group><field name="request_id"/><field name="mode"/><field name="reason"/></group>
+                <group><field name="request_id"/><field name="mode" invisible="1"/><field name="reason"/></group>
                 <footer><button name="action_confirm" type="object" string="Повернути на доопрацювання" class="oe_highlight"/>
                     <button string="Скасувати" special="cancel"/></footer>
             </form>

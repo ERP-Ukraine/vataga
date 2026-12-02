@@ -43,9 +43,11 @@ class IncomingHoldUI(models.Model):
                                      and not hold.operation_ids and not failed and not passed
                                      and (not hold.check_ids or any(check.quality_state == 'none' for check in hold.check_ids)))
             hold.ui_can_release = bool(quality_user and stock_user and remaining and (
-                positive(hold.good_qty) or (not hold.inspection_ids and passed and positive(hold.unchecked_qty))))
-            hold.ui_can_return = bool(stock_user and remaining and failed)
-            hold.ui_can_inspect = bool(quality_user and remaining and failed and positive(hold.unchecked_qty))
+                positive(hold._available_incoming_quantity('good')) or (not hold.inspection_ids and passed
+                and positive(hold._available_incoming_quantity('unchecked')))))
+            hold.ui_can_return = bool(stock_user and remaining and failed and any(
+                positive(hold._available_incoming_quantity(bucket)) for bucket in ('good', 'bad', 'unchecked')))
+            hold.ui_can_inspect = bool(quality_user and remaining and failed and positive(hold._available_incoming_quantity('unchecked')))
             hold.ui_can_report = bool(quality_user and remaining and not failed)
             if not remaining:
                 state = 'done'
@@ -97,16 +99,15 @@ class IncomingHoldUI(models.Model):
         self.ensure_one()
         if not self.ui_can_release:
             raise UserError(_('Приймання недоступне для поточного стану або ваших прав.'))
-        bucket = 'good' if self.good_qty > 0 else 'unchecked'
-        return self._ui_decision('release', bucket, self.good_qty if bucket == 'good' else self.unchecked_qty)
+        bucket = 'good' if self._available_incoming_quantity('good') > 0 else 'unchecked'
+        return self._ui_decision('release', bucket, self._available_incoming_quantity(bucket))
 
     def action_ui_return(self):
         self.ensure_one()
         if not self.ui_can_return:
             raise UserError(_('Повернення недоступне для поточного стану або ваших прав.'))
-        bucket = next(key for key, qty in [('bad', self.bad_qty), ('unchecked', self.unchecked_qty),
-                                          ('good', self.good_qty)] if qty > 0)
-        return self._ui_decision('return', bucket, getattr(self, bucket + '_qty'))
+        bucket = next(key for key in ('bad', 'unchecked', 'good') if self._available_incoming_quantity(key) > 0)
+        return self._ui_decision('return', bucket, self._available_incoming_quantity(bucket))
 
     def action_ui_inspect(self):
         self.ensure_one()

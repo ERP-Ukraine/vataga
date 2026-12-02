@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="incoming_disposition_form" model="ir.ui.view">
+        <field name="name">quality.incoming.disposition.form</field><field name="model">quality.incoming.disposition</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_execute" string="Виконати складське рішення" type="object" class="oe_highlight"
+                            groups="stock.group_stock_user" invisible="state != 'confirmed' or kind == 'other'"/>
+                    <button name="action_cancel_reason" string="Скасувати з причиною" type="object"
+                            groups="quality.group_quality_user" invisible="state != 'confirmed'"/>
+                    <button name="action_open_stock_document" string="Складський документ" type="object" invisible="not operation_id"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet><group>
+                    <group><field name="receipt_id" string="Надходження"/><field name="product_id" string="Товар"/><field name="lot_id" string="Партія / серія"/></group>
+                    <group><field name="kind" string="Дія"/><field name="bucket" string="Категорія"/><field name="quantity"/></group>
+                </group><field name="reason"/>
+                    <p class="text-muted" invisible="kind != 'other'">Ручне опрацювання: кількість залишається в карантині та зайнята цим рішенням. Для іншої дії скасуйте рішення з причиною.</p>
+                    <details><summary>Деталі та аудит</summary><group>
+                        <field name="hold_id" string="Вхідний карантин"/><field name="decided_by_id"/><field name="decided_at"/>
+                        <field name="operation_id" string="Проведена операція"/><field name="cancelled_by_id"/><field name="cancelled_at"/>
+                        <field name="cancellation_reason"/><field name="company_id" groups="base.group_multi_company"/>
+                    </group></details>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="incoming_disposition_company_rule" model="ir.rule">
+        <field name="name">Рішення вхідного контролю за компаніями</field><field name="model_id" ref="model_quality_incoming_disposition"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="incoming_hold_disposition_form" model="ir.ui.view">
+        <field name="name">quality.incoming.hold.dispositions</field><field name="model">quality.incoming.hold</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_hold_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside"><field name="ui_can_disposition" invisible="1"/>
+                <button name="action_incoming_disposition" type="object" string="Рішення щодо браку" invisible="not ui_can_disposition"/>
+            </xpath>
+            <xpath expr="//field[@name='bad_qty']" position="after"><field name="scrapped_qty"/></xpath>
+            <xpath expr="//field[@name='operation_ids']/tree/field[@name='picking_id']" position="after"><field name="scrap_id" string="Списання" optional="show"/></xpath>
+            <xpath expr="//details" position="inside">
+                <separator string="Рішення щодо частин партії"/>
+                <field name="disposition_ids" nolabel="1" readonly="1"><tree create="0" delete="0">
+                    <field name="kind" string="Дія"/><field name="bucket" string="Категорія"/><field name="quantity"/>
+                    <field name="state"/><field name="decided_by_id"/><field name="reason"/>
+                </tree></field>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_picking_disposition_form" model="ir.ui.view">
+        <field name="name">stock.picking.incoming.dispositions</field><field name="model">stock.picking</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_ui_incoming_return']" position="after">
+                <field name="ui_incoming_can_disposition" invisible="1"/>
+                <button name="action_ui_incoming_disposition" type="object" string="Рішення щодо браку" invisible="not ui_incoming_can_disposition"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_alert_disposition_form" model="ir.ui.view">
+        <field name="name">quality.alert.incoming.dispositions</field><field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_alert_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='incoming_failure_description']/.." position="inside">
+                <field name="ui_incoming_can_disposition" invisible="1"/>
+                <button name="action_incoming_disposition" type="object" string="Рішення щодо браку" invisible="not ui_incoming_can_disposition"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_decision_disposition_form" model="ir.ui.view">
+        <field name="name">quality.incoming.decision.disposition</field><field name="model">quality.incoming.decision</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_decision_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='kind']" position="after">
+                <field name="disposition_id" invisible="1"/>
+                <field name="disposition_kind" invisible="kind != 'allocate'" required="kind == 'allocate'"/>
+            </xpath>
+            <xpath expr="//field[@name='bucket']" position="attributes"><attribute name="invisible">kind not in ('return', 'allocate')</attribute><attribute name="string">Категорія кількості</attribute></xpath>
+            <xpath expr="//field[@name='quantity']" position="attributes"><attribute name="invisible">kind in ('inspect', 'report', 'cancel_claim')</attribute></xpath>
+        </field>
+    </record>
+</odoo>

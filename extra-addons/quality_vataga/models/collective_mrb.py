@@ -473,7 +473,7 @@ class ApprovalRequestMRB(models.Model):
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
-        return {'type': 'ir.actions.act_window', 'res_model': 'quality.mrb.return', 'view_mode': 'form',
+        return {'type': 'ir.actions.act_window', 'name': _('Причина повернення рішення'), 'res_model': 'quality.mrb.return', 'view_mode': 'form',
                 'target': 'new', 'context': {'default_request_id': self.id, 'default_mode': mode}}
 
     def action_refuse(self, *args, **kwargs):
@@ -556,7 +556,7 @@ class QualityMRBReturn(models.TransientModel):
     _name = 'quality.mrb.return'
     _description = 'Причина повернення колективного MRB'
 
-    request_id = fields.Many2one('approval.request', required=True, readonly=True)
+    request_id = fields.Many2one('approval.request', string='Погодження', required=True, readonly=True)
     mode = fields.Selection([('refuse', 'Відмова погоджувача'), ('revise', 'Доопрацювання рішення')],
                             required=True, readonly=True)
     reason = fields.Text(string='Причина', required=True)

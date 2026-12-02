@@ -233,7 +233,7 @@ class IncomingHold(models.Model):
             if qty:
                 self._check_quantity(qty)
         positive_quantity(good + bad, self.uom_id.rounding)
-        if float_compare(good + bad, self.unchecked_qty, precision_rounding=self.uom_id.rounding) > 0:
+        if float_compare(good + bad, self._available_incoming_quantity('unchecked'), precision_rounding=self.uom_id.rounding) > 0:
             raise ValidationError(_('Перевірена кількість перевищує неперевірений залишок партії.'))
         if self.product_id.tracking == 'serial' and (good, bad) not in ((1, 0), (0, 1)):
             raise ValidationError(_('Вкажіть результат одного серійного виробу.'))
@@ -266,7 +266,7 @@ class IncomingHold(models.Model):
         self._check_quantity(quantity)
         if not (reason or '').strip():
             raise ValidationError(_('Вкажіть підставу складського рішення.'))
-        available = {'unchecked': self.unchecked_qty, 'good': self.good_qty, 'bad': self.bad_qty}[bucket]
+        available = self._available_incoming_quantity(bucket)
         if float_compare(quantity, available, precision_rounding=self.uom_id.rounding) > 0:
             raise ValidationError(_('Кількість перевищує доступний залишок вибраної категорії.'))
         if kind == 'return' and not self._has_failure():
@@ -289,6 +289,10 @@ class IncomingHold(models.Model):
                                  kind=dict(result._fields['kind'].selection)[kind], qty=quantity,
                                  document=picking.name, reason=reason))
         return result
+
+    def _available_incoming_quantity(self, bucket):
+        self.ensure_one()
+        return {'unchecked': self.unchecked_qty, 'good': self.good_qty, 'bad': self.bad_qty}[bucket]
 
     def _move_line_values(self, move, quantity):
         return {
@@ -395,7 +399,8 @@ class IncomingOperation(models.Model):
 
     hold_id = fields.Many2one('quality.incoming.hold', required=True, readonly=True, ondelete='restrict')
     company_id = fields.Many2one(related='hold_id.company_id', store=True)
-    kind = fields.Selection([('release', 'Приймання'), ('return', 'Повернення постачальнику')], required=True, readonly=True)
+    kind = fields.Selection([('release', 'Приймання'), ('return', 'Повернення постачальнику'),
+                             ('scrap', 'Списання')], required=True, readonly=True)
     bucket = fields.Selection([('unchecked', 'Неперевірені'), ('good', 'Придатні'), ('bad', 'Брак')], required=True, readonly=True)
     quantity = fields.Float(required=True, readonly=True, digits='Product Unit of Measure')
     request_key = fields.Char(required=True, readonly=True)
