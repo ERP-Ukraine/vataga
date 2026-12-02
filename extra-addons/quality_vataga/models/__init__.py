@@ -26,3 +26,5 @@ from . import production_unit
 from . import production_unit_scan
 from . import production_unit_stock
 from . import production_unit_continuation
+from . import production_assigned_inspection
+from . import production_assigned_case

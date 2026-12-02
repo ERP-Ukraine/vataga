@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version='1.0' encoding='utf-8'?>
 <odoo>
   <record id="group_quality_production_master" model="res.groups">
     <field name="name">Виробничий брак C: рішення майстра</field>
@@ -172,7 +172,7 @@
   <record id="production_case_scoped_check" model="ir.rule">
     <field name="name">C: призначений доступ без зміни попередніх ролей (check)</field>
     <field name="model_id" search="[('model', '=', 'quality.check')]"/>
-    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('quality.check', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('production_id.quality_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_production_case_ids.production_executor_id', '=', user.id)]</field>
+    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('quality.check', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('production_id.quality_all_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_all_production_case_ids.production_executor_id', '=', user.id)]</field>
     <field name="perm_read">1</field>
     <field name="perm_write">0</field>
     <field name="perm_create">0</field>
@@ -181,7 +181,7 @@
   <record id="production_case_scoped_mo" model="ir.rule">
     <field name="name">C: призначений доступ без зміни попередніх ролей (mo)</field>
     <field name="model_id" search="[('model', '=', 'mrp.production')]"/>
-    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('mrp.production', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('quality_production_case_ids.production_master_id', '=', user.id), ('quality_production_case_ids.production_executor_id', '=', user.id)]</field>
+    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('mrp.production', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('quality_all_production_case_ids.production_master_id', '=', user.id), ('quality_all_production_case_ids.production_executor_id', '=', user.id)]</field>
     <field name="perm_read">1</field>
     <field name="perm_write">0</field>
     <field name="perm_create">0</field>
@@ -190,7 +190,7 @@
   <record id="production_case_scoped_wo" model="ir.rule">
     <field name="name">C: призначений доступ без зміни попередніх ролей (wo)</field>
     <field name="model_id" search="[('model', '=', 'mrp.workorder')]"/>
-    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('mrp.workorder', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('production_id.quality_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_production_case_ids.production_executor_id', '=', user.id)]</field>
+    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('mrp.workorder', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('production_id.quality_all_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_all_production_case_ids.production_executor_id', '=', user.id)]</field>
     <field name="perm_read">1</field>
     <field name="perm_write">0</field>
     <field name="perm_create">0</field>
@@ -199,7 +199,7 @@
   <record id="production_case_scoped_disposition" model="ir.rule">
     <field name="name">C: призначений доступ без зміни попередніх ролей (disposition)</field>
     <field name="model_id" search="[('model', '=', 'quality.production.disposition')]"/>
-    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('quality.production.disposition', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', ('production_id.quality_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_production_case_ids.production_executor_id', '=', user.id)]</field>
+    <field name="domain_force">[(1, '=', 1)] if (user._production_case_legacy_access('quality.production.disposition', 'read')) or not (user.has_group('quality_vataga.group_quality_production_master') or user.has_group('quality_vataga.group_quality_production_executor')) else [('company_id', 'in', company_ids), '|', '|', '|', ('production_id.quality_all_production_case_ids.production_master_id', '=', user.id), ('production_id.quality_all_production_case_ids.production_executor_id', '=', user.id), ('inspection_check_id.production_id.quality_all_production_case_ids.production_master_id', '=', user.id), ('inspection_check_id.production_id.quality_all_production_case_ids.production_executor_id', '=', user.id)]</field>
     <field name="perm_read">1</field>
     <field name="perm_write">0</field>
     <field name="perm_create">0</field>

@@ -292,12 +292,16 @@ class ProductionCaseAlert(models.Model):
         self.ensure_one()
         return self.sudo().production_case_mo_id or self.sudo().check_id.production_id.filtered('quality_production_case_enabled')
 
+    def _is_canonical_production_case(self, production):
+        self.ensure_one()
+        return bool(self.production_case_mo_id and self == production.quality_production_case_ids)
+
     def _case_lock(self):
         self.ensure_one()
         self.check_access_rights('write')
         self.check_access_rule('write')
         production = self._case_production()
-        if not production or not self.production_case_mo_id or self != production.quality_production_case_ids:
+        if not production or not self._is_canonical_production_case(production):
             raise UserError(_('Використовуйте єдине сповіщення виробничого випадку C.'))
         production.with_user(self.env.user).check_access_rights('read')
         production.with_user(self.env.user).check_access_rule('read')
@@ -398,11 +402,12 @@ class ProductionCaseAlert(models.Model):
             # Preserve the existing MRP scrap safety: bind only after posting.
             scrap.with_context(case_context(self.env)).write({'production_id': production.id})
             self.env['quality.production.residual.operation'].sudo().with_context(case_context(self.env)).create({
-                'alert_id': self.id, 'disposition_id': production.quality_disposition_ids.id,
+                'alert_id': self.id, 'disposition_id': self.sudo().production_disposition_id.id,
                 'source_line_id': scope['id'], 'quantity': scope['quantity'], 'scrap_id': scrap.id,
                 'executed_by_id': self.env.uid, 'executed_at': fields.Datetime.now(), 'snapshot': scope,
             })
-        pending = production.move_finished_ids.quality_release_move_ids.filtered(lambda move: move.state == 'draft')
+        pending = self.sudo().production_disposition_id.source_move_ids.quality_release_move_ids.filtered(
+            lambda move: move.state == 'draft')
         if pending:
             pending.with_user(self.env.user).with_context(case_context(self.env))._action_cancel()
         self.sudo().message_post(author_id=self.env.user.partner_id.id,

@@ -6,14 +6,16 @@ from .production_residual_stock import case_internal
 
 
 def has_production_case(productions):
-    return bool(productions.sudo().filtered(lambda production: (
-        production.quality_production_case_enabled and production.quality_production_case_ids)))
+    controlled = productions.sudo().filtered('quality_production_case_enabled')
+    return bool(controlled and controlled.env['quality.alert'].search_count([
+        ('production_case_mo_id', 'in', controlled.ids)], limit=1))
 
 
 def move_productions(moves):
     moves = moves.sudo()
     return (moves.production_id | moves.raw_material_production_id | moves.workorder_id.production_id
-            | moves.quality_held_move_id.production_id)
+            | moves.quality_held_move_id.production_id | moves.quality_assignment_check_id.production_id
+            | moves.quality_held_move_id.quality_assignment_check_id.production_id)
 
 
 class ProductionCaseScrap(models.Model):

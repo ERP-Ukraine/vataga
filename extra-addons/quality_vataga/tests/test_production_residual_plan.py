@@ -18,6 +18,59 @@ except ImportError:
 
 
 class TestProductionResidualPlan(unittest.TestCase):
+    def _identified_inspection(self):
+        sources = [dict(id=10 + index, move_id=20 + index, company_id=1, product_id=2,
+            lot_id=3, package_id=False, owner_id=False, quantity=1, exclusive=False,
+            partial_representable=True, unit_stock_proven=True, held_unit_ids=[100 + index]) for index in range(5)]
+        units = [{'id': 100 + index, 'source_id': 10 + index, 'lot_id': 3, 'state': 'quarantine'} for index in range(5)]
+        check = self._check(30, 40, 3, ['pass'] * 3 + ['fail'] * 2)
+        for index, sample in enumerate(check['samples']):
+            sample['unit_id'] = 100 + index
+        plan = plan_production_release(sources, [check], [40], 'lot', unit_sources=units,
+                                       require_unit_identity=True, require_stock_unit_proof=True)
+        self.assertTrue(plan['ready'])
+        snapshot = json.loads(json.dumps({'sources': sources, 'unit_sources': units, 'plan': plan}))
+        current = copy.deepcopy(sources)
+        for source in current[:3]:
+            source['held_unit_ids'] = []
+        return snapshot, current, {10: 1, 11: 1, 12: 1}
+
+    def test_identified_multiple_native_lines_of_same_lot_keep_exact_bad_ids(self):
+        snapshot, current, released = self._identified_inspection()
+        result = residual_scope(snapshot, current, released, 'lot')
+        self.assertEqual([(row['id'], row['quantity'], row['held_unit_ids']) for row in result],
+                         [(13, 1, [103]), (14, 1, [104])])
+
+    def test_identified_multiple_lines_reject_swapped_and_missing_physical_proof(self):
+        for mutation in ('swap', 'missing', 'extra', 'reserved_proof'):
+            snapshot, current, released = self._identified_inspection()
+            if mutation == 'swap':
+                current[3]['held_unit_ids'], current[4]['held_unit_ids'] = [104], [103]
+            elif mutation == 'missing':
+                current[3]['held_unit_ids'] = []
+            elif mutation == 'extra':
+                current[3]['held_unit_ids'] = [103, 999]
+            else:
+                current[3]['unit_stock_proven'] = False
+            with self.assertRaises(ValueError):
+                residual_scope(snapshot, current, released, 'lot')
+
+    def test_identified_multiple_lines_reject_changed_source_or_release(self):
+        for mutation in ('source', 'release', 'foreign', 'duplicate_unit', 'missing_unit'):
+            snapshot, current, released = self._identified_inspection()
+            if mutation == 'source':
+                current[3]['lot_id'] = 99
+            elif mutation == 'release':
+                released[13] = 1
+            elif mutation == 'foreign':
+                released[99] = 1
+            elif mutation == 'duplicate_unit':
+                snapshot['unit_sources'].append(snapshot['unit_sources'][0])
+            else:
+                snapshot['unit_sources'].pop()
+            with self.assertRaises(ValueError):
+                residual_scope(snapshot, current, released, 'lot')
+
     def setUp(self):
         self.sources = [{'id': 10, 'move_id': 20, 'company_id': 1, 'product_id': 2,
                          'lot_id': 3, 'package_id': False, 'owner_id': False, 'quantity': 5, 'exclusive': True}]

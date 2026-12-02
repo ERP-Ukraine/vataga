@@ -379,9 +379,7 @@ class QualityCheck(models.Model):
                     or (production.state == 'done' and not production.quality_quarantine_point_ids)
                 ):
                     continue
-                if vals['quality_state'] != check.quality_state and production.move_finished_ids.quality_release_move_ids.filtered(
-                    lambda move: move.state == 'done',
-                ):
+                if vals['quality_state'] != check.quality_state and check._quality_result_used_in_initial_release():
                     raise UserError(_('Результат контролю вже використано для випуску партії.'))
                 productions |= production
             # Serialize QC decisions with the production posting and each other.
@@ -392,6 +390,11 @@ class QualityCheck(models.Model):
             self._initialize_measurement_snapshot()
         productions.sudo()._quality_release_if_passed()
         return result
+
+    def _quality_result_used_in_initial_release(self):
+        self.ensure_one()
+        return bool(self.production_id.move_finished_ids.quality_release_move_ids.filtered(
+            lambda move: move.state == 'done'))
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_quarantine_checks(self):

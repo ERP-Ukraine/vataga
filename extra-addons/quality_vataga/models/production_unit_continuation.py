@@ -9,7 +9,7 @@ from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .production_unit_identity import identity_context
-from .production_unit_stock import unit_allocation_context
+from .production_unit_stock import unit_allocation_context, prove_unit_quarantine
 
 
 CONTINUATION_CONTEXT = 'quality_vataga_unit_continuation'
@@ -18,6 +18,16 @@ CONTINUATION_OPERATION = object()
 
 def continuation_context(env):
     return dict(env.context, **{CONTINUATION_CONTEXT: CONTINUATION_OPERATION})
+
+
+class PhysicalResidualSource(models.Model):
+    _inherit = 'stock.move'
+
+    def _quality_verify_residual_source(self, source, scope):
+        self.ensure_one()
+        if source.move_id != self or not self.production_id:
+            raise UserError(_('Немає підтвердженого виробничого джерела залишку.'))
+        return self.production_id._quality_verify_residual_units(source, scope)
 
 
 class ProductionUnitContinuation(models.Model):
@@ -64,60 +74,13 @@ class ProductionUnitContinuation(models.Model):
                 return warning
 
     def _quality_held_unit_proof(self, source):
-        """Prove named stock coverage against native quants, not label counts alone."""
         self.ensure_one()
         empty = {'unit_stock_proven': False, 'held_unit_ids': []}
-        if (not self.quality_unit_identity_enabled or source.state != 'done'
-                or source.move_id.production_id != self or not source.location_dest_id.quality_quarantine
-                or source.owner_id or source.result_package_id):
+        if not self.quality_unit_identity_enabled or source.move_id.production_id != self:
             return empty
-        candidates = self.env['quality.production.unit'].sudo().search([
-            ('product_id', '=', source.product_id.id), ('company_id', '=', source.company_id.id),
-            ('lot_id', '=', source.lot_id.id), ('state', '=', 'active')])
-        held = self.env['quality.production.unit'].sudo()
-        piece = self.env.ref('uom.product_uom_unit')
-        for unit in candidates:
-            line = unit._current_stock_line()
-            if not line or line.location_dest_id != source.location_dest_id:
-                continue
-            if (line.state != 'done' or line.product_id != source.product_id or line.lot_id != source.lot_id
-                    or line.company_id != source.company_id or line.owner_id or line.result_package_id):
-                return empty
-            covered = line.quality_unit_ids
-            if not covered and not unit.current_line_id and line == unit.source_line_id:
-                # Unmodified .60-.63 origin references are accepted only as a
-                # complete proven receipt pool; never infer an ordinal match.
-                covered = self.env['quality.production.unit'].sudo().search([('source_line_id', '=', line.id)])
-            if (unit not in covered or not isclose(line.product_uom_id._compute_quantity(
-                    line.quantity, piece, round=False), len(covered), abs_tol=1e-9)):
-                return empty
-            held |= unit
-        if not held:
-            return empty
-        quants = self.env['stock.quant'].sudo().search([
-            ('company_id', '=', source.company_id.id), ('product_id', '=', source.product_id.id),
-            ('lot_id', '=', source.lot_id.id), ('location_id', '=', source.location_dest_id.id)])
-        quantity = source.product_id.uom_id._compute_quantity(sum(quants.mapped('quantity')), piece, round=False)
-        if (any(quant.quantity < 0 or quant.reserved_quantity or (quant.quantity and (quant.owner_id or quant.package_id))
-                for quant in quants) or not isclose(quantity, len(held), abs_tol=1e-9)):
-            return empty
-        exits = self.env['stock.move.line'].sudo().search([
-            ('state', '=', 'done'), ('quantity', '>', 0), ('quality_unit_ids', '=', False),
-            ('product_id', '=', source.product_id.id), ('company_id', '=', source.company_id.id),
-            ('lot_id', '=', source.lot_id.id), ('location_id', '=', source.location_dest_id.id),
-            ('date', '>=', min(held.mapped(lambda unit: unit._current_stock_line().date)))])
-        for line in exits:
-            # Known legacy B releases may have pointers but no new M2M yet.
-            released = self.env['quality.production.unit'].sudo().search([('release_line_id', '=', line.id)])
-            if (not released or any(unit.production_id.quality_disposition_ids.release_move_ids != line.move_id
-                                   for unit in released)
-                    or not isclose(line.product_uom_id._compute_quantity(line.quantity, piece, round=False),
-                                   len(released), abs_tol=1e-9)):
-                return empty
-        target = held.filtered(lambda unit: unit._current_stock_line() == source)
-        if target - self.sudo()._quality_scope_units():
-            return empty
-        return {'unit_stock_proven': True, 'held_unit_ids': sorted(target.ids)}
+        proof = prove_unit_quarantine(self.env, source)
+        target = self.env['quality.production.unit'].sudo().browse(proof['held_unit_ids'])
+        return empty if target - self.sudo()._quality_scope_units() else proof
 
     def _quality_annotate_unit_sources(self, sources):
         if not self.quality_unit_identity_enabled:

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="production_inspection_request_form" model="ir.ui.view">
+        <field name="name">quality.production.inspection.request.form</field>
+        <field name="model">quality.production.inspection.request</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="_barcode_scanned" widget="barcode_handler"/>
+                <group><field name="production_id"/><field name="inspector_id"/><field name="reason"/>
+                    <field name="code"/><field name="unit_ids" widget="many2many_tags"/></group>
+                <p>Скануйте лише придатні доступні вироби однієї партії. Призначення повторює всі обов’язкові контрольні точки MO. Ізоляція виконується окремо працівником складу.</p>
+                <footer><button name="action_add_code" type="object" string="Додати виріб"/>
+                    <button name="action_assign" type="object" string="Призначити" class="btn-primary"/>
+                    <button string="Закрити" special="cancel"/></footer>
+            </form>
+        </field>
+    </record>
+    <record id="production_assigned_mo" model="ir.ui.view">
+        <field name="name">mrp.production.assigned.inspection</field>
+        <field name="model">mrp.production</field>
+        <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_assign_quality_inspection" type="object" string="Призначити окремий контроль"
+                    groups="quality.group_quality_user" invisible="state != 'done' or not quality_unit_identity_enabled"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <field name="quality_assigned_check_ids" invisible="1" groups="quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor"/>
+                <button name="action_open_assigned_inspections" type="object" class="oe_stat_button" icon="fa-tasks"
+                    groups="quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor" invisible="not quality_assigned_check_ids">
+                    <div class="o_stat_info"><span class="o_stat_text">Окремі перевірки</span></div>
+                </button>
+            </xpath>
+        </field>
+    </record>
+    <record id="assigned_quality_check_form" model="ir.ui.view">
+        <field name="name">quality.check.assigned.inspection</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_vataga.quality_check_view_form_measurement_matrix"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_assignment_state" invisible="1"/>
+                <button name="action_isolate_assigned_units" type="object" string="Ізолювати для контролю"
+                    groups="stock.group_stock_user" invisible="quality_assignment_state != 'requested'"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Окремий контроль після закриття MO" invisible="not quality_assignment_root_id">
+                    <field name="quality_assignment_root_id"/>
+                    <group invisible="not quality_assignment_state">
+                        <field name="quality_assignment_requested_by_id"/><field name="quality_assignment_inspector_id"/>
+                        <field name="quality_assignment_reason"/><field name="quality_assignment_state"/>
+                        <field name="quality_assignment_unit_ids" widget="many2many_tags" groups="quality.group_quality_user,stock.group_stock_user"/>
+                        <field name="quality_assignment_hold_id"/><field name="quality_assignment_disposition_id"/>
+                        <field name="quality_assignment_alert_id"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="assigned_case_form" model="ir.ui.view">
+        <field name="name">quality.alert.assigned.inspection</field>
+        <field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.production_case_alert_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not production_inspection_check_id">
+                    <field name="production_inspection_check_id"/>
+                </group>
+            </xpath>
+            <xpath expr="//field[@name='production_case_produced_qty']" position="replace">
+                <field name="production_inspection_check_id" invisible="1"/>
+                <field name="production_case_produced_qty" invisible="production_inspection_check_id"/>
+                <field name="production_case_produced_qty" string="Перевірено, шт." invisible="not production_inspection_check_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

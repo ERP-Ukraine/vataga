@@ -152,7 +152,7 @@ class ProductionCaseAuthority(models.Model):
         self.env.cr.execute('SELECT id FROM quality_alert WHERE id = %s FOR UPDATE', [self.id])
         self.invalidate_recordset()
         case = self.sudo()
-        if (not production.quality_production_case_enabled or case != production.quality_production_case_ids
+        if (not production.quality_production_case_enabled or not case._is_canonical_production_case(production)
                 or case.incoming_hold_id or case.check_id.incoming_hold_id
                 or case.picking_id.picking_type_id.code == 'incoming'
                 or case.check_id.picking_id.picking_type_id.code == 'incoming'):

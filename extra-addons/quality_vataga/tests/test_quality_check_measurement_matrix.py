@@ -16,6 +16,275 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def _unit_assignment(self, production, units, *, hold=True, inspector=None):
+        inspector = inspector or self._stage_c_user('assigned-inspector-%s-%s' % (
+            production.id, self.env['quality.production.inspection.request'].search_count([])),
+            ['quality.group_quality_manager', 'stock.group_stock_user', 'mrp.group_mrp_user'])
+        request = self.env['quality.production.inspection.request'].create({
+            'production_id': production.id, 'inspector_id': inspector.id,
+            'reason': 'Explicit independent inspection of actual physical parts'})
+        for unit in units:
+            request.code = unit.code
+            request.action_add_code()
+        request.action_assign()
+        root = request.assigned_check_id
+        if hold:
+            root.action_isolate_assigned_units()
+            for check in root._assignment_checks().with_user(inspector).with_context(
+                    allowed_company_ids=production.company_id.ids):
+                check.get_measurement_matrix_data()
+        return root.with_user(inspector).with_context(allowed_company_ids=production.company_id.ids), request
+
+    def test_unit_assigned_request_checks_assignee_in_source_company_only(self):
+        production, units, _quarantine, _stock = self._unit_released_order(quantity=1)
+        other_company = self.env['res.company'].create({'name': 'Assigned inspection unrelated company'})
+        allowed = (self.env.company | other_company).ids
+        coordinator_production = production.with_context(allowed_company_ids=allowed)
+        inspector = self._stage_c_user('assigned-company-%s' % production.id, ['quality.group_quality_user'])
+        request = self.env['quality.production.inspection.request'].with_context(
+            allowed_company_ids=allowed).create({'production_id': coordinator_production.id,
+            'inspector_id': inspector.id, 'reason': 'Coordinator and inspector company sets differ'})
+        request.code = units.code
+        request.action_add_code()
+        request.action_assign()
+        root = request.assigned_check_id
+        self.assertEqual(root.company_id, production.company_id)
+        root.with_user(inspector).with_context(allowed_company_ids=production.company_id.ids).read(['name'])
+        self.assertFalse(root.quality_assignment_hold_id)
+        unauthorized = self._stage_c_user('assigned-no-company-%s' % production.id, ['quality.group_quality_user'])
+        unauthorized.write({'company_ids': [Command.set(other_company.ids)], 'company_id': other_company.id})
+        second = request.copy({'inspector_id': unauthorized.id, 'assigned_check_id': False})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            second.action_assign()
+
+    def test_unit_assigned_request_hold_pass_preserves_initial_release_and_identity(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=3)
+        original = production.quality_disposition_ids
+        snapshot, source, release, codes = original.snapshot, units.source_line_id, units.release_line_id, units.mapped('code')
+        moves = production.move_finished_ids
+        root, request = self._unit_assignment(production, units[:2], hold=False)
+        self.assertFalse(root.quality_assignment_hold_id)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 3)
+        request.action_assign()
+        self.assertEqual(request.assigned_check_id, root)
+        root.action_isolate_assigned_units()
+        picking = root.quality_assignment_hold_id
+        root.action_isolate_assigned_units()
+        self.assertEqual(root.quality_assignment_hold_id, picking)
+        self.assertEqual(picking.move_ids.move_line_ids.quality_unit_ids, units[:2])
+        self.assertEqual(len(picking.move_ids.move_line_ids), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 1)
+        root.get_measurement_matrix_data()
+        self._unit_scan(root, units[:2].sorted('suffix', reverse=True))
+        root.do_pass()
+        result = root.quality_assignment_disposition_id
+        self.assertFalse(result.production_id)
+        self.assertEqual(result.inspection_check_id, root)
+        self.assertEqual((result.released_qty, result.remaining_qty), (2, 0))
+        self.assertEqual(production.quality_disposition_ids, original)
+        self.assertEqual(original.snapshot, snapshot)
+        self.assertEqual(production.move_finished_ids, moves)
+        self.assertEqual((units.source_line_id, units.release_line_id, units.mapped('code')), (source, release, codes))
+        self.assertEqual(production._quality_matrix_checks().quality_state, 'pass')
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 0)
+        before = result.release_move_ids
+        root._assignment_finalize()
+        self.assertEqual(result.release_move_ids, before)
+
+    def test_unit_assigned_mixed_two_bad_lines_use_only_new_case_for_native_scrap(self):
+        production, units, quarantine, stock = self._unit_released_order()
+        original, snapshot = production.quality_disposition_ids, production.quality_disposition_ids.snapshot
+        root, _request = self._unit_assignment(production, units)
+        self._unit_scan(root, units, failed=units[-2:].ids)
+        root.do_fail()
+        alert = root.quality_assignment_alert_id
+        result = root.quality_assignment_disposition_id
+        self.assertEqual((result.released_qty, result.remaining_qty), (3, 2))
+        self.assertFalse(production.quality_production_case_ids)
+        self.assertEqual(production.quality_all_production_case_ids, alert)
+        self.assertEqual(len(alert._production_residual_scope()), 2)
+        alert = self._stage_c_approve(alert)
+        alert.action_execute_board_quarantine()
+        operations = alert.production_residual_operation_ids
+        self.assertEqual(sum(operations.mapped('quantity')), 2)
+        self.assertEqual(operations.disposition_id, result)
+        self.assertEqual(operations.scrap_id.move_ids.move_line_ids.quality_unit_ids, units[-2:])
+        self.assertEqual(units[-2:].mapped('state'), ['scrapped', 'scrapped'])
+        self.assertEqual(units[:3].mapped('state'), ['active'] * 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 0)
+        alert.action_execute_board_quarantine()
+        self.assertEqual(alert.production_residual_operation_ids, operations)
+        self.assertEqual((production.quality_disposition_ids, original.snapshot), (original, snapshot))
+        self.assertEqual(production._quality_matrix_checks().quality_state, 'pass')
+        self.assertEqual(root.quality_state, 'fail')
+
+    def test_unit_assigned_all_fail_unbuild_request_has_no_component_movement(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=2)
+        root, _request = self._unit_assignment(production, units)
+        self._unit_scan(root, units, failed=units.ids)
+        root.do_fail()
+        alert = self._stage_c_approve(root.quality_assignment_alert_id, decision='unbuild')
+        before = self.env['stock.move.line'].search_count([('product_id', '=', production.product_id.id), ('state', '=', 'done')])
+        alert.action_execute_board_quarantine()
+        self.assertTrue(alert.production_d_requested_at)
+        self.assertFalse(alert.production_residual_operation_ids)
+        self.assertEqual(self.env['stock.move.line'].search_count([
+            ('product_id', '=', production.product_id.id), ('state', '=', 'done')]), before)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 0)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 2)
+        self.assertEqual(units.mapped('state'), ['active', 'active'])
+
+    def test_unit_assigned_pending_multi_operation_checks_never_release_unchecked_parts(self):
+        production, checks, quarantine, stock = self._unit_order(quantity=3, second_check=True)
+        checks[:1].action_prepare_unit_labels()
+        units = production.quality_unit_ids
+        for check in checks:
+            self._unit_scan(check, units)
+            check.do_pass()
+        root, _request = self._unit_assignment(production, units)
+        assigned = root._assignment_checks()
+        self.assertEqual(len(assigned), 2)
+        self._unit_scan(assigned[:1], units, failed=units[-1:].ids)
+        assigned[:1].do_fail()
+        self.assertFalse(root.quality_assignment_disposition_id)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 0)
+        with self.assertRaises(UserError):
+            root.quality_assignment_alert_id._production_residual_scope()
+        self._unit_scan(assigned[1:], units.sorted('suffix', reverse=True))
+        assigned[1:].do_pass()
+        self.assertEqual((root.quality_assignment_disposition_id.released_qty,
+                          root.quality_assignment_disposition_id.remaining_qty), (2, 1))
+        self.assertEqual(root.quality_assignment_alert_id.production_case_check_ids, assigned)
+        self.assertEqual(checks.mapped('quality_state'), ['pass', 'pass'])
+
+    def test_unit_assigned_rejects_reserved_consumed_bad_and_foreign_identity(self):
+        production, units, _quarantine, _stock = self._unit_released_order(failed=(3,), quantity=3)
+        request = self.env['quality.production.inspection.request'].create({
+            'production_id': production.id, 'inspector_id': self.env.uid, 'reason': 'Negative physical selection'})
+        move = self._unit_consume_move(production, quantity=1)
+        move.select_physical_unit(units[0].code, operation='reserve')
+        for unit in (units[0], units[2]):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                request.write({'code': unit.code})
+                request.action_add_code()
+        move.select_physical_unit(units[0].code)
+        move._action_done()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            request.write({'code': units[0].code})
+            request.action_add_code()
+        _other, foreign, _q, _s = self._unit_released_order(quantity=1)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            request.write({'code': foreign.code})
+            request.action_add_code()
+        self.assertFalse(request.unit_ids)
+
+    def test_unit_assigned_rejects_forged_metadata_wrong_inspector_and_result_reset(self):
+        production, units, _q, _s = self._unit_released_order(quantity=1)
+        root, _request = self._unit_assignment(production, units)
+        wrong = self._stage_c_user('assigned-other-%s' % root.id, ['quality.group_quality_user'])
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            root.with_user(wrong).bind_production_unit(units.code, quick_pass=True)
+        for values in ({'quality_assignment_scope': {}}, {'quality_assignment_inspector_id': wrong.id},
+                       {'quality_assignment_unit_ids': [Command.clear()]}, {'quality_assignment_state': 'processed'}):
+            with self.assertRaises(AccessError), self.cr.savepoint():
+                root.with_context(quality_vataga_assigned_inspection=True).write(values)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.env['quality.check'].with_context(quality_vataga_assigned_inspection=True).create({
+                'production_id': production.id, 'quality_assignment_root_id': root.id})
+        self._unit_scan(root, units)
+        root.do_pass()
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            root.write({'quality_state': 'none'})
+        self.assertEqual(root.quality_state, 'pass')
+
+    def test_unit_assigned_ordinary_case_keeps_separate_actors_and_scoped_read_access(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=3)
+        root, _request = self._unit_assignment(production, units)
+        self._unit_scan(root, units, failed=units[-2:].ids)
+        root.do_fail()
+        alert = root.quality_assignment_alert_id
+        coordinator = self._stage_c_user('assigned-coordinator-%s' % root.id, ['quality.group_quality_manager'])
+        master = self._stage_c_user('assigned-master-%s' % root.id, [
+            'quality_vataga.group_quality_production_master', 'quality_vataga.group_quality_production_executor',
+            'stock.group_stock_user'])
+        executor = self._stage_c_user('assigned-executor-%s' % root.id, [
+            'quality_vataga.group_quality_production_executor', 'stock.group_stock_user'])
+        alert.with_user(coordinator).write({'production_master_id': master.id, 'production_executor_id': executor.id,
+            'production_assignment_reason': 'Two different actors on the assigned scope'})
+        alert.with_user(master).read(['production_case_mo_id'])
+        alert.check_id.with_user(master).read(['name'])
+        root.quality_assignment_disposition_id.with_user(master).read(['good_qty', 'bad_qty'])
+        alert.with_user(master).write({'decision_type': 'scrap', 'decision_reason': 'Only the new isolated defect',
+                                      'reason_id': self._stage_c_root_cause().id})
+        alert.with_user(master).action_confirm_ordinary_production()
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            alert.with_user(master).action_execute_ordinary_production()
+        alert.with_user(executor).action_execute_ordinary_production()
+        operations = alert.production_residual_operation_ids
+        self.assertEqual(sum(operations.mapped('quantity')), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 1)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 0)
+        alert.with_user(executor).action_execute_ordinary_production()
+        self.assertEqual(alert.production_residual_operation_ids, operations)
+        self.assertFalse(production.quality_production_case_ids)
+
+    def test_unit_assigned_disposition_unique_constraints_preserve_original_and_new_scope(self):
+        from ..models.production_release import PRODUCTION_DISPOSITION_CONTEXT, PRODUCTION_DISPOSITION_OPERATION
+        from ..models.production_assigned_inspection import assignment_context
+
+        production, units, _q, _s = self._unit_released_order(quantity=1)
+        root, _request = self._unit_assignment(production, units)
+        self._unit_scan(root, units)
+        root.do_pass()
+        context = assignment_context(self.env)
+        context[PRODUCTION_DISPOSITION_CONTEXT] = PRODUCTION_DISPOSITION_OPERATION
+        model = self.env['quality.production.disposition'].with_context(context)
+        for scope in ({'production_id': production.id}, {'inspection_check_id': root.id}):
+            with self.assertRaises(IntegrityError), self.cr.savepoint():
+                model.create(dict(scope, snapshot={'immutable': True}, produced_qty=1, good_qty=1,
+                                  bad_qty=0, unidentified_qty=0, decided_by_id=self.env.uid))
+                self.env.flush_all()
+        self.assertEqual(len(production.quality_disposition_ids), 1)
+        self.assertEqual(root.quality_assignment_disposition_id.inspection_check_id, root)
+
+    def test_unit_assigned_case_closes_workorder_only_scrap_bypass_before_movement(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=1)
+        center = self.env['mrp.workcenter'].create({'name': 'Assigned C safety WO'})
+        workorder = self.env['mrp.workorder'].create({'name': 'Assigned C safety operation',
+            'production_id': production.id, 'workcenter_id': center.id, 'product_uom_id': production.product_uom_id.id})
+        scrap = self.env['stock.scrap'].create({'product_id': production.product_id.id,
+            'product_uom_id': production.product_uom_id.id, 'scrap_qty': 1, 'lot_id': units.lot_id.id,
+            'location_id': stock.id, 'workorder_id': workorder.id})
+        root, _request = self._unit_assignment(production, units)
+        self._unit_scan(root, units, failed=units.ids)
+        root.do_fail()
+        self.assertFalse(production.quality_production_case_ids)
+        for method in ('action_validate', 'do_scrap'):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                getattr(scrap, method)()
+        with self.assertRaises(UserError), self.cr.savepoint():
+            scrap.write({'workorder_id': False})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            self.env['stock.scrap'].create({'product_id': production.product_id.id,
+                'product_uom_id': production.product_uom_id.id, 'scrap_qty': 1, 'lot_id': units.lot_id.id,
+                'location_id': quarantine.id, 'workorder_id': workorder.id})
+        self.assertEqual(scrap.state, 'draft')
+        self.assertFalse(scrap.move_ids)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 1)
+
+    def test_unit_assigned_unidentified_quant_never_releases_completed_pass(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=2)
+        root, _request = self._unit_assignment(production, units)
+        self._unit_unidentified_quarantine_receipt(production, quarantine)
+        self._unit_scan(root, units)
+        root.do_pass()
+        self.assertEqual(root.quality_state, 'pass')
+        self.assertFalse(root.quality_assignment_disposition_id)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 0)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=units.lot_id), 3)
+
     def _unit_order(self, *, second_check=False, numeric=False, input_units=None,
                     quantity=5, tracking='lot', previous_production=None, lot_name='000595'):
         if previous_production:

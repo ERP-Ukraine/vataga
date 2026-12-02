@@ -303,8 +303,11 @@ class QualityCheckUnitIdentity(models.Model):
         if not self.env.user.has_group('quality.group_quality_user'):
             raise AccessError(_('Сканування та етикетки доступні інспектору ВТК.'))
         self._lock_measurement_checks()
-        if self.production_id.quality_disposition_ids:
+        if self._unit_source_disposition_frozen():
             raise UserError(_('Фізичний розподіл цього MO вже зафіксовано. Потрібна призначена повторна перевірка.'))
+
+    def _unit_source_disposition_frozen(self):
+        return bool(self.production_id.quality_disposition_ids)
 
     def action_prepare_unit_labels(self):
         self._ensure_unit_inspector()
@@ -375,6 +378,21 @@ class QualityCheckUnitIdentity(models.Model):
         return result
 
 
+class ProductionDispositionUnitScope(models.Model):
+    _inherit = 'quality.production.disposition'
+
+    def _quality_source_production(self):
+        self.ensure_one()
+        return self.production_id
+
+    def _quality_residual_unit_scope(self, source):
+        self.ensure_one()
+        production = self._quality_source_production()
+        bad = {key for lot in self.snapshot['plan']['lots'] for key in lot.get('bad_unit_ids', [])}
+        return production.sudo()._quality_scope_units().filtered(
+            lambda unit: unit.id in bad and unit._receipt_line_for(production) == source)
+
+
 class ProductionResidualUnitRetirement(models.Model):
     _inherit = 'quality.production.residual.operation'
 
@@ -382,13 +400,10 @@ class ProductionResidualUnitRetirement(models.Model):
     def create(self, vals_list):
         records = super().create(vals_list)
         for operation in records:
-            production = operation.disposition_id.production_id
+            production = operation.disposition_id._quality_source_production()
             if not production.quality_unit_identity_enabled:
                 continue
-            plan = operation.disposition_id.snapshot['plan']
-            bad_ids = set(key for lot in plan['lots'] for key in lot.get('bad_unit_ids', []))
-            units = production.sudo()._quality_scope_units().filtered(
-                lambda item: item.id in bad_ids and item._receipt_line_for(production) == operation.source_line_id)
+            units = operation.disposition_id._quality_residual_unit_scope(operation.source_line_id)
             lines = operation.scrap_id.move_ids.move_line_ids.filtered(lambda line: line.quantity > 0)
             if (len(units) != operation.quantity or any(item.state != 'active'
                     or item._current_stock_line() != operation.source_line_id for item in units)

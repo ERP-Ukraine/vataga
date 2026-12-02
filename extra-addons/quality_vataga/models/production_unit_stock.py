@@ -169,6 +169,63 @@ class ProductionUnitStock(models.Model):
         return {'name': self.name, 'result': parent.name}
 
 
+def prove_unit_quarantine(env, source):
+    """Runtime physical coverage shared by manufacturing and assigned QC.
+
+    The caller proves ownership of the source; this helper proves native stock.
+    """
+    empty = {'unit_stock_proven': False, 'held_unit_ids': []}
+    if (len(source) != 1 or source.state != 'done' or source.quantity <= 0
+            or not source.location_dest_id.quality_quarantine or not source.lot_id
+            or source.company_id not in env.companies or source.owner_id or source.result_package_id):
+        return empty
+    candidates = env['quality.production.unit'].sudo().search([
+        ('product_id', '=', source.product_id.id), ('company_id', '=', source.company_id.id),
+        ('lot_id', '=', source.lot_id.id), ('state', '=', 'active')])
+    held = env['quality.production.unit'].sudo()
+    piece = env.ref('uom.product_uom_unit')
+    for unit in candidates:
+        line = unit._current_stock_line()
+        if not line or line.location_dest_id != source.location_dest_id:
+            continue
+        if (line.state != 'done' or line.product_id != source.product_id or line.lot_id != source.lot_id
+                or line.company_id != source.company_id or line.owner_id or line.result_package_id):
+            return empty
+        covered = line.quality_unit_ids
+        if not covered and not unit.current_line_id and line == unit.source_line_id:
+            # Unmodified .60-.63 origin references are accepted only as a
+            # complete proven receipt pool; never infer an ordinal match.
+            covered = env['quality.production.unit'].sudo().search([('source_line_id', '=', line.id)])
+        if (unit not in covered or not isclose(line.product_uom_id._compute_quantity(
+                line.quantity, piece, round=False), len(covered), abs_tol=1e-9)):
+            return empty
+        held |= unit
+    if not held:
+        return empty
+    quants = env['stock.quant'].sudo().search([
+        ('company_id', '=', source.company_id.id), ('product_id', '=', source.product_id.id),
+        ('lot_id', '=', source.lot_id.id), ('location_id', '=', source.location_dest_id.id)])
+    quantity = source.product_id.uom_id._compute_quantity(sum(quants.mapped('quantity')), piece, round=False)
+    if (any(quant.quantity < 0 or quant.reserved_quantity or (quant.quantity and (quant.owner_id or quant.package_id))
+            for quant in quants) or not isclose(quantity, len(held), abs_tol=1e-9)):
+        return empty
+    exits = env['stock.move.line'].sudo().search([
+        ('state', '=', 'done'), ('quantity', '>', 0), ('quality_unit_ids', '=', False),
+        ('product_id', '=', source.product_id.id), ('company_id', '=', source.company_id.id),
+        ('lot_id', '=', source.lot_id.id), ('location_id', '=', source.location_dest_id.id),
+        ('date', '>=', min(held.mapped(lambda unit: unit._current_stock_line().date)))])
+    for line in exits:
+        # Known legacy B releases may have pointers but no new M2M yet.
+        released = env['quality.production.unit'].sudo().search([('release_line_id', '=', line.id)])
+        if (not released or any(unit.production_id.quality_disposition_ids.release_move_ids != line.move_id
+                               for unit in released)
+                or not isclose(line.product_uom_id._compute_quantity(line.quantity, piece, round=False),
+                               len(released), abs_tol=1e-9)):
+            return empty
+    target = held.filtered(lambda unit: unit._current_stock_line() == source)
+    return {'unit_stock_proven': True, 'held_unit_ids': sorted(target.ids)}
+
+
 class UnitStockMove(models.Model):
     _inherit = 'stock.move'
 
