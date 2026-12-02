@@ -63,6 +63,9 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         snapshot, source, release, codes = original.snapshot, units.source_line_id, units.release_line_id, units.mapped('code')
         moves = production.move_finished_ids
         root, request = self._unit_assignment(production, units[:2], hold=False)
+        self.assertEqual(root.operation_product_quantity, 2)
+        self.assertTrue(root.operation_product_quantity_label.startswith('2'))
+        self.assertEqual(production._quality_matrix_checks().operation_product_quantity, 3)
         self.assertFalse(root.quality_assignment_hold_id)
         self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 3)
         request.action_assign()
@@ -373,9 +376,9 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         move._action_confirm(merge=False)
         return move
 
-    def _unit_continue_order(self, original, units, *, post=True):
+    def _unit_continue_order(self, original, units, *, post=True, planned_quantity=None):
         production = self.env['mrp.production'].create({'product_id': original.product_id.id,
-            'product_qty': len(units), 'product_uom_id': original.product_uom_id.id,
+            'product_qty': planned_quantity or len(units), 'product_uom_id': original.product_uom_id.id,
             'picking_type_id': original.picking_type_id.id, 'bom_id': original.bom_id.id})
         production.action_confirm()
         checks = production._quality_matrix_checks()
@@ -388,10 +391,62 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             production.move_raw_ids.select_physical_unit(unit.code)
         production.write({'lot_producing_id': units.lot_id.id, 'qty_producing': len(units)})
         if post:
-            production.button_mark_done()
+            if planned_quantity and planned_quantity > len(units):
+                production.with_context(skip_backorder=True, mo_ids_to_backorder=production.ids).button_mark_done()
+            else:
+                production.button_mark_done()
             for check in checks:
                 check.get_measurement_matrix_data()
         return production, checks, original._quality_quarantine_location(), original.picking_type_id.warehouse_id.lot_stock_id
+
+    def test_unit_continuation_backorder_rejects_reusing_the_released_sibling_id(self):
+        original, units, quarantine, stock = self._unit_released_order(quantity=2)
+        first, checks, _q, _s = self._unit_continue_order(original, units[:1], planned_quantity=2)
+        for check in checks:
+            self._unit_scan(check, units[:1])
+            check.do_pass()
+        self.assertEqual(first.quality_disposition_ids.released_qty, 1)
+        backorder = first.procurement_group_id.mrp_production_ids - first
+        self.assertEqual(len(backorder), 1)
+        self.assertTrue(backorder.quality_unit_continuation)
+        self.assertFalse(backorder.move_raw_ids.move_line_ids.quality_unit_ids)
+        for operation in ('reserve', 'pick'):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                backorder.move_raw_ids.select_physical_unit(units[0].code, operation=operation)
+        self.assertFalse(backorder.move_raw_ids.move_line_ids.quality_unit_ids)
+        # An invalid selection saved before the fix cannot be posted, but can
+        # still be removed using the normal unreserve action.
+        move = backorder.move_raw_ids
+        with patch.object(type(move), '_check_continuation_family_units', lambda *args: None):
+            move.select_physical_unit(units[0].code)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            move._action_done()
+        move.select_physical_unit(units[0].code, operation='unreserve')
+        self.assertFalse(move.move_line_ids.quality_unit_ids)
+        backorder.move_raw_ids.select_physical_unit(units[1].code)
+        backorder.write({'qty_producing': 1, 'lot_producing_id': units.lot_id.id})
+        backorder.button_mark_done()
+        self.assertEqual(backorder.quality_continued_unit_ids, units[1])
+        self.assertEqual(first.quality_continued_unit_ids, units[0])
+        self.assertEqual(len(original.quality_unit_ids), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, stock, lot_id=units.lot_id), 1)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(original.product_id, quarantine, lot_id=units.lot_id), 1)
+
+    def test_unit_continuation_backorder_cannot_detach_native_family_to_reuse_an_id(self):
+        original, units, _q, _s = self._unit_released_order(quantity=2)
+        first, _checks, _q, _s = self._unit_continue_order(original, units[:1], planned_quantity=2)
+        backorder = first.procurement_group_id.mrp_production_ids - first
+        group = backorder.procurement_group_id
+        foreign = self.env['procurement.group'].create({'name': 'Unrelated continuation family'})
+        for values in ({'procurement_group_id': False}, {'procurement_group_id': foreign.id}, {'backorder_sequence': 0}):
+            with self.assertRaises(UserError), self.cr.savepoint():
+                backorder.with_context(quality_vataga_unit_continuation=True).write(values)
+        self.assertEqual(backorder.procurement_group_id, group)
+        self.assertGreater(backorder.backorder_sequence, 0)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            group.unlink()
+        foreign.unlink()
+        self.assertFalse(foreign.exists())
 
     def test_unit_continuation_form_onchange_preserves_only_prepared_native_input(self):
         original, units, _q, _s = self._unit_released_order(quantity=2)

@@ -30,6 +30,61 @@ class PhysicalResidualSource(models.Model):
         return self.production_id._quality_verify_residual_units(source, scope)
 
 
+class ContinuationFamilyMove(models.Model):
+    _inherit = 'stock.move'
+
+    def _check_continuation_family_units(self, units):
+        self.ensure_one()
+        production = self.sudo().raw_material_production_id
+        if not production.quality_unit_continuation or not production.backorder_sequence:
+            return
+        group = production.procurement_group_id
+        if not group:
+            raise UserError(_('Немає підтвердженого сімейства дозамовлення фізичних виробів.'))
+        used = units.sudo().movement_line_ids.filtered(lambda line: line.state == 'done' and line.quantity > 0
+            and line.move_id.raw_material_production_id != production
+            and line.move_id.raw_material_production_id.quality_unit_continuation
+            and line.move_id.raw_material_production_id.backorder_sequence
+            and line.move_id.raw_material_production_id.procurement_group_id == group
+            and line.move_id.raw_material_production_id.product_id == production.product_id)
+        if used:
+            raise UserError(_('Цей фізичний ID уже оброблено в іншій частині цього дозамовлення. Відскануйте інший виріб.'))
+
+    def select_physical_unit(self, code, operation='pick'):
+        self.ensure_one()
+        # Keep native unreserve available for an invalid pre-upgrade draft.
+        # Posting is independently guarded on the actual move lines below.
+        if (operation in ('reserve', 'pick') and isinstance(code, str)
+                and self.env.user.has_group('stock.group_stock_user')
+                and self.sudo().raw_material_production_id.quality_unit_continuation):
+            self.check_access_rights('write')
+            self.check_access_rule('write')
+            units = self.env['quality.production.unit'].sudo().search([
+                ('code', '=', code.strip()), ('company_id', '=', self.company_id.id)], limit=1)
+            self._check_continuation_family_units(units)
+        return super().select_physical_unit(code, operation=operation)
+
+
+class ContinuationFamilyLine(models.Model):
+    _inherit = 'stock.move.line'
+
+    def _check_unit_allocation(self):
+        result = super()._check_unit_allocation()
+        for line in self.filtered(lambda item: item.quantity > 0 and item.quality_unit_ids):
+            line.move_id._check_continuation_family_units(line.quality_unit_ids)
+        return result
+
+
+class ContinuationProcurementGroup(models.Model):
+    _inherit = 'procurement.group'
+
+    @api.ondelete(at_uninstall=False)
+    def _keep_physical_continuation_family(self):
+        if self.env['mrp.production'].sudo().search_count([
+                ('procurement_group_id', 'in', self.ids), ('quality_unit_continuation', '=', True)], limit=1):
+            raise UserError(_('Не можна видаляти складську групу з історією продовження фізичних виробів.'))
+
+
 class ProductionUnitContinuation(models.Model):
     _inherit = 'mrp.production'
 
@@ -48,6 +103,11 @@ class ProductionUnitContinuation(models.Model):
         if {'quality_unit_continuation', 'quality_continued_unit_ids'} & vals.keys() and (
                 self.env.context.get(CONTINUATION_CONTEXT) is not CONTINUATION_OPERATION):
             raise AccessError(_('Передачу фізичних виробів фіксує лише підтверджений процес продовження.'))
+        if self.env.context.get(CONTINUATION_CONTEXT) is not CONTINUATION_OPERATION:
+            for production in self.filtered('quality_unit_continuation'):
+                if (('procurement_group_id' in vals and production.procurement_group_id.id != (vals['procurement_group_id'] or False))
+                        or ('backorder_sequence' in vals and production.backorder_sequence != vals['backorder_sequence'])):
+                    raise UserError(_('Сімейство дозамовлення фізичних виробів змінює лише штатний поділ MO.'))
         if 'lot_producing_id' in vals and any(mo.quality_unit_continuation and mo.state == 'done'
                 and mo.lot_producing_id.id != (vals['lot_producing_id'] or False) for mo in self):
             raise UserError(_('Партію фактично переданих фізичних виробів після проведення не змінюють.'))

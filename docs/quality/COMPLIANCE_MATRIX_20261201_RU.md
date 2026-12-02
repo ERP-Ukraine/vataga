@@ -2,7 +2,9 @@
 
 Дата: 01.12.2026. Аудируемая версия **17.0.2.58**. Локальная база после fast-forward: `1ad1c6b45e3d837eab80025290497bb7e3dc2d86`, совпадает с прочитанной GitHub `staging`. Изменений `quality_vataga` между `c75af87d` и этой базой нет. Матрица описывает исходный код .58, а не обещает PASS новых требований. Результаты последующих кандидатов должны быть отдельными колонками/отчётами.
 
-## Актуальный срез .59–.70
+## Актуальный срез .59–.71
+
+**Приёмка70 / кандидат71:** [подробные доказательства и новый P1](ACCEPTANCE_70_AND_BACKORDER_FIX_71_20261202_RU.md).70 фактически установлена,Actions528/ERP4030. NAV/MATRIX/SCAN/ALERT исправления подтверждены реальными действиями.662/663allFAIL1→Alert89/disp37held1 при отдельном Alert88held2; lot2471 Stock2/Q3/r0. Native partial продолжение16527actual1+16528backorder1 без копирования ID. **FAIL B-FAMILY01:**после выпуска первой части разрешён повтор того же283 в соседней; подбор снят до движения.71 закрывает выбор/проведение/подмену/удаление native family; также исправляет misleading display qty5 для assignment1.122native,57pure,22concurrentPASS; Enterprise71browserPENDING. NativeQUnit70:11tests,56functional assertionsPASS,2environmentteardownFAIL — cleanPASS не заявляется. Serial browser ещёOPEN, роли124/125 и hardwareBLOCKED.
 
 **Браузер .69 / исправления .70:** [приёмка69](ACCEPTANCE_69_20261202_RU.md). Фактически установлена69,Actions527/ERP4029. Назначенные656/657 после трёх MO: native hold/release1, исходныеID/8QC сохранены, общийlot2470 Stock1/Q2/r0. Новый16526/658659 originalPASS5, назначенные660/661FAIL с обратным порядком: native release3, lot2471 Stock3/Q2/r0, одинAlert88/disp36 на новыйbad2; координатор64 назначил124/125. **FAIL B03-NAV01/MATRIX01/SCAN01/ALERT01:** дочерние QC скрыты фильтром, матрица stale после scanner, scanner зависит от предварительного открытия вкладки, пустой стандартный product_tmpl Alert. Связанные исправления70 не меняют складских правил;120 native+6 concurrent повторены, новая browser/QUnit приёмка70 PENDING. C-role действия остаютсяBLOCKED.
 

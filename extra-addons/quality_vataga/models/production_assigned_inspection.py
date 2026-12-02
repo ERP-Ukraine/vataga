@@ -387,6 +387,21 @@ class AssignedQualityCheck(models.Model):
         root.sudo()._assignment_sources()
         return len(root.quality_assignment_unit_ids), False
 
+    @api.depends('quality_assignment_root_id.quality_assignment_unit_ids')
+    def _compute_operation_product_quantity(self):
+        return super()._compute_operation_product_quantity()
+
+    def _get_operation_product_quantity_source(self):
+        self.ensure_one()
+        root = self.quality_assignment_root_id
+        if not root:
+            return super()._get_operation_product_quantity_source()
+        root.sudo()._assignment_validate()
+        piece = self.env.ref('uom.product_uom_unit')
+        # This existing display helper must describe the inspection scope,
+        # not the whole closed MO. Native qty_line/Stock are unchanged.
+        return len(root.quality_assignment_unit_ids), piece, piece
+
     def _unit_source_disposition_frozen(self):
         return not self.quality_assignment_root_id and super()._unit_source_disposition_frozen()
 
