@@ -56,8 +56,9 @@ class ApprovalProductLine(models.Model):
         ''', sources.subselect(), visible.subselect())
 
     @api.depends('product_id', 'purchase_order_line_id.product_id',
-                 'purchase_order_line_id.order_id',
+                 'purchase_order_line_id.order_id', 'purchase_order_line_id.order_id.name',
                  'approval_request_id.product_line_ids.product_id',
+                 'approval_request_id.vataga_origin_purchase_order_ids.name',
                  'approval_request_id.vataga_origin_purchase_order_ids.order_line.product_id',
                  'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids')
     @api.depends_context('uid', 'company', 'allowed_company_ids', 'vataga_purchase_registry')
