@@ -30,3 +30,4 @@ from . import production_assigned_inspection
 from . import production_assigned_case
 from . import collective_mrb
 from . import incoming_disposition
+from . import incoming_deviation

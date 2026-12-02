@@ -54,7 +54,7 @@ class IncomingHoldDisposition(models.Model):
     def _execute(self, kind, bucket, quantity, reason, request_key):
         if isinstance(request_key, str) and request_key.startswith('disposition:'):
             claim = self.env['quality.incoming.disposition'].sudo().browse(executing_claim(self.env))
-            if (not claim or claim.hold_id != self or claim.state != 'confirmed' or claim.kind != 'return'
+            if (not claim or claim.hold_id != self or claim.state != 'confirmed' or claim.kind not in ('return', 'deviation')
                     or request_key != 'disposition:%s' % claim.id):
                 raise AccessError(_('Ключ рішення зарезервований для його захищеного виконання.'))
         return super()._execute(kind, bucket, quantity, reason, request_key)
@@ -66,7 +66,7 @@ class IncomingHoldDisposition(models.Model):
         # The caller already has scoped hold access. Inspect its immutable
         # Stock evidence without granting generic Stock ACL or executing Stock.
         self.sudo()._check_source()
-        if kind not in ('return', 'scrap', 'other') or bucket not in ('good', 'bad', 'unchecked'):
+        if kind not in ('return', 'scrap', 'other', 'deviation') or bucket not in ('good', 'bad', 'unchecked'):
             raise ValidationError(_('Невідомий вид рішення вхідного контролю.'))
         if not isinstance(request_key, str) or not request_key or len(request_key) > 100:
             raise ValidationError(_('Некоректний ключ рішення.'))
@@ -79,8 +79,8 @@ class IncomingHoldDisposition(models.Model):
         self._check_quantity(quantity)
         if not reason or not self._has_failure():
             raise UserError(_('Потрібні підтверджений брак та підстава рішення.'))
-        if kind == 'scrap' and bucket != 'bad':
-            raise UserError(_('Списання доступне лише для підтвердженого суцільним контролем браку.'))
+        if kind in ('scrap', 'deviation') and bucket != 'bad':
+            raise UserError(_('Списання та відхилення доступні лише для підтвердженого суцільним контролем браку.'))
         if float_compare(quantity, self._available_incoming_quantity(bucket),
                          precision_rounding=self.uom_id.rounding) > 0:
             raise UserError(_('Ця кількість вже оброблена або зайнята іншим невиконаним рішенням.'))
@@ -122,6 +122,7 @@ class IncomingDisposition(models.Model):
     product_id = fields.Many2one(related='hold_id.product_id')
     lot_id = fields.Many2one(related='hold_id.lot_id')
     kind = fields.Selection([('return', 'Повернути постачальнику'), ('scrap', 'Списати'),
+                             ('deviation', 'Дозвіл на відхилення'),
                              ('other', 'Інше: ручне опрацювання')], required=True, readonly=True)
     bucket = fields.Selection([('good', 'Придатні'), ('bad', 'Брак'), ('unchecked', 'Неперевірені')], required=True, readonly=True)
     quantity = fields.Float(string='Кількість', required=True, readonly=True, digits='Product Unit of Measure')
@@ -129,7 +130,7 @@ class IncomingDisposition(models.Model):
     request_key = fields.Char(required=True, readonly=True)
     decided_by_id = fields.Many2one('res.users', string='Рішення зафіксував', required=True, readonly=True)
     decided_at = fields.Datetime(string='Дата рішення', default=fields.Datetime.now, required=True, readonly=True)
-    state = fields.Selection([('confirmed', 'Очікує виконання'), ('executed', 'Виконано'),
+    state = fields.Selection(string='Стан обробки', selection=[('confirmed', 'Очікує виконання'), ('executed', 'Виконано'),
                               ('cancelled', 'Скасовано з причиною')], required=True, readonly=True)
     operation_id = fields.Many2one('quality.incoming.operation', readonly=True, ondelete='restrict', check_company=True)
     cancelled_by_id = fields.Many2one('res.users', string='Скасував', readonly=True)
@@ -183,6 +184,8 @@ class IncomingDisposition(models.Model):
         with self.env.cr.savepoint():
             if self.kind == 'return':
                 operation = hold._execute('return', self.bucket, self.quantity, self.reason, 'disposition:%s' % self.id)
+            elif self.kind == 'deviation':
+                operation = hold._execute('release', self.bucket, self.quantity, self.reason, 'disposition:%s' % self.id)
             else:
                 hold._check_stock(self.quantity)
                 context = incoming_context(self.env)
@@ -270,7 +273,7 @@ class IncomingDecisionDisposition(models.TransientModel):
                             ondelete={'allocate': 'cascade', 'cancel_claim': 'cascade'})
     disposition_kind = fields.Selection([('return', 'Повернути постачальнику'), ('scrap', 'Списати'),
                                          ('other', 'Інше: ручне опрацювання')], string='Дія щодо браку', default='return')
-    disposition_id = fields.Many2one('quality.incoming.disposition', readonly=True)
+    disposition_id = fields.Many2one('quality.incoming.disposition', string='Рішення щодо браку', readonly=True)
 
     def action_confirm(self):
         self.ensure_one()

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="incoming_deviation_point_form" model="ir.ui.view">
+        <field name="name">quality.point.incoming.deviation</field><field name="model">quality.point</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_point_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='incoming_acceptance_policy']" position="after">
+                <field name="incoming_deviation_category_id" groups="quality.group_quality_manager" options="{'no_create': True}" invisible="x_control_stage != 'incoming'"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_deviation_category_form" model="ir.ui.view">
+        <field name="name">approval.category.incoming.deviation</field><field name="model">approval.category</field>
+        <field name="inherit_id" ref="approvals.approval_category_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='approver_ids']/tree/field[@name='user_id']" position="after">
+                <field name="quality_incoming_role" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_deviation_disposition_form" model="ir.ui.view">
+        <field name="name">quality.incoming.disposition.deviation</field><field name="model">quality.incoming.disposition</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_disposition_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_send_deviation" type="object" string="Надіслати на погодження" class="oe_highlight"
+                        groups="quality.group_quality_user" invisible="kind != 'deviation' or state != 'confirmed' or deviation_request_id"/>
+            </xpath>
+            <xpath expr="//button[@name='action_execute']" position="attributes">
+                <attribute name="invisible">state != 'confirmed' or kind == 'other' or (kind == 'deviation' and deviation_status != 'approved')</attribute>
+            </xpath>
+            <xpath expr="//field[@name='reason']" position="after">
+                <group invisible="kind != 'deviation'"><field name="deviation_request_id"/><field name="deviation_status"/>
+                    <p>Дозвіл стосується лише цієї кількості браку. Початкова QC залишається FAIL. Після всіх погоджень склад окремо виконує приймання.</p>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_deviation_request_form" model="ir.ui.view">
+        <field name="name">approval.request.incoming.deviation</field><field name="model">approval.request</field>
+        <field name="inherit_id" ref="quality_vataga.approval_request_quality_mrb_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quality_mrb_alert_id']" position="after">
+                <field name="quality_incoming_disposition_id" invisible="not quality_incoming_disposition_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

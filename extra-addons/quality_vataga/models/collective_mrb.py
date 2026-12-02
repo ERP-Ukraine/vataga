@@ -30,7 +30,8 @@ def mrb_context(env):
 
 def requests_for_categories(env, categories):
     return env['approval.request'].sudo().search([
-        ('category_id', 'in', categories.ids), ('quality_mrb_alert_id', '!=', False),
+        ('category_id', 'in', categories.ids),
+        '|', ('quality_mrb_alert_id', '!=', False), ('quality_incoming_disposition_id', '!=', False),
         ('quality_mrb_invalidated_at', '=', False)])
 
 
@@ -83,7 +84,8 @@ class ApprovalCategoryMRB(models.Model):
     @api.ondelete(at_uninstall=False)
     def _quality_mrb_keep_category(self):
         if self.env['approval.request'].sudo().search_count([
-                ('category_id', 'in', self.ids), ('quality_mrb_alert_id', '!=', False)], limit=1):
+                ('category_id', 'in', self.ids), '|', ('quality_mrb_alert_id', '!=', False),
+                ('quality_incoming_disposition_id', '!=', False)], limit=1):
             raise UserError(_('Категорія з історією MRB не видаляється.'))
 
 
@@ -93,7 +95,8 @@ class UserMRBHistory(models.Model):
     @api.ondelete(at_uninstall=False)
     def _quality_mrb_keep_voter(self):
         if self.env['approval.approver'].sudo().search_count([
-                ('user_id', 'in', self.ids), ('request_id.quality_mrb_alert_id', '!=', False)], limit=1):
+                ('user_id', 'in', self.ids), '|', ('request_id.quality_mrb_alert_id', '!=', False),
+                ('request_id.quality_incoming_disposition_id', '!=', False)], limit=1):
             raise UserError(_('Учасника з історією MRB можна архівувати, але не видаляти.'))
 
 
@@ -315,6 +318,9 @@ class QualityAlertMRB(models.Model):
 class ApprovalRequestMRB(models.Model):
     _inherit = 'approval.request'
 
+    def _quality_managed_requests(self):
+        return self.sudo().filtered(lambda row: row.quality_mrb_alert_id or row.quality_incoming_disposition_id)
+
     quality_mrb_alert_id = fields.Many2one('quality.alert', string='Сповіщення MRB', readonly=True,
                                           copy=False, ondelete='restrict', index=True)
     quality_mrb_revision = fields.Integer(string='Версія рішення MRB', readonly=True, copy=False)
@@ -358,7 +364,7 @@ class ApprovalRequestMRB(models.Model):
         if not mrb_internal(self.env):
             if REQUEST_META & vals.keys():
                 raise AccessError(_('Джерело, версія та аудит MRB незмінні.'))
-            if self.sudo().filtered('quality_mrb_alert_id') and set(vals) - {
+            if self._quality_managed_requests() and set(vals) - {
                     'write_date', 'message_follower_ids', 'message_partner_ids', 'activity_ids',
                     'message_main_attachment_id'}:
                 raise UserError(_('Версія MRB незмінна. Використовуйте погодження або повернення на доопрацювання.'))
@@ -366,7 +372,7 @@ class ApprovalRequestMRB(models.Model):
 
     @api.ondelete(at_uninstall=False)
     def _quality_mrb_keep_history(self):
-        if self.sudo().filtered('quality_mrb_alert_id'):
+        if self._quality_managed_requests():
             raise UserError(_('Історія версій і голосів MRB не видаляється.'))
 
     def _quality_mrb_lock_metadata(self):
@@ -511,7 +517,7 @@ class ApprovalRequestMRB(models.Model):
             alert.message_post(body=_('MRB повернено на доопрацювання: %s', reason), author_id=self.env.user.partner_id.id)
 
     def _quality_mrb_no_history_reset(self):
-        if self.sudo().filtered('quality_mrb_alert_id'):
+        if self._quality_managed_requests():
             raise UserError(_('Голоси попередньої версії MRB зберігаються. Поверніть рішення на доопрацювання зі сповіщення.'))
 
     def action_cancel(self, *args, **kwargs):
@@ -531,7 +537,7 @@ class ApprovalApproverMRB(models.Model):
     _inherit = 'approval.approver'
 
     def _quality_mrb_guard(self, requests):
-        if requests.sudo().filtered('quality_mrb_alert_id') and not mrb_internal(self.env):
+        if requests._quality_managed_requests() and not mrb_internal(self.env):
             raise AccessError(_('Склад та голоси MRB змінюють лише перевірені штатні дії поточного погоджувача.'))
 
     @api.model_create_multi

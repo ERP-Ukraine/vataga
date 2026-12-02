@@ -16,7 +16,7 @@
                     <group><field name="receipt_id" string="Надходження"/><field name="product_id" string="Товар"/><field name="lot_id" string="Партія / серія"/></group>
                     <group><field name="kind" string="Дія"/><field name="bucket" string="Категорія"/><field name="quantity"/></group>
                 </group><field name="reason"/>
-                    <p class="text-muted" invisible="kind != 'other'">Ручне опрацювання: кількість залишається в карантині та зайнята цим рішенням. Для іншої дії скасуйте рішення з причиною.</p>
+                    <p class="text-muted" invisible="kind != 'other' or state != 'confirmed'">Ручне опрацювання: кількість залишається в карантині та зайнята цим рішенням. Для іншої дії скасуйте рішення з причиною.</p>
                     <details><summary>Деталі та аудит</summary><group>
                         <field name="hold_id" string="Вхідний карантин"/><field name="decided_by_id"/><field name="decided_at"/>
                         <field name="operation_id" string="Проведена операція"/><field name="cancelled_by_id"/><field name="cancelled_at"/>

@@ -271,7 +271,7 @@ class IncomingHold(models.Model):
             raise ValidationError(_('Кількість перевищує доступний залишок вибраної категорії.'))
         if kind == 'return' and not self._has_failure():
             raise UserError(_('Швидке повернення доступне після підтвердженого браку.'))
-        if kind == 'release' and (bucket == 'bad' or (bucket == 'unchecked' and (
+        if kind == 'release' and ((bucket == 'bad' and not self._incoming_deviation_authorized(quantity, request_key)) or (bucket == 'unchecked' and (
                 self.inspection_ids or not self._sampling_passed()))):
             raise UserError(_('Немає підтвердженого дозволу на приймання цієї кількості.'))
         self._check_stock(quantity)
@@ -289,6 +289,9 @@ class IncomingHold(models.Model):
                                  kind=dict(result._fields['kind'].selection)[kind], qty=quantity,
                                  document=picking.name, reason=reason))
         return result
+
+    def _incoming_deviation_authorized(self, quantity, request_key):
+        return False
 
     def _available_incoming_quantity(self, bucket):
         self.ensure_one()
