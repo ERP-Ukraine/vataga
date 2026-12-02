@@ -105,6 +105,23 @@ class TestPurchaseV10(PurchaseApprovalCase):
         with self.assertRaises(AccessError):
             order.write({'vataga_lineage_tracked':True})
 
+    def test_purchase_rename_refreshes_cached_links_export_and_group_without_manual_invalidation(self):
+        request, original = self.original()
+        line = request.product_line_ids
+        special = self.special(original)
+        for order in (original, special):
+            old_numbers = line.vataga_purchase_order_numbers
+            self.assertIn(order.name, old_numbers)
+            order.write({'name': 'TEST renamed purchase %s' % order.id})
+            expected = ', '.join(sorted([original.name, special.name]))
+            self.assertEqual(line.vataga_purchase_order_numbers, expected)
+            self.assertEqual([d['name'] for d in line.vataga_purchase_documents], sorted([original.name, special.name]))
+            self.assertEqual(line.export_data(['vataga_purchase_order_numbers'])['datas'], [[expected]])
+            groups = self.env['approval.product.line'].read_group(
+                [('id', '=', line.id)], ['quantity:sum'], ['vataga_purchase_order_numbers'])
+            self.assertEqual(groups[0]['vataga_purchase_order_numbers'], expected)
+            self.assertEqual(groups[0]['quantity'], line.quantity)
+
     def project_request(self, multi=False):
         if not project_spec(self.env):
             self.skipTest('ERP-UA project contract unavailable in isolated environment')

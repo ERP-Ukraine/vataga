@@ -14,6 +14,11 @@ lines = importlib.import_module('odoo.addons.approvals_purchase_vataga.models.pu
 
 
 class TestV10Contracts(unittest.TestCase):
+    def test_purchase_number_cache_tracks_both_native_and_reverse_order_names(self):
+        dependencies = links.ApprovalProductLine._compute_vataga_purchase_documents._depends
+        self.assertIn('purchase_order_line_id.order_id.name', dependencies)
+        self.assertIn('approval_request_id.vataga_origin_purchase_order_ids.name', dependencies)
+
     def env(self, field=True, flag=True):
         value = SimpleNamespace(type='many2one', comodel_name='account.analytic.account',
             store=True, compute=None, readonly=False, domain="[('is_plan_project', '=', True)]", context={})
