@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
 import "@product_alternatives_vataga/fields/product_analog_marker";
-import { click, editInput, getFixture } from "@web/../tests/helpers/utils";
+import { click, editInput, getFixture, nextTick } from "@web/../tests/helpers/utils";
 import { makeView, setupViewRegistries } from "@web/../tests/views/helpers";
 
 QUnit.module("Product analog manufacturing form", (hooks) => {
@@ -74,7 +74,16 @@ QUnit.module("Product analog manufacturing form", (hooks) => {
     QUnit.test("flushes header and active component edits before replacement and reload", async (assert) => {
         let replacements = 0;
         await makeForm(async (route, args, performRPC) => {
+            if (args.method === "web_save") {
+                const result = await performRPC(route, args);
+                if (args.kwargs.specification.move_raw_ids) {
+                    // A real MO may reorder components after manual consumption changes.
+                    result[0].move_raw_ids.reverse();
+                }
+                return result;
+            }
             if (args.method === "action_replace_with_analog_product") {
+                assert.deepEqual(args.args[0], [11], "the originally selected component is replaced");
                 const [production] = await performRPC(route, {
                     model: "mrp.production", method: "read", args: [[1], ["origin", "qty_producing"]], kwargs: {},
                 });
@@ -93,6 +102,8 @@ QUnit.module("Product analog manufacturing form", (hooks) => {
                 const analogs = [{ id: 3, display_name: "Analog C" }];
                 await performRPC(route, { model: "stock.move", method: "write", kwargs: {},
                     args: [[11], { product_id: productId, picked: false, analog_product_data: analogs }] });
+                // Let the save's render finish before the network reply arrives.
+                await nextTick();
                 return { product_id: productId, product_display_name: name,
                     product_uom_id: 1, product_uom_name: "Units", analog_marker: "(A)",
                     analog_product_data: analogs };
@@ -105,7 +116,9 @@ QUnit.module("Product analog manufacturing form", (hooks) => {
         await checkComponent(1);
         await click(target, '.o_product_analog_marker_button');
         await click(target, '.o_product_analog_marker_select');
+        await nextTick();
         assert.strictEqual(replacements, 1);
+        assert.strictEqual(target.querySelector('.o_data_row:nth-child(1) [name="product_id"]').textContent.trim(), "Analog B");
         assert.strictEqual(target.querySelector('.o_field_widget[name="origin"] input').value, "TEST unsaved header");
         assert.containsOnce(target, '.o_data_row:nth-child(2) input:checked');
         assert.containsNone(target, '.o_data_row:nth-child(1) input:checked', "analog is not marked consumed");
@@ -115,6 +128,7 @@ QUnit.module("Product analog manufacturing form", (hooks) => {
         await checkComponent(1);
         await click(target, '.o_product_analog_marker_button');
         await click(target, '.o_product_analog_marker_select');
+        await nextTick();
         assert.strictEqual(replacements, 2);
         assert.containsOnce(target, '.o_data_row:nth-child(2) input:checked');
     });
