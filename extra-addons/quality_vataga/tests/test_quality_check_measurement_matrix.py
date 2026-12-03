@@ -972,6 +972,42 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         with self.assertRaises(UserError), self.cr.savepoint():
             children[0].bind_consumed_parent(parents[0].code)
 
+    def test_unit_stock_same_consumed_parent_cannot_belong_to_two_children(self):
+        _source, parents, _q, _s = self._unit_released_order()
+        production, check, _quarantine, _stock = self._unit_order(input_units=parents)
+        check.action_prepare_unit_labels()
+        children = production.quality_unit_ids.sorted('suffix')
+        first_parent = parents.sorted('suffix')[:1]
+        children[0].bind_consumed_parent(first_parent.code)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            children[1].bind_consumed_parent(first_parent.code)
+        self.assertEqual(children[0].parent_ids, first_parent)
+        self.assertFalse(children[1].parent_ids)
+        self.assertFalse(production.quality_disposition_ids)
+
+    def test_unit_stock_legacy_duplicate_parentage_blocks_release_without_rewriting_history(self):
+        from ..models.production_unit_identity import identity_context
+        _source, parents, _q, _s = self._unit_released_order()
+        production, check, quarantine, stock = self._unit_order(input_units=parents)
+        check.action_prepare_unit_labels()
+        children = production.quality_unit_ids.sorted('suffix')
+        ordered = parents.sorted('suffix')
+        # Represent pre-existing ambiguous metadata. There is no public write
+        # path for this; no automatic historical allocation is manufactured.
+        for index, child in enumerate(children):
+            selected = ordered[index] | (ordered[0] if index == 1 else ordered.browse())
+            child.with_context(identity_context(self.env)).write({'parent_ids': [Command.set(selected.ids)]})
+        frozen = {child.id: child.parent_ids.ids for child in children}
+        self._unit_scan(check, children)
+        check.do_pass()
+        self.assertEqual(check.quality_state, 'pass')
+        self.assertFalse(production.quality_disposition_ids)
+        self.assertEqual({child.id: child.parent_ids.ids for child in children}, frozen)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=children.lot_id), 5)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=children.lot_id), 0)
+
     def test_unit_stock_native_mrp_backorder_preserves_only_picked_ids(self):
         parent, units, quarantine, stock = self._unit_released_order()
         product = self.env['product.product'].create({'name': 'Physical backorder output', 'type': 'product',

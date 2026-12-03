@@ -31,3 +31,23 @@
 **Финальные локальные проверки .76 — PASS:**175 upgrade и175 clean install,72 pure,47 PostgreSQL races;31 actual model modules и142 AST-identical source test bodies. Изолированный запуск17 тестов на старой race-базе имел1 fixture error из-за CAB без incoming location; на чистой upgrade75→76 и новой76 базе все175 прошли. Это не дефект приложения, адаптер не скрывает границу EE. Складские методы B/C, Shop Floor, права и workflow byte-unchanged. В .76 нет новых полей, моделей или ACL и нет data migration; требуется штатный Apps Upgrade только quality_vataga для подтверждения версии. Публикация и реальная повторная приёмка76 — PENDING.
 
 Локальные/browser artifacts: `output/quality-compliance-20261201/browser-75-*`, `native-recall76-QC01-RED.log`. Full EE ORM, аппаратный сканер, отдельные сессии124/125 и два независимых browser voters остаются BLOCKED; новые D/repair/E не закрываются этим исправлением.
+
+## Фактическая установка и повторная приёмка .76
+
+03.12.2026. Commit `320c2573398692174f084a18ca707ff46fd5a2a7`, [Deploy535](https://github.com/ERP-Ukraine/vataga/actions/runs/47005240806) success; ERP-UA4042 running. Apps Upgrade выполнен только для quality_vataga, `installed-76.csv` подтверждает **installed_version17.0.2.76**.
+
+| Сценарий | Фактический результат |
+|---|---|
+| Отдельный новый случай | PASS: [MO16543 CAB/MO/05340](https://vataga-staging.erpu.cloud/web#id=16543&model=mrp.production&view_type=form), собственный origin AQC-C-TEST RECALL76, FG5 lot2484. Создан с нуля: стандартное копирование карантинного MO было корректно запрещено Stock guard, ограничения не обходились |
+| Полный исходный FAIL | PASS: [QC683](https://vataga-staging.erpu.cloud/web#id=683&model=quality.check&view_type=form),5/5 FAIL; связанный legacy [Alert98 QA00071](https://vataga-staging.erpu.cloud/web#id=98&model=quality.alert&view_type=form). После расследования исходные FAIL и FG5Q сохранены |
+| Остаток компонента | PASS: второе настоящее потребление RAW2 из исходного lot2482; приход7 минус два расхода2+2 оставляет3. Не восстановлены ни первые, ни вторые потреблённые детали |
+| Две обязательные проверки | PASS: существующий QCP120 и новый **тестовый** QCP121 той же номенклатуры/внутренних CAB/in_process/visual. Обязательность в scope2, не выбор удобного QCP |
+| Согласование и изоляция | PASS: [request2111/v1](https://vataga-staging.erpu.cloud/web#id=2111&model=approval.request&view_type=form), consumed2/free3/QCP2, собственный голос64; отдельная изоляция [43924 CAB/INT/00115](https://vataga-staging.erpu.cloud/web#id=43924&model=stock.picking&view_type=form) done3 вQ357. Созданы ровно предусмотренные QC684/685 |
+| Первая QC PASS, вторая pending | PASS: QC684 PASS3, QC685 pending3; складской кнопки нет, native quants **Q3/Stock0/reserved0**. Незавершённый обязательный контроль не выпускает количество |
+| Обе QC PASS | PASS: [QC684](https://vataga-staging.erpu.cloud/web#id=684&model=quality.check&view_type=form)/QCP120 и [QC685](https://vataga-staging.erpu.cloud/web#id=685&model=quality.check&view_type=form)/QCP121,3 PASS каждая. Кнопка выпуска появилась только после второй завершённой QC |
+| Исправление RECALL-QC01 | **PASS:** отдельный [43925 CAB/INT/00116](https://vataga-staging.erpu.cloud/web#id=43925&model=stock.picking&view_type=form) done3 изQ357 вStock161, точный lot2482. В отличие от43923/.75, native smart button дополнительных picking QC отсутствует; новых pending QC выпуска не создано. Исходная QC682/.75 сохранена, не подменяется PASS |
+| Итоговые quants и повтор | PASS: lot2482 **Stock3/Q0/reserved0**; QC684 после открытия содержит существующий release43925 и не показывает повторную складскую команду. Native done3 и exact lot подтверждены в detailed operations |
+| Регрессия A/B | PASS в пределах проверки сохранности: hold25 received5/accepted4/scrapped1/held0 и исходныйFAIL; B lot2479 nativeStock3/Q2/reserved0. Новые операции .76 не меняли эти документы. Полный повтор Shop Floor UI в этом срезе не заявляется; static и native Shop Floor regression code не менялись |
+| C-G01 | PASS: повторный native Validate scrap383/workorder738 отклонён до движения прежним серверным guard; draft сохранён. Это реальная UI-проверка, не заявление о browser direct RPC |
+
+Доказательства: `browser-76-*`, включая exact lot/done3, pending второй QC/quantsQ3, finalStock3/Q0, исходный683FAIL/FG2484Q5, C-G01 denial, A/B quants. `.76` устраняет обнаруженный Enterprise integration defect. Полная приёмка всех ролей C, multi-voter browser, аппаратные устройства и полный EE ORM по-прежнему BLOCKED; D, replacement и E остаются открытыми и продолжаются отдельно.

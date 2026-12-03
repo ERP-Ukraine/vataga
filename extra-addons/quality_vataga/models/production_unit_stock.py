@@ -152,6 +152,11 @@ class ProductionUnitStock(models.Model):
                 or parent.company_id != self.company_id or parent.state != 'active'):
             raise UserError(_('Код не належить деталі іншої номенклатури, фактично спожитій цим MO.'))
         (self | parent)._lock_stock_identity()
+        if self.sudo().search_count([
+                ('production_id', '=', production.id), ('id', '!=', self.id),
+                ('parent_ids', 'in', parent.ids)], limit=1):
+            raise UserError(_('Фізична деталь уже належить іншому виробу цього MO. '
+                              'Один спожитий ID не може бути складовою двох виробів.'))
         consumed = production.move_raw_ids.move_line_ids.filtered(
             lambda line: line.state == 'done' and parent in line.quality_unit_ids)
         output = production.move_finished_ids.filtered(lambda move:
@@ -491,7 +496,8 @@ class UnitGenealogyProduction(models.Model):
         if self.quality_unit_identity_enabled and parents and not self.quality_unit_continuation:
             children = self.sudo()._quality_scope_units()
             if (not children or any(not unit.parent_ids or unit.parent_ids - parents for unit in children)
-                    or children.parent_ids != parents):
+                    or children.parent_ids != parents
+                    or sum(len(unit.parent_ids) for unit in children) != len(parents)):
                 result['parent_trace_complete'] = False
         return result
 
