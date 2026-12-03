@@ -407,11 +407,15 @@ class ComponentQualityCheck(models.Model):
                 raise AccessError(_('Компонентний контроль створює лише погоджене розслідування MRB.'))
             vals_list = [dict(vals, **{key: [Command.clear()] if key == 'quality_component_release_ids' else False
                                      for key in names}) for vals in vals_list]
-        else:
+        if recall_internal(self.env) or self.env.context.get(QUARANTINE_CONTEXT) is QUARANTINE_OPERATION:
             # Native Quality may generate internal picking QC during confirm.
-            # Only this private managed factory owns the authoritative checks.
+            # The existing release executor deliberately replaces its context
+            # with the private Stock token. Follow its real held-source link;
+            # do not broaden or change that executor's warehouse permissions.
             vals_list = [vals for vals in vals_list if vals.get('quality_component_alert_id') or not (
-                vals.get('picking_id') and self.env['stock.picking'].browse(vals['picking_id']).move_ids.quality_component_check_id)]
+                vals.get('picking_id') and (
+                    self.env['stock.picking'].browse(vals['picking_id']).move_ids.quality_component_check_id
+                    or self.env['stock.picking'].browse(vals['picking_id']).move_ids.quality_held_move_id.quality_component_check_id))]
         return super().create(vals_list)
 
     @api.model

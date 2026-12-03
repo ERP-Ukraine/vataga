@@ -226,6 +226,49 @@ class TestComponentRecall(TransactionCase):
         self.assertEqual(raw.quantity, 2)
         self.assertEqual(alert.check_id.quality_state, 'fail')
 
+    def test_native_release_quality_factory_skips_only_managed_duplicate(self):
+        """Exercise the EE factory boundary with native Stock's reduced context."""
+        alert, _raw, received, _product, _lot, _warehouse, _quarantine, _reservation = self._case()
+        root = self._isolate(alert)
+        root.get_measurement_matrix_data()
+        for sample in root.sample_ids:
+            root.update_measurement_visual_result(sample.id, 'yes')
+        root.do_pass()
+        generated = []
+        move_class = type(self.env['stock.move'])
+        confirm = move_class._action_confirm
+
+        def native_quality_factory(moves, *args, **kwargs):
+            result = confirm(moves, *args, **kwargs)
+            for move in moves.filtered(lambda item: item.quality_held_move_id.quality_component_check_id):
+                check = move.env['quality.check'].create({
+                    'point_id': root.point_id.id, 'product_id': root.product_id.id,
+                    'company_id': root.company_id.id, 'team_id': root.team_id.id,
+                    'test_type_id': root.test_type_id.id, 'picking_id': move.picking_id.id})
+                generated.append(check.ids)
+            return result
+
+        with patch.object(move_class, '_action_confirm', native_quality_factory):
+            root.action_release_component_control()
+        self.assertEqual(generated, [[]])
+        self.assertEqual(root.quality_state, 'pass')
+        picking = root.quality_component_release_ids
+        self.assertEqual(picking.state, 'done')
+        # External/default context cannot disable native QC creation, even for
+        # an existing release. Only the unforgeable Stock executor may do so.
+        ordinary = self.env['quality.check'].with_context({QUARANTINE_CONTEXT: True}).create({
+            'point_id': root.point_id.id, 'product_id': root.product_id.id,
+            'company_id': root.company_id.id, 'team_id': root.team_id.id,
+            'test_type_id': root.test_type_id.id, 'picking_id': picking.id})
+        self.assertTrue(ordinary)
+        self.assertFalse(ordinary.quality_component_root_id)
+        normal_stock = self.env['quality.check'].with_context({QUARANTINE_CONTEXT: QUARANTINE_OPERATION}).create({
+            'point_id': root.point_id.id, 'product_id': root.product_id.id,
+            'company_id': root.company_id.id, 'team_id': root.team_id.id,
+            'test_type_id': root.test_type_id.id, 'picking_id': received.picking_id.id})
+        self.assertTrue(normal_stock)
+        self.assertFalse(normal_stock.quality_component_root_id)
+
     def test_pending_second_point_and_mixed_without_physical_ids_hold_all(self):
         alert, _raw, _received, product, lot, warehouse, quarantine, _reservation = self._case(second_point=True)
         root = self._isolate(alert)
