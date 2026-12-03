@@ -2136,6 +2136,9 @@ class StockMove(models.Model):
             )
 
         should_reassign = move.state in {'confirmed', 'partially_available', 'assigned'}
+        # Picked stock moves are skipped by both unreservation and assignment.
+        # Consumption of the original does not confirm consumption of its analog.
+        move.picked = False
         if move.move_line_ids:
             move._do_unreserve()
         move.write(
