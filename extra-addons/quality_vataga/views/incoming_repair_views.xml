@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="incoming_disposition_repair_form" model="ir.ui.view">
+        <field name="name">quality.incoming.disposition.repair</field>
+        <field name="model">quality.incoming.disposition</field>
+        <field name="inherit_id" ref="quality_vataga.incoming_disposition_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_execute']" position="attributes">
+                <attribute name="invisible">state != 'confirmed' or kind in ('other', 'repair')</attribute>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <field name="repair_ready" invisible="1"/>
+                <button name="action_execute" string="Створити ремонт" type="object" class="oe_highlight"
+                        groups="stock.group_stock_user" invisible="kind != 'repair' or state != 'confirmed' or repair_id"/>
+                <button name="action_execute" string="Підтвердити результати ремонту" type="object" class="oe_highlight"
+                        groups="stock.group_stock_user" invisible="kind != 'repair' or state != 'confirmed' or not repair_ready"/>
+                <button name="action_open_repair" string="Замовлення на ремонт" type="object" invisible="not repair_id"/>
+            </xpath>
+            <xpath expr="//sheet/field[@name='reason']" position="after">
+                <group string="Ремонт і повторний контроль" invisible="kind != 'repair'">
+                    <field name="repair_id"/>
+                    <field name="repair_good_qty"/>
+                    <field name="repair_bad_qty"/>
+                    <p class="text-muted">Ремонт не звільняє карантин. Після завершення всіх нових QC підтвердження результатів випускає лише перевірені PASS; FAIL залишається для нового рішення.</p>
+                </group>
+                <field name="repair_check_ids" readonly="1" invisible="kind != 'repair'" nolabel="1">
+                    <tree create="0" delete="0">
+                        <field name="name" string="QC"/><field name="incoming_repair_label"/>
+                        <field name="point_id"/><field name="quality_state"/>
+                    </tree>
+                </field>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_repair_order_form" model="ir.ui.view">
+        <field name="name">repair.order.incoming.quality</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="repair.view_repair_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/group" position="before">
+                <field name="quality_incoming_disposition_id" invisible="not quality_incoming_disposition_id"/>
+                <div class="alert alert-info" invisible="not quality_incoming_disposition_id">Вхідний брак: виріб залишається в карантині. Позначте фізичні одиниці мітками замовлення /001, /002 тощо. Усі QCP з однаковою міткою перевіряють ту саму деталь. Повторні QC створяться після фактичного завершення ремонту.</div>
+            </xpath>
+            <xpath expr="//button[@name='action_create_sale_order']" position="attributes">
+                <attribute name="invisible">quality_incoming_disposition_id or state == 'cancel' or sale_order_id</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_repair_cancel']" position="attributes">
+                <attribute name="invisible">quality_incoming_disposition_id or state in ('done', 'cancel')</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_repair_cancel_draft']" position="attributes">
+                <attribute name="invisible">quality_incoming_disposition_id or state != 'cancel'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id or state in ('cancel', 'done')</attribute></xpath>
+            <xpath expr="//field[@name='product_qty']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id or tracking == 'serial' or state in ('done', 'cancel')</attribute></xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id</attribute></xpath>
+            <xpath expr="//group[@name='locations']/field[@name='location_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id or state != 'draft'</attribute></xpath>
+            <xpath expr="//notebook" position="after">
+                <group string="Повторний контроль" invisible="not quality_incoming_disposition_id">
+                    <field name="incoming_repair_check_ids" nolabel="1" readonly="1">
+                        <tree create="0" delete="0"><field name="name" string="QC"/>
+                            <field name="incoming_repair_label"/><field name="point_id"/><field name="quality_state"/>
+                        </tree>
+                    </field>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="incoming_repair_check_form" model="ir.ui.view">
+        <field name="name">quality.check.incoming.repair</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_control.quality_check_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Повторний контроль після ремонту" invisible="not incoming_repair_disposition_id">
+                    <field name="incoming_repair_disposition_id"/>
+                    <field name="incoming_repair_label"/>
+                    <p class="text-muted">Перевіряйте саме фізичну деталь з цією міткою. Результат попередньої QC залишається незмінним.</p>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

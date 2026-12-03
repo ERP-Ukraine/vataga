@@ -1,7 +1,7 @@
 {
     'name': 'Параметри якості обладнання Vataga',
     'summary': 'Параметри обладнання та налаштування контролю якості',
-    'version': '17.0.2.80',
+    'version': '17.0.2.81',
     'category': 'Manufacturing/Quality',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -15,6 +15,7 @@
         'mrp_workorder',
         'barcodes',
         'approvals',
+        'repair',
     ],
     'data': [
         'security/technical_board.xml',
@@ -42,6 +43,7 @@
         'views/incoming_deviation_views.xml',
         'views/component_recall_views.xml',
         'views/production_disassembly_views.xml',
+        'views/incoming_repair_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
