@@ -123,6 +123,27 @@ class MrpProductionPartial(models.Model):
     quality_partial_release_note = fields.Text(string='Стан поштучного розподілу', readonly=True, copy=False)
     quality_disposition_ids = fields.One2many('quality.production.disposition', 'production_id', readonly=True)
 
+    def copy_data(self, default=None):
+        values_list = super().copy_data(default)
+        # Native MRP copies completed finished moves into a new draft MO.
+        # Their posted quarantine destination belongs to the original release,
+        # not to the new order. Backorders supply their own finished moves and
+        # must keep the native split; explicit caller commands stay guarded.
+        if (self.quality_partial_release_enabled and self.state == 'done'
+                and 'move_finished_ids' not in (default or {})):
+            picking_type = self.env['stock.picking.type'].browse(
+                (default or {}).get('picking_type_id')) or self.picking_type_id
+            destination = ((default or {}).get('location_dest_id')
+                           or (picking_type.default_location_dest_id.id
+                               if 'picking_type_id' in (default or {}) else self.location_dest_id.id))
+            quarantine = self._quality_quarantine_location()
+            for values in values_list:
+                for command in values.get('move_finished_ids', []):
+                    if (command[0] == Command.CREATE
+                            and command[2].get('location_dest_id') == quarantine.id):
+                        command[2]['location_dest_id'] = destination
+        return values_list
+
     @api.model_create_multi
     def create(self, vals_list):
         vals_list = [dict(vals, quality_partial_release_enabled=False, quality_partial_release_note=False)

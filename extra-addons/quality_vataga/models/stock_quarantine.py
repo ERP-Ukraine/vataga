@@ -264,16 +264,20 @@ class StockMoveLine(models.Model):
     def create(self, vals_list):
         lines = super().create(vals_list)
         lines._check_quality_quarantine()
+        lines.filtered(lambda line: line.state == 'done')._check_quality_final_scrap()
         return lines
 
     def write(self, vals):
+        self.filtered(lambda line: line.state == 'done')._check_quality_final_scrap(vals)
         locations = self.env['stock.location'].browse([
             vals[key] for key in ('location_id', 'location_dest_id') if vals.get(key)
         ])
         self._check_quality_quarantine(locations)
         if vals.get('move_id'):
             self.env['stock.move'].browse(vals['move_id'])._check_quality_quarantine()
-        return super().write(vals)
+        result = super().write(vals)
+        self.filtered(lambda line: line.state == 'done')._check_quality_final_scrap()
+        return result
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_quality_quarantine(self):
@@ -281,7 +285,30 @@ class StockMoveLine(models.Model):
 
     def _action_done(self):
         self._check_quality_quarantine()
+        self._check_quality_final_scrap()
         return super()._action_done()
+
+    def _check_quality_final_scrap(self, values=None):
+        """Native scrap provenance, not another balance or a global Stock ban.
+
+        A final QC disposal is identified by its actual posted scrap line from
+        a protected quarantine. Other products/lots and ordinary unbuild or
+        inventory operations retain standard Odoo behavior.
+        """
+        values = values or {}
+        for line in self:
+            source = self.env['stock.location'].browse(values.get('location_id', line.location_id.id))
+            if not source.scrap_location or values.get('quantity', line.quantity) <= 0:
+                continue
+            if self.sudo().search_count([
+                ('state', '=', 'done'), ('quantity', '>', 0), ('move_id.scrap_id', '!=', False),
+                ('location_id.quality_quarantine', '=', True), ('location_dest_id', '=', source.id),
+                ('company_id', '=', values.get('company_id', line.company_id.id)),
+                ('product_id', '=', values.get('product_id', line.product_id.id)),
+                ('lot_id', '=', values.get('lot_id', line.lot_id.id)),
+            ], limit=1):
+                raise UserError(_('Остаточно списані вироби ВТК не можна повертати зі списання '
+                                  'у виробництво або запаси. Історія списання зберігається.'))
 
     def _check_quality_quarantine(self, locations=None):
         self.move_id._check_quality_quarantine(

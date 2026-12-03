@@ -5,6 +5,28 @@ from odoo.tests import TransactionCase, new_test_user, tagged
 
 @tagged('post_install', '-at_install', 'quality_collective_mrb')
 class TestCollectiveMRB(TransactionCase):
+    def test_legacy_quality_unbuild_is_closed_but_unrelated_native_unbuild_works(self):
+        product = self.env['product.product'].create({'name': 'Isolated native unbuild FG', 'type': 'product'})
+        component = self.env['product.product'].create({'name': 'Isolated native unbuild raw', 'type': 'product'})
+        bom = self.env['mrp.bom'].create({'product_tmpl_id': product.product_tmpl_id.id,
+            'product_qty': 1, 'bom_line_ids': [Command.create({'product_id': component.id, 'product_qty': 1})]})
+        stock = self.env.ref('stock.stock_location_stock')
+        quant = self.env['stock.quant']
+        quant._update_available_quantity(product, stock, 1)
+        alert = self._alert(decision_type='unbuild')
+        count = self.env['mrp.unbuild'].search_count([])
+        with self.assertRaisesRegex(UserError, 'керовану заявку D'), self.env.cr.savepoint():
+            alert._unbuild_board_batch(False, False, False, 1, {}, {})
+        self.assertEqual(self.env['mrp.unbuild'].search_count([]), count)
+        self.assertEqual(quant._get_available_quantity(product, stock), 1)
+        document = self.env['mrp.unbuild'].create({'product_id': product.id, 'product_qty': 1,
+            'product_uom_id': product.uom_id.id, 'bom_id': bom.id,
+            'location_id': stock.id, 'location_dest_id': stock.id})
+        document.action_validate()
+        self.assertEqual(document.state, 'done')
+        self.assertEqual(quant._get_available_quantity(product, stock), 0)
+        self.assertEqual(quant._get_available_quantity(component, stock), 1)
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

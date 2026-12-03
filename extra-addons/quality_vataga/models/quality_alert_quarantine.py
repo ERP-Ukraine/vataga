@@ -86,6 +86,9 @@ class QualityAlertQuarantine(models.Model):
         self._validate_quarantine_full_control()
         if not self._is_quarantine_board_case() or self.decision_type not in STOCK_DECISIONS:
             return {}
+        if self.decision_type == 'unbuild':
+            raise UserError(_('Розбирання ВТК виконується через керовану заявку D з перевіркою '
+                              'та сортуванням компонентів. Пряме повернення у придатні запаси заборонено.'))
         if not (self.decision_reason or '').strip():
             raise UserError(_('Вкажіть підставу рішення для всієї партії.'))
         receipt, lot, quantity = self._get_board_batch()
@@ -191,24 +194,7 @@ class QualityAlertQuarantine(models.Model):
         return result
 
     def _unbuild_board_batch(self, production, receipt, lot, quantity, values, context):
-        done_moves = production.move_finished_ids.filtered(lambda move: move.state == 'done' and move.quantity > 0)
-        raw_moves = production.move_raw_ids.filtered(lambda move: move.state == 'done' and move.quantity > 0)
-        bom = production.bom_id
-        if not bom or not bom.active or bom.type != 'normal' or done_moves != receipt or not raw_moves:
-            raise UserError(_('Для розбирання потрібні активна виробнича специфікація, один випуск і проведені компоненти.'))
-        for move in raw_moves.filtered(lambda row: row.has_tracking != 'none'):
-            lines = move.move_line_ids.filtered(lambda line: lot in line.produce_line_ids.lot_id and line.lot_id)
-            linked_quantity = sum(
-                line.product_uom_id._compute_quantity(line.quantity, move.product_uom, round=False)
-                for line in lines
-            )
-            if float_compare(linked_quantity, move.quantity, precision_rounding=move.product_uom.rounding):
-                raise UserError(_('Не простежуються всі партії компонентів для стандартного розбирання.'))
-        unbuild = self.env['mrp.unbuild'].with_context(context).create(dict(
-            values, product_qty=quantity, mo_id=production.id, bom_id=bom.id,
-            location_dest_id=production.location_src_id.id,
-        ))
-        unbuild.action_validate()
-        if unbuild.state != 'done':
-            raise UserError(_('Не вдалося провести стандартне розбирання партії.'))
-        return unbuild
+        # Only the legacy Quality executor is closed. Native mrp.unbuild for
+        # unrelated business processes and historical documents is unchanged.
+        raise UserError(_('Розбирання ВТК виконується через керовану заявку D з перевіркою '
+                          'та сортуванням компонентів. Пряме повернення у придатні запаси заборонено.'))

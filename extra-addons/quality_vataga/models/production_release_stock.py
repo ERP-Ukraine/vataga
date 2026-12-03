@@ -74,7 +74,8 @@ def complete_partial_production_release(releases, allocations):
         move._action_confirm(merge=False)
         # Only the unposted release lines may be replaced; never the MO receipt.
         move.move_line_ids.unlink()
-        move.write({'move_line_ids': [Command.create(values) for values in line_values], 'picked': True})
+        move.write({'move_line_ids': [Command.create(dict(values, picking_id=picking.id))
+                                      for values in line_values], 'picked': True})
         picking.with_context(cancel_backorder=True)._action_done()
         pickings |= picking
     return pickings

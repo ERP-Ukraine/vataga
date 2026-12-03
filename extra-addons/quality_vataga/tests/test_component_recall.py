@@ -219,6 +219,8 @@ class TestComponentRecall(TransactionCase):
         root.action_release_component_control()
         pickings = root.quality_component_release_ids
         self.assertEqual(pickings.state, 'done')
+        self.assertEqual(pickings.move_line_ids, pickings.move_ids.move_line_ids)
+        self.assertEqual((pickings.move_line_ids.lot_id, pickings.move_line_ids.quantity), (lot, 5))
         self.assertEqual((self._quant(product, warehouse.lot_stock_id, lot).quantity,
                           sum(self._quant(product, quarantine, lot).mapped('quantity'))), (5, 0))
         root.action_release_component_control()

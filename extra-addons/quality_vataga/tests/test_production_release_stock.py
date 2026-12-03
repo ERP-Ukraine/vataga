@@ -31,6 +31,9 @@ class TestProductionReleaseStock(IncomingStockFixture):
         self.assertEqual((self._quantity(hold.location_id), self._quantity(hold.destination_id)), (2, 3))
         self.assertEqual(pickings.state, 'done')
         self.assertTrue(pickings.date_done)
+        self.assertEqual(pickings.move_line_ids, release.move_line_ids)
+        self.assertEqual(pickings.action_detailed_operations()['domain'],
+                         [('id', 'in', release.move_line_ids.ids)])
         self.assertEqual(hold.receipt_move_id.quality_release_move_ids, release)
         with self.assertRaises(UserError):
             complete_partial_production_release(release, {hold.receipt_line_id.id: 3})
@@ -54,5 +57,18 @@ class TestProductionReleaseStock(IncomingStockFixture):
         release = self._pending(hold)
         complete_partial_production_release(release, {hold.receipt_line_id.id: 3})
         self.assertEqual(release.move_line_ids.lot_id, lot)
+        self.assertEqual(release.picking_id.move_line_ids, release.move_line_ids)
         self.assertEqual((self._quantity(hold.location_id, lot=lot),
                           self._quantity(hold.destination_id, lot=lot)), (2, 3))
+
+    def test_full_release_has_native_picking_details_and_lot(self):
+        self.product.tracking = 'lot'
+        lot = self.env['stock.lot'].create({'name': 'B-FULL-LOT', 'product_id': self.product.id,
+                                          'company_id': self.env.company.id})
+        _picking, hold = self._receipt(quantity=5, lot=lot)
+        release = self._pending(hold)
+        picking = complete_partial_production_release(release, {hold.receipt_line_id.id: 5})
+        self.assertEqual(picking.move_line_ids, release.move_line_ids)
+        self.assertEqual((picking.move_line_ids.lot_id, picking.move_line_ids.quantity), (lot, 5))
+        self.assertEqual((self._quantity(hold.location_id, lot=lot),
+                          self._quantity(hold.destination_id, lot=lot)), (0, 5))

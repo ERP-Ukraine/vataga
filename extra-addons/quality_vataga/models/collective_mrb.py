@@ -251,7 +251,7 @@ class QualityAlertMRB(models.Model):
     def action_send_for_board_approval(self):
         self.ensure_one()
         self._check_incoming_board_action()
-        collective = self.quality_mrb_required or self._quality_mrb_configured()
+        collective = self._quality_mrb_collective()
         if not collective:
             return super().action_send_for_board_approval()
         self._lock_board_records()
@@ -278,8 +278,9 @@ class QualityAlertMRB(models.Model):
 
     def action_approve_technical_board(self):
         self.ensure_one()
-        if self.quality_mrb_required:
+        if self._quality_mrb_collective():
             self._check_incoming_board_action()
+            self._quality_mrb_policy()
             if not self.quality_mrb_request_id:
                 raise UserError(_('Передайте точну версію рішення на колективний MRB.'))
             # Direct old RPC cannot turn a single approval into consensus.
@@ -287,17 +288,28 @@ class QualityAlertMRB(models.Model):
         return super().action_approve_technical_board()
 
     def action_execute_board_quarantine(self):
-        for alert in self.filtered('quality_mrb_required'):
+        for alert in self.filtered(lambda case: case._quality_mrb_collective()):
+            if alert.sudo().production_case_mo_id:
+                alert._authority_actor('board')
             alert._lock_board_records()
             # Stock execution creates child audit rows without necessarily
             # updating Alert itself. Touch the same version as voting/rework:
             # FOR UPDATE alone cannot refresh an old REPEATABLE READ snapshot.
             alert._quality_mrb_write_metadata({'write_date': fields.Datetime.now()})
             if not alert._quality_mrb_executed():
+                alert._quality_mrb_policy()
                 if not alert.quality_mrb_request_id:
                     raise UserError(_('Немає підтвердженої версії колективного MRB.'))
                 alert.quality_mrb_request_id._quality_mrb_require_consensus()
         return super().action_execute_board_quarantine()
+
+    def _quality_mrb_collective(self):
+        self.ensure_one()
+        # An unconfigured C team is a configuration error, never permission
+        # to substitute a single vote. Executed legacy decisions stay intact.
+        case = self.sudo()
+        return bool(case.quality_mrb_required or case._quality_mrb_configured()
+                    or (case.production_case_mo_id and not case._quality_mrb_executed()))
 
     def _quality_mrb_executed(self):
         self.ensure_one()

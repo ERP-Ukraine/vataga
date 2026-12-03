@@ -16,6 +16,49 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def test_unit_duplicate_does_not_authorize_explicit_quarantine_commands(self):
+        production, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
+        production.location_dest_id = stock
+        finished = production.move_finished_ids.copy_data()[0]
+        finished['location_dest_id'] = quarantine.id
+        with self.assertRaises(UserError), self.cr.savepoint():
+            production.with_context({}, allowed_company_ids=production.company_id.ids).copy({
+                'move_finished_ids': [Command.create(finished)]})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            production.with_context({}, allowed_company_ids=production.company_id.ids).copy({
+                'location_dest_id': quarantine.id})
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=units.lot_id), 2)
+
+    def test_unit_native_duplicate_done_mo_starts_without_quarantine_or_history(self):
+        production, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
+        disposition = production.quality_disposition_ids
+        checks = production.quality_quarantine_check_ids
+        sources = production.move_finished_ids
+        cursors = units.mapped('current_line_id')
+        # The original MO keeps its normal destination; only its posted
+        # finished moves have been routed through quarantine.
+        production.location_dest_id = stock
+        duplicate = production.with_context({}, allowed_company_ids=production.company_id.ids).copy()
+        self.assertEqual(duplicate.state, 'draft')
+        self.assertTrue(duplicate.quality_partial_release_enabled)
+        self.assertFalse(duplicate.quality_disposition_ids)
+        self.assertFalse(duplicate.quality_unit_ids)
+        self.assertFalse(duplicate.lot_producing_id)
+        self.assertFalse(duplicate.move_finished_ids.move_line_ids)
+        self.assertEqual(duplicate.move_finished_ids.location_dest_id, stock)
+        self.assertEqual(production.quality_disposition_ids, disposition)
+        self.assertEqual(production.quality_quarantine_check_ids, checks)
+        self.assertEqual(production.move_finished_ids, sources)
+        self.assertEqual(units.mapped('current_line_id'), cursors)
+        self.assertEqual(checks.quality_state, 'fail')
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 3)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=units.lot_id), 2)
+
     def test_unit_disassembly_stock_failure_rolls_back_even_when_internal_caller_catches_error(self):
         _p, _q, children, _parents, source, _wh, _s, case, _m, executor = self._unit_disassembly_authorized()
         document = self._unit_managed_disassembly(case, source, children[3:], executor)
@@ -725,6 +768,7 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         root.action_isolate_assigned_units()
         self.assertEqual(root.quality_assignment_hold_id, picking)
         self.assertEqual(picking.move_ids.move_line_ids.quality_unit_ids, units[:2])
+        self.assertEqual(picking.move_line_ids, picking.move_ids.move_line_ids)
         self.assertEqual(len(picking.move_ids.move_line_ids), 2)
         self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=units.lot_id), 1)
         root.action_scan_production_unit()
@@ -735,6 +779,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertFalse(result.production_id)
         self.assertEqual(result.inspection_check_id, root)
         self.assertEqual((result.released_qty, result.remaining_qty), (2, 0))
+        self.assertEqual(result.release_move_ids.picking_id.move_line_ids, result.release_move_ids.move_line_ids)
+        self.assertEqual(result.release_move_ids.picking_id.move_line_ids.quality_unit_ids, units[:2])
         self.assertEqual(production.quality_disposition_ids, original)
         self.assertEqual(original.snapshot, snapshot)
         self.assertEqual(production.move_finished_ids, moves)
@@ -1874,6 +1920,35 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                           production.quality_disposition_ids.released_qty), (5, 0))
         self.assertFalse(production.quality_unit_ids.release_line_id)
 
+    def test_unit_critical_C_without_MRB_configuration_has_no_single_vote_fallback(self):
+        production, check, quarantine, stock = self._unit_order()
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        self._unit_scan(check, units, failed=units[3:].ids)
+        check.do_fail()
+        board = self._stage_c_user('unconfigured-board-%s' % production.id,
+                                  ['quality.group_quality_manager', 'stock.group_stock_user'])
+        master = self._stage_c_user('unconfigured-master-%s' % production.id,
+                                   ['quality_vataga.group_quality_production_master'])
+        alert = production.quality_production_case_ids.with_user(board)
+        self.assertFalse(alert.team_id.quality_mrb_category_id)
+        self.assertFalse(alert.quality_mrb_required)
+        alert.write({'decision_type': 'scrap', 'approval_user_id': board.id,
+                     'reason_id': self._stage_c_root_cause().id,
+                     'production_master_id': master.id,
+                     'production_assignment_reason': 'Isolated configuration-negative case',
+                     'decision_reason': 'Only the two proven bad pieces'})
+        for operation in (alert.with_user(master).action_send_for_board_approval,
+                          alert.action_approve_technical_board, alert.action_execute_board_quarantine):
+            with self.assertRaisesRegex(UserError, 'Налаштуйте'), self.cr.savepoint():
+                operation()
+        self.assertFalse(alert.quality_mrb_request_id)
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertFalse(alert.production_residual_operation_ids)
+        for location, quantity in ((stock, 3), (quarantine, 2)):
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                production.product_id, location, lot_id=production.lot_producing_id), quantity)
+
     def _unit_mrb_case(self, decision='scrap'):
         production, checks, quarantine, stock = self._unit_order(second_check=True)
         board = self._stage_c_user('mrb-stock-%s' % production.id,
@@ -3002,13 +3077,21 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         board = self._stage_c_user('critical-board-%s' % alert.id,
                                    ['quality.group_quality_manager', 'stock.group_stock_user', 'mrp.group_mrp_user'])
         master = self._stage_c_user('critical-master-%s' % alert.id, ['quality_vataga.group_quality_production_master'])
+        category = self.env['approval.category'].create({
+            'name': 'Isolated explicitly configured C MRB %s' % alert.id,
+            'company_id': alert.company_id.id, 'approval_minimum': 1,
+            'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': board.id, 'required': True})]})
+        team = self.env['quality.alert.team'].create({
+            'name': 'Isolated C MRB %s' % alert.id, 'quality_mrb_category_id': category.id})
+        alert.with_env(self.env).write({'team_id': team.id})
         alert = alert.with_user(board)
         alert.write({'decision_type': decision, 'approval_user_id': board.id,
                      'reason_id': self._stage_c_root_cause().id,
                      'production_master_id': master.id, 'production_assignment_reason': 'Ізольоване призначення критичного випадку',
                      'decision_reason': 'Ізольований ORM-тест C: підтверджений залишок'})
         alert.with_user(master).action_send_for_board_approval()
-        alert.action_approve_technical_board()
+        alert.quality_mrb_request_id.with_user(board).action_approve()
         return alert
 
     def _stage_c_root_cause(self):
@@ -3104,17 +3187,28 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         production, _check, _q, _s, alert, coordinator, master, _executor = self._stage_c_ordinary()
         board = self._stage_c_user('root-cause-board', ['quality.group_quality_manager',
                                                       'stock.group_stock_user', 'mrp.group_mrp_user'])
+        category = self.env['approval.category'].create({
+            'name': 'Isolated root-cause MRB', 'company_id': alert.company_id.id,
+            'approval_minimum': 1, 'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': board.id, 'required': True})]})
+        alert.team_id.with_env(self.env).write({'quality_mrb_category_id': category.id})
         alert.with_user(coordinator).write({'approval_user_id': board.id, 'reason_id': False})
         alert.with_user(master).action_send_for_board_approval()
         self.assertEqual(alert.production_route, 'board')
         with self.assertRaisesRegex(UserError, 'першопричину'), self.cr.savepoint():
-            alert.with_user(board).action_approve_technical_board()
+            alert.quality_mrb_request_id.with_user(board).action_approve()
         self.assertFalse(alert.is_approved)
         self.assertFalse(alert.production_current_decision_id)
         self.assertEqual(production.quality_disposition_ids.remaining_qty, 2)
+        previous = alert.quality_mrb_request_id
+        self.env['quality.mrb.return'].with_user(coordinator).create({
+            'request_id': previous.id, 'mode': 'revise',
+            'reason': 'Root cause established; submit a fresh immutable version'}).action_confirm()
         alert.with_user(board).write({'reason_id': self._stage_c_root_cause().id})
-        alert.with_user(board).action_approve_technical_board()
+        alert.with_user(master).action_send_for_board_approval()
+        alert.quality_mrb_request_id.with_user(board).action_approve()
         self.assertTrue(alert.is_approved)
+        self.assertTrue(previous.quality_mrb_invalidated_at)
         with self.assertRaises(UserError), self.cr.savepoint():
             alert.with_user(board).write({'reason_id': False})
 
@@ -3922,10 +4016,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
     def test_board_unbuild_requires_original_consumed_components(self):
         production, check, _quarantine, _stock = self._fail_held_production()
         alert = self._board_alert_for_held_batch(check, 'unbuild')
-        alert.action_send_for_board_approval()
-        alert.action_approve_technical_board()
-        with self.assertRaisesRegex(UserError, 'проведені компоненти'):
-            alert.action_execute_board_quarantine()
+        with self.assertRaisesRegex(UserError, 'керовану заявку D'):
+            alert.action_send_for_board_approval()
         self.assertFalse(alert.board_unbuild_id)
         self.assertFalse(alert.board_executed_at)
         self.assertEqual(production.move_finished_ids.quality_release_move_ids.state, 'draft')

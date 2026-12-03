@@ -11,6 +11,63 @@ from .test_incoming_stock import IncomingStockFixture
 @tagged('post_install', '-at_install', 'incoming_dispositions')
 class TestIncomingDisposition(IncomingStockFixture):
 
+    def test_final_qc_scrap_cannot_return_through_native_stock_move_or_line(self):
+        for tracking in ('none', 'lot'):
+            self.product.tracking = tracking
+            lot = self.env['stock.lot']
+            if tracking == 'lot':
+                lot = lot.create({'name': 'AQC-FINAL-SCRAP', 'product_id': self.product.id,
+                                  'company_id': self.env.company.id})
+            _picking, hold = self._bad_hold(lot=lot)
+            claim = self._claim(hold)
+            claim.action_execute()
+            scrap = claim.operation_id.scrap_id
+            returned = self.env['stock.move'].create({
+                'name': 'Isolated attempt to reuse finally scrapped QC goods',
+                'product_id': self.product.id, 'product_uom': self.product.uom_id.id,
+                'product_uom_qty': 2, 'location_id': scrap.scrap_location_id.id,
+                'location_dest_id': hold.destination_id.id})
+            returned._action_confirm()
+            returned.move_line_ids.unlink()
+            line = self.env['stock.move.line'].create({
+                'move_id': returned.id, 'product_id': self.product.id,
+                'product_uom_id': self.product.uom_id.id, 'lot_id': lot.id,
+                'location_id': scrap.scrap_location_id.id,
+                'location_dest_id': hold.destination_id.id, 'quantity': 2})
+            returned.picked = True
+            for post in (returned._action_done, line._action_done):
+                with self.assertRaisesRegex(UserError, 'Остаточно списані'), self.env.cr.savepoint():
+                    post()
+            self.assertEqual(returned.state, 'confirmed')
+            self.assertEqual(self._quantity(hold.destination_id, lot=lot), 0)
+            self.assertEqual(self._quantity(scrap.scrap_location_id, lot=lot), 2)
+            self.assertEqual(self._quantity(hold.location_id, lot=lot), 3)
+
+    def test_unrelated_native_scrap_return_is_not_blocked_by_qc_history(self):
+        self.product.tracking = 'lot'
+        protected = self.env['stock.lot'].create({'name': 'QC-SCRAPPED', 'product_id': self.product.id,
+                                                 'company_id': self.env.company.id})
+        _picking, hold = self._bad_hold(lot=protected)
+        claim = self._claim(hold)
+        claim.action_execute()
+        other = self.env['stock.lot'].create({'name': 'UNRELATED-NATIVE', 'product_id': self.product.id,
+                                             'company_id': self.env.company.id})
+        source = claim.operation_id.scrap_id.scrap_location_id
+        self.env['stock.quant']._update_available_quantity(self.product, source, 1, lot_id=other)
+        move = self.env['stock.move'].create({
+            'name': 'Unrelated standard correction remains possible', 'product_id': self.product.id,
+            'product_uom': self.product.uom_id.id, 'product_uom_qty': 1,
+            'location_id': source.id, 'location_dest_id': hold.destination_id.id})
+        move._action_confirm()
+        move.move_line_ids.unlink()
+        move.move_line_ids = [Command.create({'product_id': self.product.id,
+            'product_uom_id': self.product.uom_id.id, 'lot_id': other.id,
+            'location_id': source.id, 'location_dest_id': hold.destination_id.id, 'quantity': 1})]
+        move.picked = True
+        move._action_done()
+        self.assertEqual(self._quantity(hold.destination_id, lot=other), 1)
+        self.assertEqual(self._quantity(hold.destination_id, lot=protected), 0)
+
     def _bad_hold(self, quantity=5, **kwargs):
         picking, hold = self._receipt(quantity, **kwargs)
         hold._report_failure('Confirmed test defect')
