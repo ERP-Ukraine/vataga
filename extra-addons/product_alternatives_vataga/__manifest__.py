@@ -1,6 +1,6 @@
 {
     'name': 'Product Analogs',
-    'version': '17.0.1.24',
+    'version': '17.0.1.26',
     'category': 'Inventory',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -35,6 +35,9 @@
             'product_alternatives_vataga/static/src/fields/product_analog_marker.js',
             'product_alternatives_vataga/static/src/fields/product_analog_marker.css',
             'product_alternatives_vataga/static/src/scss/analog_marker.scss',
+        ],
+        'web.qunit_suite_tests': [
+            'product_alternatives_vataga/static/tests/product_analog_marker_tests.js',
         ],
     },
 }

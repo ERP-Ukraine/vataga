@@ -156,6 +156,14 @@ export class ProductAnalogMarkerField extends Component {
             this.closeDropdown();
             return;
         }
+        const root = this.props.record.model?.root;
+        if (this.recordModel === 'stock.move' && root?.resModel === 'mrp.production') {
+            // The server replacement reloads the form: first flush every pending edit,
+            // including the active component row. Invalid forms must not be replaced.
+            if (!(await root.save())) {
+                return;
+            }
+        }
         const result = await this.orm.call(
             this.recordModel,
             'action_replace_with_analog_product',
