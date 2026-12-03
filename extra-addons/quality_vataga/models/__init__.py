@@ -33,3 +33,7 @@ from . import incoming_disposition
 from . import incoming_deviation
 from . import component_recall
 from . import component_recall_stock
+from . import production_disassembly_stock
+from . import production_disassembly
+from . import production_disassembly_sort
+from . import production_disassembly_scrap

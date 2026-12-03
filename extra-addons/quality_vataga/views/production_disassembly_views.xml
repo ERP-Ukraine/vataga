@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="quality_disassembly_warehouse_form" model="ir.ui.view">
+        <field name="name">stock.warehouse.quality.disassembly</field>
+        <field name="model">stock.warehouse</field>
+        <field name="inherit_id" ref="stock.view_warehouse"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Компоненти після розбирання D" invisible="code != 'CAB'"
+                       groups="stock.group_stock_manager,quality.group_quality_manager">
+                    <field name="quality_disassembly_inspection_location_id"/>
+                    <field name="quality_disassembly_defect_location_id"/>
+                    <button name="action_configure_quality_disassembly" type="object"
+                            string="Налаштувати захищені зони D"
+                            invisible="quality_disassembly_inspection_location_id and quality_disassembly_defect_location_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_alert_form" model="ir.ui.view">
+        <field name="name">quality.alert.disassembly</field>
+        <field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.production_case_alert_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='production_case_disposed_qty']" position="after">
+                <field name="production_case_disassembled_qty" invisible="not production_case_disassembled_qty"/>
+                <field name="quality_disassembly_can_prepare" invisible="1"/>
+                <button name="action_prepare_quality_disassembly" type="object"
+                        string="Підготувати розбирання" class="btn-primary"
+                        groups="mrp.group_mrp_user" invisible="not quality_disassembly_can_prepare"/>
+            </xpath>
+            <xpath expr="//field[@name='production_decision_ids']" position="after">
+                <field name="quality_unbuild_ids" readonly="1" nolabel="1" groups="mrp.group_mrp_user"
+                       invisible="not quality_unbuild_ids">
+                    <tree create="0" edit="0" delete="0">
+                        <field name="name"/><field name="lot_id"/><field name="product_qty"/>
+                        <field name="quality_unit_ids" widget="many2many_tags"/><field name="state"/>
+                    </tree>
+                </field>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_unbuild_form" model="ir.ui.view">
+        <field name="name">mrp.unbuild.quality.disassembly</field>
+        <field name="model">mrp.unbuild</field>
+        <field name="inherit_id" ref="mrp.mrp_unbuild_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_d_can_execute" invisible="1"/>
+                <field name="quality_sort_can_prepare" invisible="1"/>
+                <field name="quality_sort_can_execute" invisible="1"/>
+                <field name="quality_component_can_scrap" invisible="1"/>
+                <button name="action_cancel_quality_disassembly" type="object"
+                        string="Скасувати заявку D" invisible="not quality_d_can_execute"/>
+                <button name="action_prepare_disassembly_component_checks" type="object"
+                        string="Призначити контроль компонентів" invisible="not quality_sort_can_prepare"
+                        groups="quality.group_quality_manager"/>
+                <button name="action_sort_disassembly_components" type="object"
+                        string="Розподілити перевірені компоненти" invisible="not quality_sort_can_execute"/>
+                <button name="action_scrap_disassembly_components" type="object"
+                        string="Списати зіпсовані компоненти" invisible="not quality_component_can_scrap"
+                        confirm="Списати всі підтверджені зіпсовані компоненти цього розбирання з ізолятора?"/>
+            </xpath>
+            <xpath expr="//header/button[@name='action_validate']" position="attributes">
+                <attribute name="invisible">state != 'draft' or (quality_alert_id and not quality_d_can_execute)</attribute>
+            </xpath>
+            <xpath expr="//header/field[@name='state']" position="attributes">
+                <attribute name="statusbar_visible">draft,done,cancelled</attribute>
+            </xpath>
+            <xpath expr="//field[@name='mo_id']" position="attributes">
+                <attribute name="readonly">quality_alert_id or state != 'draft'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_id']" position="attributes">
+                <attribute name="readonly">quality_alert_id or state != 'draft'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_dest_id']" position="attributes">
+                <attribute name="readonly">quality_alert_id or state != 'draft'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes">
+                <attribute name="readonly">state != 'draft' or (mo_id and not quality_alert_id)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='product_qty']" position="attributes">
+                <attribute name="readonly">has_tracking == 'serial' or state != 'draft'</attribute>
+            </xpath>
+            <xpath expr="//sheet/group" position="before">
+                <field name="quality_alert_id" invisible="1"/>
+                <group string="Підтверджене рішення про утриманий брак" invisible="not quality_alert_id">
+                    <field name="quality_alert_id" force_save="1"/>
+                    <field name="quality_disposition_id"/>
+                    <field name="quality_allowed_unit_ids" invisible="1"/>
+                    <field name="quality_unit_ids" widget="many2many_tags" readonly="state != 'draft'"
+                           domain="[('id', 'in', quality_allowed_unit_ids)]"
+                           options="{'no_create': True, 'no_create_edit': True}"/>
+                    <field name="quality_cancel_reason" invisible="state == 'done'" readonly="state != 'draft'"/>
+                    <div class="text-muted" colspan="2">Відновлені компоненти залишаються у захищеній зоні до перевірки та сортування. Початковий FAIL не змінюється.</div>
+                </group>
+                <group string="Перевірка і сортування компонентів" invisible="not quality_alert_id or state != 'done'">
+                    <field name="quality_sort_scope" invisible="1"/>
+                    <field name="quality_sort_inspector_id" readonly="quality_sort_scope"
+                           groups="quality.group_quality_manager" options="{'no_create': True}"/>
+                    <field name="quality_sort_check_ids" readonly="1" groups="quality.group_quality_user" nolabel="1">
+                        <tree create="0" edit="0" delete="0">
+                            <field name="name"/><field name="product_id"/><field name="lot_id"/>
+                            <field name="point_id"/><field name="quality_state"/>
+                        </tree>
+                    </field>
+                    <field name="quality_sort_picking_id" invisible="not quality_sort_picking_id"/>
+                    <field name="quality_component_scrap_ids" invisible="not quality_component_scrap_ids" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_component_check_form" model="ir.ui.view">
+        <field name="name">quality.check.disassembly.components</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_vataga.assigned_quality_check_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Відновлені компоненти після розбирання" invisible="not quality_d_unbuild_id">
+                    <field name="quality_d_unbuild_id"/>
+                    <field name="quality_d_unit_ids" widget="many2many_tags" readonly="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_component_scrap_form" model="ir.ui.view">
+        <field name="name">stock.scrap.disassembly.components</field>
+        <field name="model">stock.scrap</field>
+        <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Остаточне списання компонента D" invisible="not quality_d_unbuild_id">
+                    <field name="quality_d_unbuild_id"/>
+                    <field name="quality_d_unit_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_disposition_form" model="ir.ui.view">
+        <field name="name">quality.production.disposition.disassembly</field>
+        <field name="model">quality.production.disposition</field>
+        <field name="inherit_id" ref="quality_vataga.production_disposition_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='disposed_qty']" position="after">
+                <field name="disassembled_qty" invisible="not disassembled_qty"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

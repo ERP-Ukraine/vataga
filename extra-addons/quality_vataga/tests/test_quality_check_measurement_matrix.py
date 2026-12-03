@@ -16,6 +16,656 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def test_unit_disassembly_stock_failure_rolls_back_even_when_internal_caller_catches_error(self):
+        _p, _q, children, _parents, source, _wh, _s, case, _m, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:], executor)
+        move_class = type(self.env['stock.move'])
+        native_done = move_class._action_done
+        def fail_after_move(moves, *args, **kwargs):
+            native_done(moves, *args, **kwargs)
+            raise UserError('Test native hook failure after actual Stock posting')
+        with patch.object(move_class, '_action_done', fail_after_move):
+            caught = False
+            try:
+                document.action_validate()
+            except UserError:
+                caught = True
+            self.assertTrue(caught)
+        self.assertFalse(document.produce_line_ids)
+        self.assertEqual(document.state, 'draft')
+        self.assertEqual(children[3:].mapped('state'), ['active', 'active'])
+
+        _p, _q, _children, parents, document, checks, warehouse, _stock, _case, _inspector, executor = self._unit_disassembly_sort_fixture()
+        self._unit_scan(checks, parents[3:], failed=parents[4:].ids)
+        checks.do_fail()
+        picking_class = type(self.env['stock.picking'])
+        native_picking_done = picking_class._action_done
+        def fail_after_sort(pickings, *args, **kwargs):
+            native_picking_done(pickings, *args, **kwargs)
+            raise UserError('Test native picking hook failure after actual posting')
+        with patch.object(picking_class, '_action_done', fail_after_sort):
+            caught = False
+            try:
+                document.with_user(executor).action_sort_disassembly_components()
+            except UserError:
+                caught = True
+            self.assertTrue(caught)
+        self.assertFalse(document.quality_sort_picking_id)
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        document.with_user(executor).action_sort_disassembly_components()
+        scrap_class = type(self.env['stock.scrap'])
+        native_scrap = scrap_class.do_scrap
+        def fail_after_scrap(scraps, *args, **kwargs):
+            native_scrap(scraps, *args, **kwargs)
+            raise UserError('Test native scrap hook failure after actual posting')
+        with patch.object(scrap_class, 'do_scrap', fail_after_scrap):
+            caught = False
+            try:
+                document.with_user(executor).action_scrap_disassembly_components()
+            except UserError:
+                caught = True
+            self.assertTrue(caught)
+        self.assertFalse(document.quality_component_scrap_ids)
+        self.assertEqual(parents[4].state, 'active')
+        self.assertEqual(parents[4].current_line_id.location_dest_id, warehouse.quality_disassembly_defect_location_id)
+        document.with_user(executor).action_scrap_disassembly_components()
+        self.assertEqual(parents[4].state, 'scrapped')
+
+    def test_unit_disassembly_final_scrap_only_failed_component_and_repeat_is_idempotent(self):
+        production, original, children, parents, document, checks, warehouse, stock, case, _inspector, executor = self._unit_disassembly_sort_fixture()
+        self._unit_scan(checks, parents[3:], failed=parents[4:].ids)
+        checks.do_fail()
+        document.with_user(executor).action_sort_disassembly_components()
+        self.assertEqual(case.production_case_status, 'waiting_d')
+        document.with_user(executor).action_scrap_disassembly_components()
+        scraps = document.quality_component_scrap_ids
+        self.assertEqual(len(scraps), 1)
+        self.assertEqual(scraps.state, 'done')
+        self.assertEqual(scraps.quality_d_unit_id, parents[4:])
+        self.assertFalse(scraps.should_replenish)
+        self.assertFalse(scraps.production_id)
+        self.assertFalse(scraps.move_ids & production.move_raw_ids)
+        self.assertEqual(sum(production.move_raw_ids.move_line_ids.mapped('quantity_product_uom')), 5)
+        self.assertEqual(parents[4].state, 'scrapped')
+        self.assertEqual(parents[3].state, 'active')
+        self.assertEqual(parents[3].current_line_id.location_dest_id, stock)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(children[3:].mapped('state'), ['unbuilt', 'unbuilt'])
+        self.assertEqual(original.quality_state, 'fail')
+        self.assertEqual(case.production_case_status, 'done')
+        self.assertEqual(checks.do_alert()['res_id'], case.id)
+        self.assertEqual(scraps.move_ids.move_line_ids.location_id, warehouse.quality_disassembly_defect_location_id)
+        self.assertEqual(scraps.move_ids.move_line_ids.quantity, 1)
+        document.with_user(executor).action_scrap_disassembly_components()
+        self.assertEqual(document.quality_component_scrap_ids, scraps)
+        self.assertEqual(sum(self.env['stock.quant'].search([
+            ('product_id', '=', production.product_id.id), ('lot_id', '=', children.lot_id.id),
+            ('location_id', '=', stock.id)]).mapped('quantity')), 3)
+
+    def test_unit_disassembly_final_scrap_public_rpc_and_substitution_are_rejected(self):
+        _p, _original, _children, parents, document, checks, _warehouse, _stock, _case, inspector, executor = self._unit_disassembly_sort_fixture()
+        with self.assertRaises(UserError):
+            document.with_user(executor).action_scrap_disassembly_components()
+        self._unit_scan(checks, parents[3:], failed=parents[3:].ids)
+        checks.do_fail()
+        document.with_user(executor).action_sort_disassembly_components()
+        with self.assertRaises(AccessError):
+            document.with_user(inspector).action_scrap_disassembly_components()
+        for values in ({'quality_d_unbuild_id': document.id}, {'quality_d_unit_id': parents[3].id}):
+            with self.subTest(values=values), self.assertRaises(AccessError):
+                self.env['stock.scrap'].with_user(executor).create(values)
+        with self.assertRaises(AccessError):
+            self.env['stock.scrap'].with_user(executor).with_context(default_quality_d_unbuild_id=document.id).create({})
+        document.with_user(executor).action_scrap_disassembly_components()
+        self.assertEqual(len(document.quality_component_scrap_ids), 2)
+        for scrap in document.quality_component_scrap_ids.with_user(executor):
+            for method in ('action_validate', 'do_scrap'):
+                with self.subTest(method=method), self.assertRaises(AccessError):
+                    getattr(scrap, method)()
+            with self.assertRaises(AccessError):
+                scrap.write({'quality_d_unbuild_id': False})
+            with self.assertRaises(UserError):
+                scrap.do_replenish()
+        self.assertEqual(parents[3:].mapped('state'), ['scrapped', 'scrapped'])
+
+    def test_unit_disassembly_multiple_consumed_lots_recover_exact_child_composition(self):
+        first_mo, first, _q, _s = self._unit_released_order(quantity=1, lot_name='D-actual-A')
+        _second_mo, second, _q, _s = self._unit_released_order(quantity=4, previous_production=first_mo, lot_name='D-actual-B')
+        parents = first | second
+        production, check, quarantine, stock = self._unit_order(input_units=parents, quantity=5)
+        check.action_prepare_unit_labels()
+        children = production.quality_unit_ids.sorted('suffix')
+        actual = second[:3] | first | second[3:]
+        for child, parent in zip(children, actual):
+            child.bind_consumed_parent(parent.code)
+        self._unit_scan(check, children, failed=children[3:].ids)
+        check.do_fail()
+        source = production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id).move_line_ids
+        fixture = production, check, children, parents, source, quarantine, stock
+        _p, _q, _c, _r, _src, warehouse, _st, case, _master, executor = self._unit_disassembly_authorized(fixture)
+        for child, parent in zip(children[3:], (first, second[3:])):
+            document = self._unit_managed_disassembly(case, source, child, executor)
+            document.action_validate()
+            recovered = document.produce_line_ids.filtered(lambda move: move.product_id == parents.product_id).move_line_ids
+            self.assertEqual(recovered.quality_unit_ids, parent)
+            self.assertEqual(recovered.lot_id, parent.lot_id)
+            self.assertEqual(recovered.quantity_product_uom, 1)
+            self.assertEqual(recovered.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_unit_disassembly_sort_public_qc_move_and_scope_injection_are_rejected(self):
+        _p, _q, _c, parents, document, checks, _wh, _s, _case, inspector, executor = self._unit_disassembly_sort_fixture()
+        before = self.env['stock.move'].search_count([])
+        for values in ({'quality_d_unbuild_id': document.id}, {'quality_d_unit_ids': [Command.set(parents[:1].ids)]}):
+            with self.subTest(values=values), self.assertRaises(AccessError):
+                self.env['quality.check'].with_user(inspector).create(values)
+        with self.assertRaises(AccessError):
+            self.env['quality.check'].with_user(inspector).with_context(default_quality_d_unbuild_id=document.id).create({})
+        with self.assertRaises(AccessError):
+            self.env['stock.move'].with_user(executor).with_context(default_quality_disassembly_sort_id=document.id).create({})
+        with self.assertRaises(AccessError):
+            document.with_user(executor).write({'quality_sort_scope': {}})
+        with self.assertRaises(AccessError):
+            checks.with_user(inspector).write({'quality_d_unit_ids': [Command.set(parents[:1].ids)]})
+        self.assertEqual(self.env['stock.move'].search_count([]), before)
+
+    def _unit_disassembly_sort_fixture(self, *, second_point=False):
+        production, original, children, parents, source, warehouse, stock, case, _master, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:], executor)
+        document.action_validate()
+        inspector = self._stage_c_user('D-sort-inspector-%s' % production.id,
+            ['quality.group_quality_manager', 'mrp.group_mrp_user'])
+        for number in range(2 if second_point else 1):
+            self.env['quality.point'].create({'title': 'D exact component inspection %s' % number,
+                'company_id': production.company_id.id, 'team_id': original.team_id.id,
+                'test_type_id': original.point_id.test_type_id.id, 'x_control_stage': 'in_process',
+                'visual_sample_control_required': True, 'product_ids': [Command.set(parents.product_id.ids)],
+                'picking_type_ids': [Command.set(warehouse.int_type_id.ids)], 'operation_id': False})
+        document.with_user(inspector).write({'quality_sort_inspector_id': inspector.id})
+        document.with_user(inspector).action_prepare_disassembly_component_checks()
+        checks = document.sudo().quality_sort_check_ids.with_user(inspector)
+        for check in checks:
+            check.get_measurement_matrix_data()
+        return production, original, children, parents, document, checks, warehouse, stock, case, inspector, executor
+
+    def test_unit_disassembly_sort_mixed_preserves_good_finished_and_component_identity(self):
+        production, original, children, parents, document, checks, warehouse, stock, _case, _inspector, executor = self._unit_disassembly_sort_fixture(second_point=True)
+        for check in checks:
+            self._unit_scan(check, parents[3:], failed=parents[4:].ids if check == checks[-1] else [])
+            check.do_fail() if check == checks[-1] else check.do_pass()
+        before = len(production._quality_matrix_checks())
+        result = document.with_user(executor).action_sort_disassembly_components()
+        picking = document.quality_sort_picking_id
+        self.assertEqual(result['res_id'], picking.id)
+        self.assertEqual(picking.state, 'done')
+        self.assertEqual(parents[3].current_line_id.location_dest_id, stock)
+        self.assertEqual(parents[4].current_line_id.location_dest_id, warehouse.quality_disassembly_defect_location_id)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(children[3:].mapped('state'), ['unbuilt', 'unbuilt'])
+        self.assertEqual(original.quality_state, 'fail')
+        self.assertEqual(len(production._quality_matrix_checks()), before)
+        self.assertEqual(document.with_user(executor).action_sort_disassembly_components()['res_id'], picking.id)
+        self.assertEqual(len(picking.move_line_ids), 2)
+        subsequent, next_check, _q, _stock = self._unit_order(input_units=parents[3:4], quantity=1)
+        self.assertEqual(subsequent.move_raw_ids.move_line_ids.quality_unit_ids, parents[3:4])
+        self.assertEqual(parents[3].state, 'active')
+        unavailable = self.env['stock.move'].create({'name': 'Rejected defective recovered component',
+            'product_id': parents.product_id.id, 'product_uom': parents.product_id.uom_id.id,
+            'product_uom_qty': 1, 'company_id': production.company_id.id,
+            'location_id': stock.id, 'location_dest_id': subsequent.production_location_id.id})
+        unavailable._action_confirm()
+        with self.assertRaises(UserError):
+            unavailable.with_user(executor).select_physical_unit(parents[4].code)
+
+    def test_unit_disassembly_sort_pending_required_point_blocks_all_components(self):
+        _p, original, _children, parents, document, checks, warehouse, _stock, _case, _i, executor = self._unit_disassembly_sort_fixture(second_point=True)
+        self._unit_scan(checks[0], parents[3:])
+        checks[0].do_pass()
+        with self.assertRaises(UserError):
+            document.with_user(executor).action_sort_disassembly_components()
+        self.assertFalse(document.quality_sort_picking_id)
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        self.assertEqual(original.quality_state, 'fail')
+
+    def test_unit_disassembly_sort_global_fail_without_failed_identity_holds_all(self):
+        _p, _q, _children, parents, document, checks, warehouse, _stock, _case, _i, executor = self._unit_disassembly_sort_fixture()
+        self._unit_scan(checks, parents[3:])
+        checks.do_fail()
+        with self.assertRaises(UserError):
+            document.with_user(executor).action_sort_disassembly_components()
+        self.assertFalse(document.quality_sort_picking_id)
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+
+    def test_unit_disassembly_sort_all_pass_and_all_fail_use_exact_component_destinations(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                _p, original, children, parents, document, checks, warehouse, stock, _case, _i, executor = self._unit_disassembly_sort_fixture()
+                for check in checks:
+                    self._unit_scan(check, parents[3:], failed=parents[3:].ids if failed else [])
+                    check.do_fail() if failed else check.do_pass()
+                document.with_user(executor).action_sort_disassembly_components()
+                self.assertEqual(parents[3:].current_line_id.location_dest_id,
+                    warehouse.quality_disassembly_defect_location_id if failed else stock)
+                self.assertEqual(original.quality_state, 'fail')
+                self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+
+    def test_unit_disassembly_sort_inspector_has_no_execution_authority_and_results_stay_frozen(self):
+        _p, _q, _children, parents, document, checks, _wh, _stock, _case, inspector, executor = self._unit_disassembly_sort_fixture()
+        with self.assertRaises(AccessError):
+            document.with_user(executor).write({'quality_sort_inspector_id': executor.id})
+        for check in checks:
+            with self.assertRaises(AccessError):
+                check.with_user(executor).bind_production_unit(parents[3].code, quick_pass=True)
+            self._unit_scan(check, parents[3:])
+            check.do_pass()
+            with self.assertRaises(UserError):
+                check.write({'quality_state': 'fail'})
+            with self.assertRaises(UserError):
+                check.write({'user_id': executor.id})
+        with self.assertRaises(AccessError):
+            document.with_user(inspector).action_sort_disassembly_components()
+        document.with_user(executor).action_sort_disassembly_components()
+        with self.assertRaises(AccessError):
+            checks[0].bind_production_unit(parents[3].code, quick_pass=True)
+        with self.assertRaises(AccessError):
+            document.write({'quality_sort_picking_id': False})
+
+    def _unit_disassembly_authorized(self, fixture=None):
+        production, check, children, parents, source, _inspection, stock = fixture or self._unit_disassembly_fixture()
+        case = check.quality_assignment_alert_id or production.quality_production_case_ids
+        coordinator = self._stage_c_user('D-coordinator-%s' % production.id,
+            ['quality.group_quality_manager', 'stock.group_stock_manager', 'mrp.group_mrp_user'])
+        master = self._stage_c_user('D-master-%s' % production.id, ['quality_vataga.group_quality_production_master'])
+        executor = self._stage_c_user('D-executor-%s' % production.id,
+            ['quality_vataga.group_quality_production_executor', 'stock.group_stock_user', 'mrp.group_mrp_user'])
+        case.with_user(coordinator).write({'production_master_id': master.id, 'production_executor_id': executor.id,
+                    'production_assignment_reason': 'Explicit separate D test actors'})
+        case.with_user(master).write({'decision_type': 'unbuild', 'decision_reason': 'Recover confirmed bad pieces only',
+                                     'reason_id': self._stage_c_root_cause().id})
+        case.with_user(master).action_confirm_ordinary_production()
+        case.with_user(executor).action_execute_ordinary_production()
+        warehouse = production.picking_type_id.warehouse_id
+        warehouse.with_user(coordinator).action_configure_quality_disassembly()
+        return production, check, children, parents, source, warehouse, stock, case, master, executor
+
+    def _unit_disassembly_collective(self):
+        production, check, children, parents, source, _inspection, stock = self._unit_disassembly_fixture()
+        case = production.quality_production_case_ids
+        coordinator = self._stage_c_user('D-MRB-manager-%s' % production.id,
+            ['quality.group_quality_manager', 'stock.group_stock_manager', 'mrp.group_mrp_user'])
+        master = self._stage_c_user('D-MRB-master-%s' % production.id, ['quality_vataga.group_quality_production_master'])
+        first = self._stage_c_user('D-MRB-executor-%s' % production.id,
+            ['quality_vataga.group_quality_board_approval', 'stock.group_stock_user', 'mrp.group_mrp_user'])
+        second = self._stage_c_user('D-MRB-voter-%s' % production.id, ['quality_vataga.group_quality_board_approval'])
+        category = self.env['approval.category'].create({'name': 'D actual unanimous decision',
+            'company_id': production.company_id.id, 'approval_minimum': 2,
+            'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': user.id, 'required': True}) for user in first | second]})
+        team = self.env['quality.alert.team'].create({'name': 'D MRB isolated test', 'quality_mrb_category_id': category.id})
+        case.with_user(coordinator).write({'team_id': team.id, 'production_master_id': master.id,
+            'approval_user_id': first.id, 'production_assignment_reason': 'Explicit critical D actor'})
+        case.with_user(master).write({'decision_type': 'unbuild', 'decision_reason': 'Critical D: physical recovery',
+                                     'reason_id': self._stage_c_root_cause().id})
+        case.with_user(master).action_send_for_board_approval()
+        request = case.quality_mrb_request_id
+        request.with_user(first).action_approve()
+        self.assertFalse(case.is_approved)
+        with self.assertRaises(UserError):
+            case.with_user(first).action_execute_board_quarantine()
+        request.with_user(second).action_approve()
+        case.with_user(first).action_execute_board_quarantine()
+        production.picking_type_id.warehouse_id.with_user(coordinator).action_configure_quality_disassembly()
+        return production, check, children, parents, source, stock, case, first, second, request
+
+    def _unit_managed_disassembly(self, case, source, selected, executor):
+        return self.env['mrp.unbuild'].with_user(executor).create({
+            'quality_alert_id': case.id, 'lot_id': source.lot_id.id,
+            'product_qty': len(selected), 'quality_unit_ids': [Command.set(selected.ids)]})
+
+    def test_unit_disassembly_public_ordinary_two_users_preserves_good_and_repeat(self):
+        production, check, children, parents, source, warehouse, stock, case, _master, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:], executor)
+        self.assertEqual(document.state, 'draft')
+        self.assertFalse(document.produce_line_ids)
+        self.assertTrue(document.action_validate())
+        moves = document.produce_line_ids
+        self.assertTrue(document.action_unbuild())
+        self.assertEqual(document.produce_line_ids, moves)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(children[3:].mapped('state'), ['unbuilt', 'unbuilt'])
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        self.assertEqual(check.quality_state, 'fail')
+        self.assertEqual(document.quality_disposition_id, production.quality_disposition_ids)
+        self.assertEqual(production.quality_disposition_ids.remaining_qty, 0)
+        self.assertEqual(case.production_case_held_qty, 0)
+        self.assertEqual(case.production_case_disassembled_qty, 2)
+        self.assertEqual(case.production_case_status, 'waiting_d')
+
+    def test_unit_disassembly_public_two_partial_orders_keep_exact_parent_partition(self):
+        _production, check, children, parents, source, warehouse, stock, case, _master, executor = self._unit_disassembly_authorized()
+        first = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        first.action_unbuild()
+        self.assertEqual(children[4].state, 'active')
+        self.assertEqual(case.production_case_held_qty, 1)
+        self.assertEqual(case.production_case_disassembled_qty, 1)
+        second = self._unit_managed_disassembly(case, source, children[4:], executor)
+        second.action_validate()
+        self.assertEqual(first.state, 'done')
+        self.assertEqual(second.state, 'done')
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_unit_disassembly_public_pending_document_occupies_its_bad_ids(self):
+        _p, _q, children, _parents, source, _wh, _s, case, _master, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        with self.assertRaises(UserError):
+            self._unit_managed_disassembly(case, source, children[3:4], executor)
+        other = self._unit_managed_disassembly(case, source, children[4:], executor)
+        self.assertFalse((document | other).produce_line_ids)
+        self.assertFalse(case.with_user(executor).quality_disassembly_can_prepare)
+        self.assertEqual(document.quality_allowed_unit_ids, children[3:4])
+        self.assertEqual(other.quality_allowed_unit_ids, children[4:])
+
+    def test_unit_disassembly_public_master_cannot_prepare_or_execute_own_decision(self):
+        _p, _q, children, _parents, source, _wh, _s, case, master, executor = self._unit_disassembly_authorized()
+        with self.assertRaises(AccessError):
+            self._unit_managed_disassembly(case, source, children[3:], master)
+        document = self._unit_managed_disassembly(case, source, children[3:], executor)
+        with self.assertRaises(AccessError):
+            document.with_user(master).action_validate()
+        self.assertFalse(document.produce_line_ids)
+
+    def test_unit_disassembly_public_both_roles_do_not_make_master_the_assigned_executor(self):
+        _p, _q, children, _parents, source, _wh, _s, case, master, executor = self._unit_disassembly_authorized()
+        master.groups_id = [Command.link(self.env.ref(name).id) for name in [
+            'quality_vataga.group_quality_production_executor', 'stock.group_stock_user', 'mrp.group_mrp_user']]
+        document = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        with self.assertRaises(AccessError):
+            document.with_user(master).action_unbuild()
+        self.assertFalse(document.produce_line_ids)
+
+    def test_unit_disassembly_public_cancel_keeps_history_and_releases_only_unposted_claim(self):
+        _p, _q, children, _parents, source, _wh, _s, case, _master, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        with self.assertRaises(UserError):
+            document.action_cancel_quality_disassembly()
+        document.quality_cancel_reason = 'Test: physical selection withdrawn before operation'
+        document.action_cancel_quality_disassembly()
+        self.assertEqual(document.state, 'cancelled')
+        replacement = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        with self.assertRaises(UserError):
+            document.unlink()
+        self.assertFalse(replacement.produce_line_ids)
+        with self.assertRaises(UserError):
+            document.action_validate()
+
+    def test_unit_disassembly_public_substitution_and_derived_metadata_rejected(self):
+        production, _q, children, _parents, source, _wh, stock, case, _master, executor = self._unit_disassembly_authorized()
+        document = self._unit_managed_disassembly(case, source, children[3:4], executor)
+        for expected, values in [(AccessError, {'state': 'done'}), (AccessError, {'quality_source_line_ids': [Command.clear()]}),
+                       (AccessError, {'quality_disassembly_snapshot': {}}), (UserError, {'quality_alert_id': False}),
+                       (UserError, {'location_id': stock.id}), (UserError, {'mo_id': False})]:
+            with self.subTest(values=values), self.assertRaises(expected):
+                document.write(values)
+        with self.assertRaises(UserError):
+            document.write({'quality_unit_ids': [Command.set(children[:1].ids)]})
+        self.assertEqual(document.mo_id, production)
+        self.assertFalse(document.produce_line_ids)
+
+    def test_unit_disassembly_public_create_cannot_carry_nested_stock_commands_into_private_context(self):
+        production, _q, children, _parents, source, _wh, stock, case, _master, executor = self._unit_disassembly_authorized()
+        scrap_location = self.env['stock.scrap'].new({
+            'product_id': production.product_id.id, 'company_id': production.company_id.id}).scrap_location_id
+        attack = {'quality_alert_id': case.id, 'lot_id': source.lot_id.id, 'product_qty': 1,
+            'quality_unit_ids': [Command.set(children[3:4].ids)],
+            'produce_line_ids': [Command.create({'name': 'Rejected nested removal of previously good item',
+                'product_id': production.product_id.id, 'product_uom': production.product_uom_id.id,
+                'product_uom_qty': 1, 'quantity': 1, 'state': 'done', 'location_id': stock.id,
+                'location_dest_id': scrap_location.id, 'move_line_ids': [Command.create({
+                    'product_id': production.product_id.id, 'product_uom_id': production.product_uom_id.id,
+                    'lot_id': source.lot_id.id, 'location_id': stock.id, 'location_dest_id': scrap_location.id,
+                    'quantity': 1, 'picked': True, 'quality_unit_ids': [Command.set(children[:1].ids)]})]})]}
+        before = self.env['stock.move'].search_count([])
+        with self.assertRaises(AccessError):
+            self.env['mrp.unbuild'].with_user(executor).create(attack)
+        self.assertEqual(self.env['stock.move'].search_count([]), before)
+        self.assertEqual(sum(self.env['stock.quant'].search([
+            ('product_id', '=', production.product_id.id), ('lot_id', '=', source.lot_id.id),
+            ('location_id', '=', stock.id)]).mapped('quantity')), 3)
+
+    def test_unit_disassembly_collective_requires_all_votes_and_same_board_executor(self):
+        _production, check, children, parents, source, stock, case, first, second, request = self._unit_disassembly_collective()
+        document = self._unit_managed_disassembly(case, source, children[3:], first)
+        with self.assertRaises(AccessError):
+            document.with_user(second).action_validate()
+        document.action_validate()
+        self.assertEqual(document.state, 'done')
+        self.assertTrue(all(row.status == 'approved' for row in request.approver_ids))
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertTrue(parents[3:].current_line_id.location_dest_id.quality_quarantine)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_unit_disassembly_public_defaults_and_write_cannot_inject_stock_or_evidence(self):
+        production, _q, children, _parents, source, _wh, stock, case, _master, executor = self._unit_disassembly_authorized()
+        values = {'quality_alert_id': case.id, 'lot_id': source.lot_id.id, 'product_qty': 1,
+                  'quality_unit_ids': [Command.set(children[3:4].ids)]}
+        before = self.env['stock.move'].search_count([])
+        for name, value in [('produce_line_ids', [Command.create({'name': 'Rejected default command'})]),
+                            ('consume_line_ids', [Command.create({'name': 'Rejected consume default'})]),
+                            ('quality_disassembly_snapshot', {'decision_id': -1}),
+                            ('quality_recovery_plan', {'finished_unit_ids': children[:1].ids}),
+                            ('quality_source_line_ids', [Command.set(source.ids)]), ('state', 'done')]:
+            with self.subTest(field=name), self.assertRaises(AccessError):
+                self.env['mrp.unbuild'].with_user(executor).with_context(**{'default_' + name: value}).create(values)
+        document = self.env['mrp.unbuild'].with_user(executor).with_context(
+            default_message_partner_ids=[Command.create({'name': 'Rejected unrelated nested partner'})],
+            default_location_dest_id=stock.id).create(values)
+        self.assertFalse(document.message_partner_ids.filtered(lambda partner: partner.name == 'Rejected unrelated nested partner'))
+        self.assertNotEqual(document.location_dest_id, stock)
+        for field in ('produce_line_ids', 'consume_line_ids', 'message_partner_ids'):
+            with self.subTest(write=field), self.assertRaises(AccessError):
+                document.write({field: [Command.create({'name': 'Rejected nested write'})]})
+        self.assertEqual(document.state, 'draft')
+        self.assertFalse(document.produce_line_ids | document.consume_line_ids)
+        self.assertEqual(self.env['stock.move'].search_count([]), before)
+        self.assertEqual(sum(self.env['stock.quant'].search([
+            ('product_id', '=', production.product_id.id), ('lot_id', '=', source.lot_id.id),
+            ('location_id', '=', stock.id)]).mapped('quantity')), 3)
+
+    def test_unit_disassembly_collective_current_policy_loss_blocks_remaining_piece(self):
+        _p, _q, children, _parents, source, _stock, case, first, second, request = self._unit_disassembly_collective()
+        initial = self._unit_managed_disassembly(case, source, children[3:4], first)
+        initial.action_validate()
+        remaining = self._unit_managed_disassembly(case, source, children[4:], first)
+        second.active = False
+        with self.assertRaises(UserError):
+            remaining.action_unbuild()
+        self.assertEqual(remaining.state, 'draft')
+        self.assertFalse(remaining.produce_line_ids)
+        self.assertTrue(all(row.status == 'approved' for row in request.approver_ids))
+
+    def test_unit_disassembly_standard_serial_component_and_finished_identity_preserved(self):
+        _origin, parents, _q, _s = self._unit_released_order(quantity=1, tracking='serial')
+        production, check, quarantine, stock = self._unit_order(input_units=parents, quantity=1, tracking='serial')
+        check.action_prepare_unit_labels()
+        children = production.quality_unit_ids
+        children.bind_consumed_parent(parents.code)
+        self._unit_scan(check, children, failed=children.ids)
+        check.do_fail()
+        source = production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id).move_line_ids
+        fixture = production, check, children, parents, source, quarantine, stock
+        _p, _q, _c, _r, _src, warehouse, _st, case, _master, executor = self._unit_disassembly_authorized(fixture)
+        document = self._unit_managed_disassembly(case, source, children, executor)
+        document.action_validate()
+        self.assertEqual(children.state, 'unbuilt')
+        self.assertTrue(children.lot_id.exists())
+        self.assertEqual(parents.state, 'active')
+        self.assertEqual(parents.current_line_id.location_dest_id, warehouse.quality_disassembly_inspection_location_id)
+        self.assertEqual(parents.current_line_id.lot_id, parents.lot_id)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_unit_disassembly_after_assigned_inspection_multiple_source_lines_same_lot(self):
+        production, original, children, parents, _source, inspection, stock = self._unit_disassembly_fixture(failed=False)
+        root, _request = self._unit_assignment(production, children)
+        self._unit_scan(root, children, failed=children[3:].ids)
+        root.do_fail()
+        source = root.quality_assignment_hold_id.move_line_ids.filtered(lambda line: line.quantity > 0)
+        fixture = production, root, children, parents, source, inspection, stock
+        _p, _q, _c, _r, _src, _wh, _st, case, _master, executor = self._unit_disassembly_authorized(fixture)
+        document = self._unit_managed_disassembly(case, source, children[3:], executor)
+        document.action_validate()
+        self.assertEqual(document.state, 'done')
+        self.assertEqual(original.quality_state, 'pass')
+        self.assertEqual(root.quality_state, 'fail')
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(children[3:].mapped('state'), ['unbuilt', 'unbuilt'])
+
+        self.assertEqual(set(document.quality_source_line_ids.ids), set(source.filtered(
+            lambda line: line.quality_unit_ids & children[3:]).ids))
+        self.assertEqual(document.produce_line_ids.filtered(lambda move: move.product_id == production.product_id).origin_returned_move_id,
+                         production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id))
+
+    def _unit_disassembly_fixture(self, failed=True):
+        from ..models.production_disassembly_stock import disassembly_context
+        _origin, parents, _q, _s = self._unit_released_order(quantity=5)
+        production, check, quarantine, stock = self._unit_order(input_units=parents, quantity=5)
+        check.action_prepare_unit_labels()
+        children = production.quality_unit_ids.sorted('suffix')
+        for child, parent in zip(children, parents.sorted('suffix')):
+            child.bind_consumed_parent(parent.code)
+        self._unit_scan(check, children, failed=children[3:].ids if failed else [])
+        check.do_fail() if failed else check.do_pass()
+        self.assertEqual(production.quality_disposition_ids.released_qty, 3 if failed else 5)
+        inspection = self.env['stock.location'].with_context(disassembly_context(self.env)).create({
+            'name': 'Test D protected inspection', 'usage': 'internal', 'quality_quarantine': True,
+            'location_id': production.picking_type_id.warehouse_id.view_location_id.id,
+            'company_id': production.company_id.id})
+        source = production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id).move_line_ids
+        return production, check, children, parents.sorted('suffix'), source, inspection, stock
+
+    def _unit_disassembly_plan(self, production, children, selected, recovered=()):
+        from ..models.production_disassembly_plan import plan_component_recovery
+        lines = production.move_raw_ids.move_line_ids.filtered(lambda line: line.state == 'done' and line.quantity > 0)
+        raw = [dict(id=line.id, production_id=production.id, company_id=line.company_id.id,
+                    product_id=line.product_id.id, uom_id=line.product_id.uom_id.id,
+                    quantity=line.quantity_product_uom, state=line.state, tracking=line.product_id.tracking,
+                    lot_id=line.lot_id.id, unit_ids=line.quality_unit_ids.ids,
+                    unit_quantity=self.env.ref('uom.product_uom_unit')._compute_quantity(
+                        1, line.product_id.uom_id, round=False)) for line in lines]
+        compositions = [dict(id=child.id, production_id=production.id, company_id=child.company_id.id,
+            components=[dict(raw_line_id=line.id, quantity=self.env.ref('uom.product_uom_unit')._compute_quantity(
+                len(child.parent_ids & line.quality_unit_ids), line.product_id.uom_id, round=False),
+                unit_ids=(child.parent_ids & line.quality_unit_ids).ids)
+                for line in lines if child.parent_ids & line.quality_unit_ids]) for child in children]
+        return plan_component_recovery(raw, compositions, selected.ids, recovered)
+
+    def _unit_disassembly_document(self, production, source, inspection, quantity):
+        from ..models.production_disassembly_stock import disassembly_context
+        return self.env['mrp.unbuild'].with_context(disassembly_context(self.env)).create({
+            'product_id': production.product_id.id, 'product_qty': quantity,
+            'product_uom_id': self.env.ref('uom.product_uom_unit').id, 'mo_id': production.id,
+            'bom_id': production.bom_id.id, 'lot_id': source.lot_id.id,
+            'location_id': source.location_dest_id.id, 'location_dest_id': inspection.id,
+            'company_id': production.company_id.id})
+
+    def test_unit_disassembly_capsule_preserves_good_three_and_recovers_only_bad_parents(self):
+        from ..models.production_disassembly_stock import complete_exact_unbuild
+        production, check, children, parents, source, inspection, stock = self._unit_disassembly_fixture()
+        plan = self._unit_disassembly_plan(production, children, children[3:])
+        document = self._unit_disassembly_document(production, source, inspection, 2)
+        self.assertEqual(document.location_dest_id, inspection)
+        self.assertEqual(document.location_id, source.location_dest_id)
+        self.assertEqual(document.company_id, document.env.company)
+        self.assertEqual(document.state, 'draft')
+        self.assertFalse(document.produce_line_ids | document.consume_line_ids)
+        self.assertEqual(document.location_dest_id.warehouse_id, stock.warehouse_id)
+        complete_exact_unbuild(document, source, plan)
+        self.assertEqual(document.state, 'done')
+        self.assertEqual(children[:3].mapped('state'), ['active'] * 3)
+        self.assertEqual(children[3:].mapped('state'), ['unbuilt'] * 2)
+        self.assertEqual(children[:3].current_line_id.location_dest_id, stock)
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, inspection)
+        self.assertEqual(parents[:3].current_line_id.location_dest_id, production.production_location_id)
+        self.assertEqual(check.quality_state, 'fail')
+        self.assertTrue(children[3:].terminal_line_id)
+        self.assertTrue(source.lot_id.exists())
+        self.assertEqual(sum(self.env['stock.quant'].search([
+            ('product_id', '=', production.product_id.id), ('lot_id', '=', source.lot_id.id),
+            ('location_id', '=', stock.id)]).mapped('quantity')), 3)
+
+    def test_unit_disassembly_capsule_two_partial_documents_do_not_repeat_component(self):
+        from ..models.production_disassembly_stock import complete_exact_unbuild
+        production, check, children, parents, source, inspection, stock = self._unit_disassembly_fixture()
+        previous = []
+        documents = self.env['mrp.unbuild']
+        for child in children[3:]:
+            plan = self._unit_disassembly_plan(production, children, child, previous)
+            document = self._unit_disassembly_document(production, source, inspection, 1)
+            complete_exact_unbuild(document, source, plan)
+            previous.append(plan)
+            documents |= document
+        self.assertEqual(documents.mapped('state'), ['done', 'done'])
+        self.assertEqual(parents[3:].current_line_id.location_dest_id, inspection)
+        self.assertEqual(sum(documents.produce_line_ids.filtered(
+            lambda move: move.product_id == parents.product_id).mapped('quantity')), 2)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_unit_disassembly_capsule_public_and_boolean_tokens_cannot_authorize(self):
+        from ..models.production_disassembly_stock import DISASSEMBLY_CONTEXT, complete_exact_unbuild
+        production, _check, children, _parents, source, inspection, _stock = self._unit_disassembly_fixture()
+        plan = self._unit_disassembly_plan(production, children, children[3:])
+        document = self._unit_disassembly_document(production, source, inspection, 2)
+        for context in ({}, {DISASSEMBLY_CONTEXT: True, QUARANTINE_CONTEXT: True}):
+            with self.subTest(context=context), self.assertRaises(AccessError):
+                complete_exact_unbuild(document.with_context(context), source, plan)
+        self.assertFalse(document.produce_line_ids)
+        self.assertEqual(document.state, 'draft')
+
+    def test_unit_disassembly_capsule_repeat_document_and_retired_identity_rejected(self):
+        from ..models.production_disassembly_stock import complete_exact_unbuild
+        production, _check, children, _parents, source, inspection, _stock = self._unit_disassembly_fixture()
+        plan = self._unit_disassembly_plan(production, children, children[3:4])
+        document = self._unit_disassembly_document(production, source, inspection, 1)
+        complete_exact_unbuild(document, source, plan)
+        with self.assertRaises(UserError):
+            complete_exact_unbuild(document, source, plan)
+        another = self._unit_disassembly_document(production, source, inspection, 1)
+        with self.assertRaises(UserError):
+            complete_exact_unbuild(another, source, plan)
+        self.assertFalse(another.produce_line_ids)
+
+    def test_unit_disassembly_capsule_rejects_parent_of_previously_released_child(self):
+        from ..models.production_disassembly_stock import complete_exact_unbuild
+        production, _check, children, _parents, source, inspection, _stock = self._unit_disassembly_fixture()
+        plan = self._unit_disassembly_plan(production, children, children[:1])
+        plan['finished_unit_ids'] = children[3:4].ids
+        document = self._unit_disassembly_document(production, source, inspection, 1)
+        with self.assertRaises(UserError):
+            complete_exact_unbuild(document, source, plan)
+        self.assertFalse(document.produce_line_ids)
+
+    def test_unit_disassembly_capsule_requires_protected_inspection_destination(self):
+        from ..models.production_disassembly_stock import complete_exact_unbuild
+        production, _check, children, _parents, source, _inspection, stock = self._unit_disassembly_fixture()
+        plan = self._unit_disassembly_plan(production, children, children[3:4])
+        document = self._unit_disassembly_document(production, source, stock, 1)
+        with self.assertRaises(UserError):
+            complete_exact_unbuild(document, source, plan)
+        self.assertFalse(document.produce_line_ids)
+
+    def test_unit_disassembly_native_unbuild_links_cannot_bypass_C_guard(self):
+        production, _check, _children, _parents, source, inspection, stock = self._unit_disassembly_fixture()
+        document = self._unit_disassembly_document(production, source, inspection, 1)
+        for field in ('unbuild_id', 'consume_unbuild_id'):
+            with self.subTest(field=field), self.assertRaises(UserError):
+                self.env['stock.move'].create({'name': 'Rejected alternate unbuild move',
+                    'product_id': production.product_id.id, 'product_uom_qty': 1,
+                    'product_uom': production.product_uom_id.id,
+                    'location_id': stock.id, 'location_dest_id': production.production_location_id.id,
+                    field: document.id})
+
     def _unit_assignment(self, production, units, *, hold=True, inspector=None):
         inspector = inspector or self._stage_c_user('assigned-inspector-%s-%s' % (
             production.id, self.env['quality.production.inspection.request'].search_count([])),

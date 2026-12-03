@@ -16,3 +16,4 @@ from . import test_incoming_disposition
 from . import test_incoming_deviation
 from . import test_component_recall_plan
 from . import test_component_recall
+from . import test_production_disassembly_plan
