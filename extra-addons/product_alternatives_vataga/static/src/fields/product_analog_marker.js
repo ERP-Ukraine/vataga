@@ -156,18 +156,20 @@ export class ProductAnalogMarkerField extends Component {
             this.closeDropdown();
             return;
         }
+        const recordId = this.recordId;
+        const recordModel = this.recordModel;
         const root = this.props.record.model?.root;
-        if (this.recordModel === 'stock.move' && root?.resModel === 'mrp.production') {
+        if (recordModel === 'stock.move' && root?.resModel === 'mrp.production') {
             // The server replacement reloads the form: first flush every pending edit,
             // including the active component row. Invalid forms must not be replaced.
-            if (!(await root.save())) {
+            if (!(await root.save({ reload: false }))) {
                 return;
             }
         }
         const result = await this.orm.call(
-            this.recordModel,
+            recordModel,
             'action_replace_with_analog_product',
-            [[this.recordId], analogId]
+            [[recordId], analogId]
         );
         this.closeDropdown();
         await this.applyServerResult(result);
