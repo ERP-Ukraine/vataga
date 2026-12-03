@@ -37,7 +37,13 @@
 
 ## Публикация и браузер
 
-PENDING: окончательные локальные проверки, коммит, Deploy to Staging, Apps Upgrade, native установленная версия и реальная браузерная приёмка под профилем64.
+Опубликован [d0a02bc94](https://github.com/ERP-Ukraine/vataga/commit/d0a02bc94340e4486de84bac9aebf14840317f6c), [Deploy540](https://github.com/ERP-Ukraine/vataga/actions/runs/47118265374) success, ERP-UA4048 running. Apps Upgrade выполнен один раз; штатный Apps CSV `stabilization79-installed.csv` подтвердил installed_version **17.0.2.79**.
+
+**Браузерный FAIL / AUD-REL01:** новый native Duplicate исходного MO16548 успешно создал MO16551 `CAB/MO/05346` без прежней партии и единиц; новые lot2488/IDs306–310, реальные Shop Floor5, QC693+694PASS, disposition47, picking43929 `CAB/INT/00120`, Stock5/Q0. Однако стандартные «Детальні операції» picking43929 пусты; через строку движения видны те же 5 изделий. Полный PASS использует отдельный `_quality_complete_release` в `mrp_quality_quarantine.py`, где связь picking_id также отсутствовала. В .79 была исправлена только partial-ветвь.
+
+Проверка адаптера выявила существенную границу: declared `_quality_complete_release` делегировал partial-helper, поэтому 213 локальных PASS не проверяли фактический full-PASS исполнитель. Это не Enterprise-дефект, обнаруженный локальными тестами: его выявил именно браузер. Добавлен точный AST-identical реальный full-PASS метод и отдельный RED (`stabilization80-full-native-RED.log`: `picking.move_line_ids != move.move_line_ids`). Продолжение исправления — [кандидат .80](STABILIZATION_80_20261203_RU.md). Исторический43929 не переписывается.
+
+**PASS C-G01:** повторное штатное «Підтвердити» собственного draft383 после сверки product/lot/qty1/Q→Scrap/WO738 отклонено до движения: «Списання виробничого випадку C виконується лише з підтвердженого рішення цього випадку». Доказательство `stabilization79-CG01-denied.txt`.
 
 До фактической проверки браузерные сценарии **NOT TESTED**, а не PASS. Master≠Executor и два разных обязательных browser voters остаются **BLOCKED** без соответствующих сессий; группы64 и других сотрудников не меняются.
 

@@ -16,6 +16,20 @@ from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def test_unit_full_pass_native_picking_has_details_and_all_physical_IDs(self):
+        production, units, quarantine, stock = self._unit_released_order(quantity=5)
+        moves = production.quality_disposition_ids.release_move_ids
+        self.assertEqual(moves.state, 'done')
+        self.assertTrue(moves.picking_id)
+        self.assertEqual(moves.picking_id.move_line_ids, moves.move_line_ids)
+        self.assertEqual(moves.picking_id.move_line_ids.quality_unit_ids, units)
+        self.assertEqual(moves.picking_id.move_line_ids.lot_id, units.lot_id)
+        self.assertEqual(sum(moves.picking_id.move_line_ids.mapped('quantity')), 5)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, stock, lot_id=units.lot_id), 5)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=units.lot_id), 0)
+
     def test_unit_duplicate_does_not_authorize_explicit_quarantine_commands(self):
         production, units, quarantine, stock = self._unit_released_order(failed=(4, 5))
         production.location_dest_id = stock

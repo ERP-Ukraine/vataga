@@ -381,6 +381,7 @@ class MrpProduction(models.Model):
                     raise UserError(_('У карантині бракує фактично виготовленої партії.'))
             move.write({
                 'move_line_ids': [Command.create({
+                    'picking_id': move.picking_id.id,
                     'product_id': line.product_id.id,
                     'product_uom_id': line.product_uom_id.id,
                     'location_id': move.location_id.id,
