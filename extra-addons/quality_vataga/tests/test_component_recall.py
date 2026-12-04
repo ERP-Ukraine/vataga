@@ -87,7 +87,7 @@ class TestComponentRecall(TransactionCase):
             'location_id': supplier.id, 'location_dest_id': destination.id})
         picking.action_confirm()
         move.move_line_ids.unlink()
-        env['stock.move.line'].create({'move_id': move.id, 'product_id': product.id,
+        env['stock.move.line'].create({'move_id': move.id, 'picking_id': picking.id, 'product_id': product.id,
             'product_uom_id': product.uom_id.id, 'quantity': quantity, 'lot_id': lot.id,
             'location_id': supplier.id, 'location_dest_id': destination.id,
             'owner_id': owner.id if owner else False, 'result_package_id': package.id if package else False})

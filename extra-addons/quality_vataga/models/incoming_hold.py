@@ -312,11 +312,11 @@ class IncomingHold(models.Model):
                 or self.destination_id.quality_quarantine
                 or self.destination_id.company_id != self.company_id):
             raise UserError(_('Некоректна локація прийнятої продукції.'))
-        warehouse = self.receipt_id.picking_type_id.warehouse_id
+        warehouse = self._decision_warehouse()
         picking = self.env['stock.picking'].with_context(context).create({
             'picking_type_id': warehouse.int_type_id.id, 'company_id': self.company_id.id,
             'location_id': self.location_id.id, 'location_dest_id': self.destination_id.id,
-            'origin': self.receipt_id.name,
+            'origin': self._decision_origin(),
         })
         move = self.env['stock.move'].with_context(context).create({
             'name': self.product_id.display_name, 'picking_id': picking.id,
@@ -324,8 +324,8 @@ class IncomingHold(models.Model):
             'product_uom': self.uom_id.id, 'product_uom_qty': quantity,
             'location_id': self.location_id.id, 'location_dest_id': self.destination_id.id,
             'quality_incoming_hold_id': self.id,
-            'move_orig_ids': [Command.link(self.receipt_move_id.id)],
-            'move_dest_ids': [Command.set(self.receipt_move_id.quality_incoming_downstream_ids.ids)],
+            'move_orig_ids': [Command.link(self._decision_source_move().id)],
+            'move_dest_ids': [Command.set(self._decision_source_move().quality_incoming_downstream_ids.ids)],
         })
         move._action_confirm(merge=False)
         self.env['stock.move.line'].with_context(context).create(self._move_line_values(move, quantity))
@@ -336,21 +336,23 @@ class IncomingHold(models.Model):
     def _return_supplier(self, quantity, context):
         # Standard return links picking.return_id and move.origin_returned_move_id
         # to the actual supplier receipt, never to an internal release or an MO.
-        wizard = self.env['stock.return.picking'].with_context(context).create({'picking_id': self.receipt_id.id})
+        source = self._return_source_line()
+        wizard = self.env['stock.return.picking'].with_context(context).create({'picking_id': source.picking_id.id})
         wizard.product_return_moves = [Command.clear(), Command.create({
-            'move_id': self.receipt_move_id.id, 'product_id': self.product_id.id, 'quantity': quantity,
+            'move_id': source.move_id.id, 'product_id': self.product_id.id, 'quantity': quantity,
         })]
-        wizard.location_id = self.receipt_line_id.location_id
+        wizard.location_id = source.location_id
         picking_id, _type_id = wizard._create_returns()
         picking = self.env['stock.picking'].with_context(context).browse(picking_id)
         # The standard wizard copies the receipt header destination. Controlled
         # receipts keep that planned destination, whereas their posted moves
         # end in quarantine. Keep the return header consistent with its moves.
         picking.write({'location_id': self.location_id.id,
-                       'location_dest_id': self.receipt_line_id.location_id.id})
-        move = picking.move_ids.filtered(lambda row: row.origin_returned_move_id == self.receipt_move_id)
+                       'location_dest_id': source.location_id.id})
+        move = picking.move_ids.filtered(lambda row: row.origin_returned_move_id == source.move_id)
+        self._prepare_return_source(move)
         if (len(move) != 1 or move.location_id != self.location_id
-                or move.location_dest_id != self.receipt_line_id.location_id):
+                or move.location_dest_id != source.location_id):
             raise UserError(_('Не вдалося створити повернення вихідного надходження.'))
         move.move_line_ids.unlink()
         move.write({'quality_incoming_hold_id': self.id})
@@ -358,6 +360,21 @@ class IncomingHold(models.Model):
         move.picked = True
         picking.with_context(cancel_backorder=True)._action_done()
         return picking, move
+
+    def _decision_warehouse(self):
+        return self.receipt_id.picking_type_id.warehouse_id
+
+    def _decision_origin(self):
+        return self.receipt_id.name
+
+    def _decision_source_move(self):
+        return self.receipt_move_id
+
+    def _return_source_line(self):
+        return self.receipt_line_id
+
+    def _prepare_return_source(self, move):
+        return True
 
     def action_open_decision(self):
         self.ensure_one()

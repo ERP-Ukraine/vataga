@@ -18,3 +18,4 @@ from . import test_component_recall_plan
 from . import test_component_recall
 from . import test_production_disassembly_plan
 from . import test_incoming_repair
+from . import test_component_recall_disposition

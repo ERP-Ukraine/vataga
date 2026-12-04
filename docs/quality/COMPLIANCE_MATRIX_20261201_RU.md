@@ -1,5 +1,14 @@
 # Единая матрица требований: схемы входного и межоперационного контроля, презентация
 
+**C10–C11, кандидат .83, 04.12.2026:** [архитектура и конкретные GAP](COMPONENT_RECALL_C10_C11_ARCHITECTURE_20261204_RU.md), [проверки и приёмка](COMPONENT_RECALL_83_20261204_RU.md). Локально upgrade258/clean258, pure104, concurrent70 PASS. Публикация/Apps/браузер .83 пока PENDING; принятая .82 ниже остаётся фактической установленной базой до отдельного подтверждения.
+
+| ID | Актуализация C10–C11 .83 | Доказательства / границы |
+|---|---|---|
+| C10 | **IMPLEMENTED** согласованного CAB opt-in среза: full/partial/allFAIL, bad→существующие количественные A decisions/Repair | Новые native tests10 + recall17, exact ID и mixed5; supplier return только proven receipt; исходный FAIL сохранён. Несколько mixed QCP без ID/несколько источников без сопоставления/частичный package удерживаются безопасно; browser PENDING |
+| C11 | **PARTIAL** — native free/reserved/consumed/other warehouses/actually isolated отдельно; изолируется прежний свободный CAB scope | Резервы не снимаются, потреблённое не восстанавливается, другие склады не перемещаются. Автоматический downstream recall и межскладское урегулирование требуют отдельного решения и исключены текущим заданием |
+| X01/X03/X04 | **IMPLEMENTED** поддержанного среза — native lines/quants, immutable sources/outcome, locks и active claims, QC/receipt history | Clean/upgrade258; новые6 + прежние56 +Repair8 races; repeat не создаёт второй movement. Старые данные не мигрируются массово |
+| X02/X07 | **PARTIAL** — серверные негативы PASS; Enterprise/разные реальные роли не подменяются локальным адаптером | Прямые outcome/source/return negatives; пользователь64 без изменения прав; новые browser результаты фиксируются отдельно |
+
 **Актуализация A, 04.12.2026:** установлена **17.0.2.82**, [4d25d88cc](https://github.com/ERP-Ukraine/vataga/commit/4d25d88ccf3545a84f3a82c27c256e6ea83e2977), [Deploy544](https://github.com/ERP-Ukraine/vataga/actions/runs/47273684814) SUCCESS / ERP4057 running, native installed_version CSV. [Итог ремонта/повторного контроля A-R01–R12](INCOMING_REPAIR_82_20261204_RU.md): PASS231 локально +8 новых races; фактические browser full/partial PASS, FAIL→new repair, cancel, mixed решения, SN с двумя QCP, C-G01 и final-scrap guards. Матрица всех78 требований .80 ниже сохраняется исторически; **следующий адресный срез имеет приоритет только для перечисленных A и X**. Остальные оценки/ограничения .80 не изменены и заново полностью browser не тестировались.
 
 | ID | Актуальная реализация .82 | Доказательства / пределы приёмки |

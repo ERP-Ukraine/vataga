@@ -145,7 +145,7 @@ class IncomingRepairDisposition(models.Model):
             hold._check_stock(self.quantity)
             hold._incoming_repair_points()
             types = self.env['stock.picking.type'].search([
-                ('code', '=', 'repair_operation'), ('warehouse_id', '=', hold.receipt_id.picking_type_id.warehouse_id.id),
+                ('code', '=', 'repair_operation'), ('warehouse_id', '=', hold._decision_warehouse().id),
                 ('company_id', '=', self.company_id.id)], limit=1)
             if not types:
                 raise UserError(_('Налаштуйте стандартний тип ремонту складу CAB.'))
@@ -206,7 +206,7 @@ class IncomingRepairDisposition(models.Model):
                     'point_id': point.id, 'product_id': self.product_id.id, 'lot_id': self.lot_id.id,
                     'company_id': self.company_id.id, 'team_id': point.team_id.id,
                     'picking_id': self.receipt_id.id, 'test_type_id': point.test_type_id.id})
-                check._create_measurement_samples(1, 1, AUTOMATIC_SAMPLE_INITIALIZATION)
+                check._initialize_repair_samples()
         self.hold_id.message_post(body=_('Після ремонту %(repair)s створено нові поштучні QC. '
                                         'Позначайте фізичні одиниці мітками замовлення; усі QCP однієї '
                                         'одиниці перевіряють саме цю деталь.', repair=self.repair_id.name))
@@ -351,6 +351,9 @@ class IncomingRepairCheck(models.Model):
 
     _sql_constraints = [('incoming_repair_piece_point_unique',
         'unique(incoming_repair_disposition_id, incoming_repair_piece, point_id)', 'Цю перевірку одиниці ремонту вже створено.')]
+
+    def _initialize_repair_samples(self):
+        self._create_measurement_samples(1, 1, AUTOMATIC_SAMPLE_INITIALIZATION)
 
     @api.depends('incoming_repair_disposition_id.repair_id.name', 'incoming_repair_piece')
     def _compute_repair_label(self):
