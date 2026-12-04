@@ -21,4 +21,4 @@
 
 A-R01…R12 соответствуют запросу: полный/частичный ремонт; PASS/FAIL/частичный PASS; повторный ремонт; pre-done/pending release denied; competing claims; double done/QC/release; cancel; исходные FAIL/lot/quants/reserves; смешанные действия; регрессия .80/C-G01/MRB. Дополнительно: несколько обязательных QCP с разными результатами одного явно обозначенного изделия, forged state/link/default/nested move, чужой исполнитель/company, SN, owner/package fail-closed, обычный несвязанный RO. Native Stock/Repair локально настоящие, отсутствующая EE Quality база объявлена отдельно; браузер ID64 обязателен, multiuser BLOCKED не выдаётся за PASS.
 
-Статус: архитектура и зависимость исследованы; реализация/приёмка ещё не объявлены PASS. D, replacement, MRB expansion, E и глобальный refactor не входят в работу.
+Актуальный результат: стандартный Repair интегрирован в .81, обнаруженная браузером native QC несовместимость исправлена в .82; [реальная приёмка, документы, баланс и ограничения](INCOMING_REPAIR_82_20261204_RU.md). D, replacement, MRB expansion, E и глобальный refactor не входили в работу.
