@@ -288,5 +288,35 @@ class TestIncomingRepair(IncomingStockFixture):
         hold._execute('release', 'good', 1, 'Normal good release remains valid', uuid4().hex)
         self.assertEqual((hold.released_qty, hold.remaining_qty), (1, 2))
 
+    def test_native_qc_checked_by_actor_stamp_is_not_a_source_change(self):
+        _picking, hold = self._bad_repair_hold(2)
+        claim, repair = self._repair(hold)
+        self._done(repair)
+        for check in claim.repair_check_ids:
+            check.sample_ids.write({'visual_result': 'yes'})
+            # Native Enterprise do_pass/do_fail records the actual checked-by
+            # user together with the result; the declared EE base does not.
+            check.write({'quality_state': 'pass', 'user_id': self.env.uid})
+        self.assertEqual(claim.repair_check_ids.user_id, self.env.user)
+        claim.action_execute()
+        self.assertEqual((hold.released_qty, self._quantity(hold.destination_id)), (2, 2))
+
+    def test_repair_qc_cannot_forge_or_clear_checked_by_history(self):
+        _picking, hold = self._bad_repair_hold(1)
+        claim, repair = self._repair(hold)
+        self._done(repair)
+        check = claim.repair_check_ids
+        stranger = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'Isolated foreign QC actor', 'login': uuid4().hex,
+            'groups_id': [Command.set([self.env.ref('base.group_user').id])]})
+        check.sample_ids.write({'visual_result': 'no'})
+        with self.assertRaises(AccessError):
+            check.write({'quality_state': 'fail', 'user_id': stranger.id})
+        check.write({'quality_state': 'fail', 'user_id': self.env.uid})
+        with self.assertRaises(AccessError):
+            check.write({'user_id': False})
+        self.assertEqual(check.user_id, self.env.user)
+        self.assertEqual(check.quality_state, 'fail')
+
 
 LINK = 'quality_incoming_disposition_id'

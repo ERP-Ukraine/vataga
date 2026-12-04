@@ -390,9 +390,16 @@ class IncomingRepairCheck(models.Model):
             managed.incoming_repair_disposition_id.hold_id._lock()
             managed._lock_measurement_checks()
             if {'product_id', 'lot_id', 'point_id', 'company_id', 'picking_id', 'test_type_id', 'move_line_id',
-                    'production_id', 'workorder_id', 'measure_on', 'user_id'} & vals.keys():
+                    'production_id', 'workorder_id', 'measure_on'} & vals.keys():
                 raise UserError(_('Обсяг і критерії повторного контролю незмінні.'))
             for check in managed:
+                # Native EE records checked-by while completing PASS/FAIL.
+                # It is the actual actor, not a mutable source/assignment.
+                if 'user_id' in vals:
+                    if vals['user_id'] != self.env.uid:
+                        raise AccessError(_('Перевірку фіксує лише поточний виконавець; підміна автора заборонена.'))
+                    if check.quality_state != 'none' and check.user_id != self.env.user:
+                        raise UserError(_('Автор завершеного повторного контролю незмінний.'))
                 if check.quality_state != 'none' and vals.get('quality_state', check.quality_state) != check.quality_state:
                     raise UserError(_('Результат завершеного повторного контролю незмінний.'))
                 if vals.get('quality_state') == 'pass':

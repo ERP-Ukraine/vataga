@@ -31,7 +31,9 @@ Schema upgrade аддитивный: ссылки RO/claim/QC, snapshot обяз
 
 ## Публикация и браузер
 
-PENDING: commit, Deploy to Staging, ERP-UA running, Apps Upgrade quality_vataga, фактическая installed_version. До реальной проверки ничего из следующей таблицы не считается browser PASS.
+Опубликован commit `b8bfb7f9c024d23be7d9748199a0a1f23829eb47`, [Actions543 SUCCESS](https://github.com/ERP-Ukraine/vataga/actions/runs/47230908161), ERP-UA4056 running. Штатный Apps Upgrade выполнен, installed_version17.0.2.81 подтверждён native CSV `quality-vataga-installed81.csv`.
+
+Браузер выявил FAIL интеграции native Enterprise QC: при завершении QC708 сервер отклонял штатное заполнение user_id («Обсяг і критерії повторного контролю незмінні.»). RO378 уже завершён, QC707/708 созданы один раз; повторного ремонта/создания QC не выполняли. На MIX7 реально проведены good2, scrap1, return1, deviation1; overlap scrap4 при занятом repair2 отклонён. Баланс получено7=Stock3+Q2+return1+scrap1, reserved0. Исходный QC706 FAIL сохранён. Поэтому .81 не считается завершённой приёмкой; исправление и продолжение на тех же документах — кандидат .82. Таблица ниже сохраняет первоначальный план, актуальные результаты будут в отчёте .82.
 
 | Сценарий | Локально | Браузер / документы |
 |---|---|---|
