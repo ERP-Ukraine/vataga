@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 PREFIX = b"ratel-odoo-identity:v1:"
-LIFETIME = 30  # секунд; сервер приймає не більше 60
+# Секунд; сервер приймає не більше 60. Запас — на повільну рамку й відставання годинника
+LIFETIME = 60
 
 
 def _b64url(raw):

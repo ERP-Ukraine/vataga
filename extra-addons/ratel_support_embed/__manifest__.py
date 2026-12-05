@@ -1,7 +1,7 @@
 {
     "name": "Ratel Support",
     "summary": "Екран техпідтримки Ratel Support усередині Odoo",
-    "version": "17.0.2.3.0",
+    "version": "17.0.2.3.1",
     "category": "Services",
     "author": "Ratel Robotics",
     "license": "LGPL-3",

@@ -1,7 +1,7 @@
 import re
 
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from ..lib import assertion
 
@@ -76,5 +76,8 @@ class ResConfigSettings(models.TransientModel):
     def action_ratel_support_new_key(self):
         """Створити (або замінити) ключ підпису. Після заміни новий відкритий ключ треба
         передати адміністратору Ratel — доти екран не відкриватиметься."""
+        # Метод публічний і пише через sudo(): без перевірки його викликав би будь-який користувач
+        if not self.env.user.has_group("base.group_system"):
+            raise AccessError(_("Ключ підпису змінює лише адміністратор Odoo."))
         self.env["ir.config_parameter"].sudo().set_param(KEY_PARAM, assertion.new_private_key())
         return {"type": "ir.actions.client", "tag": "reload"}
