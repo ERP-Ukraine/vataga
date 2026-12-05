@@ -11,9 +11,7 @@ from odoo.exceptions import AccessError, UserError
 
 from .component_recall import recall_context, recall_internal
 from .incoming_hold import incoming_context, internal
-from .incoming_repair import repair_internal
 from .production_release_stock import complete_partial_production_release
-from .production_unit_stock import unit_allocation_context
 
 
 class RecallDispositionCheck(models.Model):
@@ -31,7 +29,8 @@ class RecallDispositionCheck(models.Model):
         for check in self:
             root = check.quality_component_root_id or check.quality_assignment_root_id
             checks = (root._assignment_checks() if root.quality_assignment_root_id else root._component_checks()) if root else self.browse()
-            check.component_can_process = bool(root == check and check.quality_component_alert_id
+            check.component_can_process = bool(root == check and not root.quality_assignment_root_id
+                and check.quality_component_alert_id
                 and not check.component_outcome and checks and all(row.quality_state in ('pass', 'fail') for row in checks)
                 and any(row.quality_state == 'fail' for row in checks)
                 and self.env.user.has_group('quality.group_quality_user')
@@ -78,7 +77,7 @@ class RecallDispositionCheck(models.Model):
             self.flush_recordset(['write_date'])
             self.invalidate_recordset()
             checks = self._component_checks()
-        if self.component_outcome:
+        if self.component_outcome and not self.quality_assignment_root_id:
             return self._component_bad_action()
         if not checks or any(row.quality_state not in ('pass', 'fail') or not row.measurement_matrix_required
                 or any(not sample.is_complete for sample in row.sample_ids) for row in checks):
@@ -89,22 +88,11 @@ class RecallDispositionCheck(models.Model):
                 disposition = self.quality_assignment_disposition_id
                 if not disposition or self.quality_assignment_state != 'processed':
                     raise UserError(_('Спочатку завершіть існуючий ідентифікований розподіл ВТК.'))
-                case = self.quality_assignment_alert_id
-                if case.production_current_decision_id or case.production_residual_operation_ids or case.is_approved:
-                    raise UserError(_('Утриманий брак уже має виробниче рішення. Не можна вести два маршрути одночасно.'))
-                _moves, lines, _sources = self._assignment_sources()
-                bad_units = self.env['quality.production.unit'].browse()
-                for unit in self.quality_assignment_unit_ids:
-                    samples = checks.sample_ids.filtered(lambda row: row.unit_id == unit)
-                    if len(samples) != len(checks) or set(samples.quality_check_id.ids) != set(checks.ids):
-                        raise UserError(_('Немає явної ідентифікації деталі в усіх обов’язкових QC.'))
-                    if any(row.sample_result == 'fail' for row in samples):
-                        bad_units |= unit
-                bad = {line.id: 1 for line in lines if line.quality_unit_ids & bad_units}
-                if len(bad) != len(bad_units) or not isclose(len(bad), disposition.bad_qty, abs_tol=1e-9):
-                    raise UserError(_('Брак не відповідає підтвердженому розподілу фізичних ID.'))
-                receipt = self.env['stock.move.line']
-                good = disposition.good_qty
+                # Assigned inspection already owns a canonical C case. Sending
+                # its units to A would replace Master != Executor / MRB with
+                # A's Quality+Stock authority. Only open the existing case;
+                # never create another claim or move for these physical IDs.
+                return self.do_alert()
             else:
                 _moves, lines = self._component_prove_isolation()
                 scope = self.quality_component_scope
@@ -227,6 +215,11 @@ class RecallBadHold(models.Model):
         if not self.component_root_id:
             return super()._check_source()
         root, line = self.component_root_id.sudo(), self.component_source_line_id.sudo()
+        if root.quality_assignment_root_id or self.component_unit_id:
+            # Also close any unexecuted hold/claim produced by .83. Preserve
+            # its history; do not silently migrate it or its physical stock.
+            raise UserError(_('Ідентифікований брак обробляється лише у пов’язаному виробничому випадку C '
+                              'з чинним розділенням повноважень. Дублюючий маршрут A заборонено.'))
         bad = (root.component_outcome or {}).get('bad', {})
         expected = bad.get(str(line.id))
         if (expected != self.received_qty or line.state != 'done' or self.receipt_line_id
@@ -306,21 +299,6 @@ class RecallBadHold(models.Model):
             hold.ui_can_check = hold.ui_can_inspect = hold.ui_can_report = False
             hold.ui_can_return = bool(hold.ui_can_return and hold.component_receipt_line_id)
 
-    def _release_stock(self, quantity, context):
-        return super()._release_stock(quantity, dict(context, **unit_allocation_context(self.env, quarantine=True))
-            if self.component_unit_id else context)
-
-    def _return_supplier(self, quantity, context):
-        return super()._return_supplier(quantity, dict(context, **unit_allocation_context(self.env, quarantine=True))
-            if self.component_unit_id else context)
-
-    def _move_line_values(self, move, quantity):
-        values = super()._move_line_values(move, quantity)
-        if self.component_unit_id:
-            values['quality_unit_ids'] = [Command.set(self.component_unit_id.ids)]
-        return values
-
-
 class RecallRepairCheck(models.Model):
     _inherit = 'quality.check'
 
@@ -385,66 +363,6 @@ class RecallAssignedCase(models.Model):
 
     def _production_residual_scope(self, *, lock=False):
         if self.production_inspection_check_id.component_bad_hold_ids:
-            raise UserError(_('Брак компонентів уже передано до кількісних рішень. Відкрийте пов’язаний контроль MRB.'))
+            raise UserError(_('Наявне дублююче утримання ідентифікованого браку з версії .83. '
+                              'Потрібен окремий аудит його рішень і фактичних рухів; автоматичний перенос заборонено.'))
         return super()._production_residual_scope(lock=lock)
-
-
-class RecallDecisionUnit(models.Model):
-    _inherit = 'quality.production.unit'
-
-    def _check_stock_selection(self, move, line=False):
-        hold = move.quality_incoming_hold_id or move.repair_id.quality_incoming_disposition_id.hold_id
-        if not hold.component_root_id or not internal(self.env):
-            return super()._check_stock_selection(move, line)
-        self.ensure_one()
-        hold._check_source()
-        source = self._current_stock_line()
-        owned = (source == hold.component_source_line_id or source.move_id.quality_incoming_hold_id == hold
-                 or source.move_id.repair_id.quality_incoming_disposition_id.hold_id == hold)
-        if (hold.component_unit_id != self or self.state != 'active' or not owned
-                or source.state != 'done' or source.location_dest_id != hold.location_id
-                or self not in source.quality_unit_ids or move.product_id != self.product_id
-                or move.company_id != self.company_id or move.location_id != hold.location_id
-                or not line or line.lot_id != self.lot_id or line.quality_unit_ids != self
-                or not isclose(line.quantity_product_uom, 1, abs_tol=1e-9)):
-            raise UserError(_('Рішення компонентного браку не може підмінити фізичний ID або його фактичний залишок.'))
-
-
-class RecallDecisionScrap(models.Model):
-    _inherit = 'stock.scrap'
-
-    def do_scrap(self):
-        if any(row.quality_incoming_disposition_id.hold_id.component_unit_id for row in self):
-            return super(RecallDecisionScrap, self.with_context(unit_allocation_context(self.env, quarantine=True))).do_scrap()
-        return super().do_scrap()
-
-    def _prepare_move_values(self):
-        values = super()._prepare_move_values()
-        unit = self.quality_incoming_disposition_id.hold_id.component_unit_id
-        if unit:
-            if not internal(self.env):
-                raise AccessError(_('Фізичне списання виконується лише з підтвердженого рішення.'))
-            for command in values['move_line_ids']:
-                command[2]['quality_unit_ids'] = [Command.set(unit.ids)]
-        return values
-
-
-class RecallRepairUnitMove(models.Model):
-    _inherit = 'stock.move'
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        managed = False
-        for vals in vals_list:
-            repair = self.env['repair.order'].browse(vals.get('repair_id'))
-            unit = repair.quality_incoming_disposition_id.hold_id.component_unit_id
-            if unit:
-                if not repair_internal(self.env):
-                    raise AccessError(_('Фізичний рух ремонту створюється лише його фактичним завершенням.'))
-                managed = True
-                for command in vals.get('move_line_ids', []):
-                    if command[0] != Command.CREATE:
-                        raise UserError(_('Ремонт потребує нового штатного рядка руху саме цієї деталі.'))
-                    command[2]['quality_unit_ids'] = [Command.set(unit.ids)]
-        return super(RecallRepairUnitMove, self.with_context(unit_allocation_context(self.env, quarantine=True))
-                     if managed else self).create(vals_list)

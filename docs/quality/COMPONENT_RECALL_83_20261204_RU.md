@@ -34,3 +34,12 @@
 PENDING: коммит, GitHub Actions, ERP build, штатный Apps Upgrade только quality_vataga и фактическая installed_version. До этого staging .82 не объявляется .83. Новые browser операции C83 пока не объявлены PASS.
 
 Ролевые проверки, требующие иных пользователей, сохраняются BLOCKED; права ID64 и других пользователей не меняются. Согласованные границы reserved/consumed/other warehouses и mixed multi-QCP без ID не расширяются: показаны факты и исключения, автоматический recall/снятие резервов отсутствуют.
+
+
+## Фактическая публикация и последующее ревью, 05.12.2026
+
+.83: commit `6e1fbf30ed4b58a89698f514451a20093c7cb5f9`, [Actions546](https://github.com/ERP-Ukraine/vataga/actions/runs/47366079625) SUCCESS, ERP-UA4063 running. Apps Upgrade выполнен только quality_vataga; installed/latest .83 подтверждены native CSV `output/quality-component-disposition-20261204/quality-vataga-installed83.csv`.
+
+Браузер user64: Alert107 allPASS3, Alert108 allFAIL3 с Repair FAIL→новый Repair PASS, scrap1, deviation1 и manual cancel; Alert109 partial5→Stock3/Q2; Alert110 reserved1 исключён, free1 проверен/выпущен, другой склад1 отдельно показан. Исходные QC683/727 FAIL и supplier receipts сохранены. Фактические документы/балансы см. итоговый отчёт .84.
+
+**FAIL C83-ROLE01:** приведённый выше положительный local exact-ID scrap/repair тест не проверял сохранение полномочий C. Независимое ревью выявило обход Master≠Executor через A; RED-тест подтверждён. Поэтому .83 не является окончательно принятой версией C10. Коррекция .84 возвращает physical IDs в канонический C, закрывает неисполненные legacy claims .83 и удаляет ненужные unit A Stock/Repair overrides. Дефект не воспроизводился списанием на staging; исправление проверяется до следующего браузерного ID disposal.
