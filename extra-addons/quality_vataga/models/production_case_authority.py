@@ -207,7 +207,7 @@ class ProductionCaseAuthority(models.Model):
         if case.is_approved or case.production_d_requested_at or case.production_residual_operation_ids:
             raise UserError(_('Цей випадок уже обробляється іншим рішенням.'))
         self._authority_assignments(require_executor=True)
-        if case.decision_type not in ('scrap', 'unbuild') or not (case.decision_reason or '').strip():
+        if case.decision_type not in ('scrap', 'unbuild', 'repair') or not (case.decision_reason or '').strip():
             raise UserError(_('Вкажіть рішення та причину звичайного браку.'))
         self._require_production_root_cause()
         scope = case._production_residual_scope()
@@ -306,7 +306,7 @@ class ProductionCaseAuthority(models.Model):
             open_case = bool(case.production_case_mo_id and not case.production_residual_operation_ids and not case.production_d_requested_at)
             draft = open_case and not case.production_current_decision_id and case.production_route != 'board'
             master = self.env.user.has_group(MASTER) and case.production_master_id == self.env.user
-            case.production_case_can_confirm = draft and master and case.decision_type in ('scrap', 'unbuild')
+            case.production_case_can_confirm = draft and master and case.decision_type in ('scrap', 'unbuild', 'repair')
             # A critical route stays critical on rework. Decision preparation
             # mirrors existing write permissions without reopening assignments.
             case.production_case_can_prepare = bool(open_case and not case.production_current_decision_id

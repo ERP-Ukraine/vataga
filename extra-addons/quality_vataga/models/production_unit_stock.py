@@ -174,7 +174,7 @@ class ProductionUnitStock(models.Model):
         return {'name': self.name, 'result': parent.name}
 
 
-def prove_unit_quarantine(env, source):
+def prove_unit_quarantine(env, source, *, reservation_lines=None):
     """Runtime physical coverage shared by manufacturing and assigned QC.
 
     The caller proves ownership of the source; this helper proves native stock.
@@ -211,8 +211,20 @@ def prove_unit_quarantine(env, source):
         ('company_id', '=', source.company_id.id), ('product_id', '=', source.product_id.id),
         ('lot_id', '=', source.lot_id.id), ('location_id', '=', source.location_dest_id.id)])
     quantity = source.product_id.uom_id._compute_quantity(sum(quants.mapped('quantity')), piece, round=False)
-    if (any(quant.quantity < 0 or quant.reserved_quantity or (quant.quantity and (quant.owner_id or quant.package_id))
+    own = reservation_lines or env['stock.move.line']
+    if (len(own.quality_unit_ids) != len(own) or any(
+            line.state in ('done', 'cancel') or line.product_id != source.product_id
+            or line.company_id != source.company_id or line.lot_id != source.lot_id
+            or line.location_id != source.location_dest_id or line.owner_id or line.package_id
+            or line.result_package_id or len(line.quality_unit_ids) != 1
+            or line.quality_unit_ids not in held
+            or not isclose(line.quantity_product_uom, 1, abs_tol=1e-9) for line in own)):
+        return empty
+    reserved = source.product_id.uom_id._compute_quantity(sum(quants.mapped('reserved_quantity')), piece, round=False)
+    if (any(quant.quantity < 0 or quant.reserved_quantity < 0 or (quant.quantity and (quant.owner_id or quant.package_id))
             for quant in quants) or not isclose(quantity, len(held), abs_tol=1e-9)):
+        return empty
+    if not isclose(reserved, len(own), abs_tol=1e-9):
         return empty
     exits = env['stock.move.line'].sudo().search([
         ('state', '=', 'done'), ('quantity', '>', 0), ('quality_unit_ids', '=', False),

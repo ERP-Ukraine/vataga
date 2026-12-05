@@ -204,6 +204,7 @@ class ProductionCaseAlert(models.Model):
     production_case_proposal = fields.Selection([
         ('scrap', 'Списання залишку'), ('unbuild', 'Розбирання — заявка етапу D'),
         ('component_control', 'Розслідування партії компонентів MRB'),
+        ('repair', 'Ремонт / доопрацювання'),
     ], compute='_compute_case_proposal', inverse='_inverse_case_proposal', string='Пропозиція / рішення')
     production_proposed_by_id = fields.Many2one('res.users', readonly=True, copy=False, string='Передав техраді')
     production_proposed_at = fields.Datetime(readonly=True, copy=False, string='Дата передачі')
@@ -229,7 +230,7 @@ class ProductionCaseAlert(models.Model):
     @api.depends('decision_type')
     def _compute_case_proposal(self):
         for alert in self:
-            alert.production_case_proposal = alert.decision_type if alert.decision_type in ('scrap', 'unbuild', 'component_control') else False
+            alert.production_case_proposal = alert.decision_type if alert.decision_type in ('scrap', 'unbuild', 'component_control', 'repair') else False
 
     def _inverse_case_proposal(self):
         for alert in self:
@@ -434,8 +435,8 @@ class ProductionCaseAlert(models.Model):
             raise AccessError(_('Зв’язки, докази та підтвердження C не редагуються вручну.'))
         for alert in self:
             if (alert.production_case_mo_id and vals.get('decision_type')
-                    and vals['decision_type'] not in ('scrap', 'unbuild', 'component_control')):
-                raise UserError(_('У C доступні списання, заявка розбирання D або розслідування компонентів MRB.'))
+                    and vals['decision_type'] not in ('scrap', 'unbuild', 'component_control', 'repair')):
+                raise UserError(_('У C доступні списання, розбирання D, ремонт або розслідування компонентів MRB. Дозвіл на відхилення захищених ID поки не підтримується.'))
             if alert.production_case_mo_id and any(
                     alert[key].id != (vals[key] or False) for key in
                     {'check_id', 'product_id', 'company_id', 'lot_id'} & vals.keys()):

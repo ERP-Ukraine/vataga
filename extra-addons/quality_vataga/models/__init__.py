@@ -39,3 +39,4 @@ from . import production_disassembly_sort
 from . import production_disassembly_scrap
 from . import incoming_repair
 from . import component_recall_disposition
+from . import production_case_repair
