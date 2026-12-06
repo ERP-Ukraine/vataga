@@ -150,13 +150,21 @@ class ProductionResidualOperation(models.Model):
                                      check_company=True, ondelete='restrict')
     company_id = fields.Many2one(related='disposition_id.company_id', store=True)
     source_line_id = fields.Many2one('stock.move.line', required=True, readonly=True, check_company=True, ondelete='restrict')
-    quantity = fields.Float(string='Списано, шт.', required=True, readonly=True)
-    scrap_id = fields.Many2one('stock.scrap', required=True, readonly=True, check_company=True, ondelete='restrict')
+    quantity = fields.Float(string='Оброблено, шт.', required=True, readonly=True)
+    scrap_id = fields.Many2one('stock.scrap', readonly=True, check_company=True, ondelete='restrict')
+    release_move_id = fields.Many2one('stock.move', string='Прийняття з відхиленням', readonly=True,
+                                    check_company=True, ondelete='restrict')
     executed_by_id = fields.Many2one('res.users', required=True, readonly=True)
     executed_at = fields.Datetime(required=True, readonly=True)
     snapshot = fields.Json(required=True, readonly=True)
 
-    _sql_constraints = [('one_residual_source', 'unique(source_line_id)', 'Цей залишок уже оброблено.')]
+    _sql_constraints = [('one_residual_source', 'unique(source_line_id)', 'Цей залишок уже оброблено.'),
+                        ('one_residual_operation', 'check((scrap_id IS NOT NULL) <> (release_move_id IS NOT NULL))',
+                         'Операція має рівно одне списання або прийняття з відхиленням.')]
+
+    def _compute_display_name(self):
+        for operation in self:
+            operation.display_name = (operation.scrap_id or operation.release_move_id).display_name
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -176,18 +184,24 @@ class ProductionCaseDisposition(models.Model):
     _inherit = 'quality.production.disposition'
 
     residual_operation_ids = fields.One2many('quality.production.residual.operation', 'disposition_id', readonly=True)
+    accepted_deviation_qty = fields.Float(string='З них прийнято з відхиленням, шт.', compute='_compute_processing')
     production_case_ids = fields.One2many(related='production_id.quality_production_case_ids', readonly=True,
                                          groups=CASE_READ_GROUPS)
 
     @api.depends('produced_qty', 'release_move_ids.state', 'release_move_ids.quantity',
                  'source_move_ids.quality_production_board_alert_ids.board_executed_at',
-                 'source_move_ids.quality_production_board_alert_ids.board_quantity', 'residual_operation_ids.quantity')
+                 'source_move_ids.quality_production_board_alert_ids.board_quantity', 'residual_operation_ids.quantity',
+                 'residual_operation_ids.release_move_id.state')
     def _compute_processing(self):
         super()._compute_processing()
         for disposition in self:
-            processed = sum(disposition.sudo().residual_operation_ids.mapped('quantity'))
+            operations = disposition.sudo().residual_operation_ids
+            accepted = sum(operations.filtered(lambda row: row.release_move_id.state == 'done').mapped('quantity'))
+            processed = sum(operations.filtered('scrap_id').mapped('quantity'))
+            disposition.accepted_deviation_qty = accepted
+            disposition.released_qty += accepted
             disposition.disposed_qty += processed
-            disposition.remaining_qty -= processed
+            disposition.remaining_qty -= processed + accepted
 
 
 class ProductionCaseAlert(models.Model):
@@ -205,6 +219,7 @@ class ProductionCaseAlert(models.Model):
         ('scrap', 'Списання залишку'), ('unbuild', 'Розбирання — заявка етапу D'),
         ('component_control', 'Розслідування партії компонентів MRB'),
         ('repair', 'Ремонт / доопрацювання'),
+        ('accept_as_is', 'Прийняти з відхиленням — колективний MRB'),
     ], compute='_compute_case_proposal', inverse='_inverse_case_proposal', string='Пропозиція / рішення')
     production_proposed_by_id = fields.Many2one('res.users', readonly=True, copy=False, string='Передав техраді')
     production_proposed_at = fields.Datetime(readonly=True, copy=False, string='Дата передачі')
@@ -230,7 +245,7 @@ class ProductionCaseAlert(models.Model):
     @api.depends('decision_type')
     def _compute_case_proposal(self):
         for alert in self:
-            alert.production_case_proposal = alert.decision_type if alert.decision_type in ('scrap', 'unbuild', 'component_control', 'repair') else False
+            alert.production_case_proposal = alert.decision_type if alert.decision_type in ('scrap', 'unbuild', 'component_control', 'repair', 'accept_as_is') else False
 
     def _inverse_case_proposal(self):
         for alert in self:
@@ -435,8 +450,8 @@ class ProductionCaseAlert(models.Model):
             raise AccessError(_('Зв’язки, докази та підтвердження C не редагуються вручну.'))
         for alert in self:
             if (alert.production_case_mo_id and vals.get('decision_type')
-                    and vals['decision_type'] not in ('scrap', 'unbuild', 'component_control', 'repair')):
-                raise UserError(_('У C доступні списання, розбирання D, ремонт або розслідування компонентів MRB. Дозвіл на відхилення захищених ID поки не підтримується.'))
+                    and vals['decision_type'] not in ('scrap', 'unbuild', 'component_control', 'repair', 'accept_as_is')):
+                raise UserError(_('Виберіть підтримане рішення C; прийняття з відхиленням потребує колективного MRB.'))
             if alert.production_case_mo_id and any(
                     alert[key].id != (vals[key] or False) for key in
                     {'check_id', 'product_id', 'company_id', 'lot_id'} & vals.keys()):

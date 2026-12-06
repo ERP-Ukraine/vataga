@@ -399,7 +399,7 @@ class ProductionResidualUnitRetirement(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        for operation in records:
+        for operation in records.filtered('scrap_id'):
             production = operation.disposition_id._quality_source_production()
             if not production.quality_unit_identity_enabled:
                 continue

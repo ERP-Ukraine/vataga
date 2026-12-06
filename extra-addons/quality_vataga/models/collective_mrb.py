@@ -237,7 +237,8 @@ class QualityAlertMRB(models.Model):
         quantity = sum(row['quantity'] for row in rows) if rows else snapshot['stock'].get('board_quantity')
         unit_ids = sorted({uid for row in rows for uid in row.get('held_unit_ids', [])})
         units = self.env['quality.production.unit'].sudo().browse(unit_ids)
-        decision = dict(self._fields['decision_type']._description_selection(self.env)).get(case.decision_type)
+        proposal = 'production_case_proposal' if case.production_case_mo_id else 'decision_type'
+        decision = dict(self._fields[proposal]._description_selection(self.env)).get(case.decision_type)
         result = Markup('<p><strong>%s</strong></p><p>%s</p>') % (decision or '', case.decision_reason or '')
         result += Markup('<p>%s: %s<br/>MO: %s<br/>QC: %s<br/>%s: %s</p>') % (
             _('Товар'), case.product_id.display_name or '', case.check_id.production_id.display_name or '',

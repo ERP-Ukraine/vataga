@@ -115,6 +115,11 @@
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             confirm="Зафіксувати заявку D без розбирання та складських рухів?"
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'unbuild'"/>
+                    <button name="action_execute_board_quarantine" type="object" string="Прийняти з відхиленням"
+                            class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
+                            confirm="Прийняти лише погоджені фізичні ID з карантину? Первинний QC FAIL зберігається."
+                            invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'accept_as_is'"/>
+                    <field name="board_transfer_id" readonly="1" invisible="not board_transfer_id"/>
                     <field name="production_decision_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="recorded_at" string="Дата"/><field name="event" string="Подія"/><field name="route" string="Маршрут"/>
                             <field name="actor_id" string="Виконав дію"/><field name="master_id" string="Майстер"/>
@@ -126,7 +131,7 @@
                             <field name="automatic_sample_lot_id"/><field name="automatic_sample_count"/><field name="quality_state"/></tree>
                     </field>
                     <field name="production_residual_operation_ids" readonly="1" nolabel="1" invisible="not production_residual_operation_ids">
-                        <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/>
+                        <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/><field name="release_move_id"/>
                             <field name="executed_by_id"/><field name="executed_at"/></tree>
                     </field>
                     <details groups="base.group_system"><summary>Зафіксовані докази FAIL</summary>
@@ -147,8 +152,9 @@
                     <field name="production_case_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="name"/><field name="production_case_status"/></tree>
                     </field>
+                    <field name="accepted_deviation_qty" invisible="not accepted_deviation_qty"/>
                     <field name="residual_operation_ids" readonly="1" nolabel="1" invisible="not residual_operation_ids">
-                        <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/>
+                        <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/><field name="release_move_id"/>
                             <field name="executed_by_id"/><field name="executed_at"/></tree>
                     </field>
                 </group>

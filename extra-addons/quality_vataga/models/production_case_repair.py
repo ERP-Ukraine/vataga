@@ -499,12 +499,14 @@ class CRepairDisposition(models.Model):
     quality_c_repair_ids = fields.One2many('repair.order', 'quality_c_disposition_id', readonly=True)
 
     @api.depends('quality_c_repair_ids.quality_c_check_id.quality_assignment_disposition_id.released_qty',
-                 'quality_c_repair_ids.quality_c_check_id.quality_assignment_disposition_id.disposed_qty')
+                 'quality_c_repair_ids.quality_c_check_id.quality_assignment_disposition_id.disposed_qty',
+                 'quality_c_repair_ids.quality_c_check_id.quality_assignment_disposition_id.accepted_deviation_qty')
     def _compute_processing(self):
         super()._compute_processing()
         for disposition in self:
             children = disposition.sudo().quality_c_repair_ids.quality_c_check_id.quality_assignment_disposition_id
             released, disposed = sum(children.mapped('released_qty')), sum(children.mapped('disposed_qty'))
             disposition.released_qty += released
+            disposition.accepted_deviation_qty += sum(children.mapped('accepted_deviation_qty'))
             disposition.disposed_qty += disposed
             disposition.remaining_qty -= released + disposed
