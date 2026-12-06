@@ -97,6 +97,9 @@ class DisassemblyAlert(models.Model):
         case = self.sudo()
         occupied = case.quality_unbuild_ids.filtered(
             lambda order: order.state != 'cancelled' and order.id != excluding).quality_unit_ids
+        occupied |= self.env['quality.production.unit'].sudo().browse([
+            key for scope in case.production_residual_approval or []
+            for key in scope.get('d_scrap_unit_ids', [])])
         return self.env['quality.production.unit'].sudo().browse([
             key for scope in case.production_residual_approval or []
             for key in scope.get('held_unit_ids', [])]).filtered(lambda unit: unit.state == 'active') - occupied
@@ -138,7 +141,9 @@ class DisassemblyAlert(models.Model):
                 or decision.scope != case.production_residual_approval
                 or decision.executor_id != self.env.user
                 or case.production_d_requested_by_id != self.env.user
-                or case.production_residual_operation_ids):
+                or any(not operation.snapshot.get('d_scrap_unit_ids')
+                    or not operation.scrap_id or operation.scrap_id.state != 'done'
+                    for operation in case.production_residual_operation_ids)):
             raise UserError(_('Для D потрібна виконана заявка на розбирання точного рішення цього випадку.'))
         if case.production_route == 'ordinary':
             self._authority_assignments(require_executor=True)
@@ -222,6 +227,11 @@ class ManagedDisassembly(models.Model):
         self.ensure_one()
         case = self.quality_alert_id._quality_disassembly_authority()
         scopes = deepcopy(case.production_residual_approval)
+        for scope in scopes:
+            if scope.get('d_scrap_unit_ids'):
+                scope['held_unit_ids'] = sorted(set(scope['held_unit_ids']) - set(scope['d_scrap_unit_ids']))
+                scope['quantity'] = len(scope['held_unit_ids'])
+        scopes = [scope for scope in scopes if scope['quantity']]
         lot_id = self.lot_id.id if lot_id is None else lot_id
         matches = [scope for scope in scopes if scope['lot_id'] == lot_id]
         if not matches or any(not scope.get('unit_stock_proven') for scope in matches):
@@ -281,7 +291,8 @@ class ManagedDisassembly(models.Model):
             ('quality_alert_id', '=', case.id), ('state', '=', 'done')])
         scopes = [scope for scope in case.production_residual_approval if scope['lot_id'] == source.lot_id.id]
         original = {key for scope in scopes for key in scope.get('held_unit_ids', [])}
-        remaining = original - set(completed.quality_unit_ids.ids)
+        scrapped = {key for scope in scopes for key in scope.get('d_scrap_unit_ids', [])}
+        remaining = original - set(completed.quality_unit_ids.ids) - scrapped
         all_sources = self.env['stock.move.line'].browse([scope['id'] for scope in scopes])
         proofs = [prove_unit_quarantine(self.env, line) for line in all_sources]
         proven = {key for proof in proofs for key in proof.get('held_unit_ids', [])}
@@ -289,24 +300,9 @@ class ManagedDisassembly(models.Model):
             raise UserError(_('Фактичний карантин більше не відповідає необробленим фізичним виробам заявки D.'))
 
     def _quality_disassembly_components(self, case, selected):
+        from .production_disassembly_composition import recovery_evidence
         production = case.production_case_mo_id
-        if production.move_finished_ids.filtered(lambda move: move.state == 'done'
-                and move.quantity > 0 and move.product_id != production.product_id):
-            raise UserError(_('Для MO з побічними продуктами потрібен окремий доказ фізичного складу та розподілу; пропорційне розбирання заборонено.'))
-        lines = production.move_raw_ids.move_line_ids.filtered(lambda line: line.state == 'done' and line.quantity > 0)
-        unit = self.env.ref('uom.product_uom_unit')
-        raw = [dict(id=line.id, production_id=production.id, company_id=line.company_id.id,
-                    product_id=line.product_id.id, uom_id=line.product_id.uom_id.id,
-                    quantity=line.quantity_product_uom, state=line.state, tracking=line.product_id.tracking,
-                    lot_id=line.lot_id.id, unit_ids=line.quality_unit_ids.ids,
-                    unit_quantity=unit._compute_quantity(1, line.product_id.uom_id, round=False)) for line in lines]
-        children = production._quality_scope_units()
-        compositions = [dict(id=child.id, production_id=production.id, company_id=child.company_id.id,
-            components=[dict(raw_line_id=line.id,
-                quantity=unit._compute_quantity(len(child.parent_ids & line.quality_unit_ids),
-                                               line.product_id.uom_id, round=False),
-                unit_ids=(child.parent_ids & line.quality_unit_ids).ids)
-                for line in lines if child.parent_ids & line.quality_unit_ids]) for child in children]
+        raw, compositions = recovery_evidence(production, (case.quality_disassembly_plan or {}).get('composition', []))
         completed = self.env['mrp.unbuild'].sudo().search([
             ('quality_alert_id', '=', case.id), ('state', '=', 'done')], order='id')
         try:

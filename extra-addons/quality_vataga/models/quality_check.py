@@ -863,7 +863,10 @@ class QualityCheck(models.Model):
         # same check, so Odoo can retry and reuse the committed sample.
         super().write({
             'automatic_sample_count': count,
-            'automatic_sample_lot_id': (self.lot_id or self.production_id.lot_producing_id).id,
+            # Recovered anonymous material may legitimately be untracked.
+            # Its QC must not inherit the finished assembly's unrelated lot.
+            'automatic_sample_lot_id': (self.lot_id if 'quality_d_source_line_ids' in self._fields
+                and self.quality_d_source_line_ids else (self.lot_id or self.production_id.lot_producing_id)).id,
         })
         self.flush_recordset(['automatic_sample_count', 'automatic_sample_lot_id'])
         self._create_measurement_samples(1, count, AUTOMATIC_SAMPLE_INITIALIZATION)

@@ -8,7 +8,7 @@ from .production_disassembly_stock import disassembly_context, disassembly_inter
 from .production_unit_stock import prove_unit_quarantine
 
 
-SCRAP_LINKS = {'quality_d_unbuild_id', 'quality_d_unit_id'}
+SCRAP_LINKS = {'quality_d_unbuild_id', 'quality_d_unit_id', 'quality_d_source_line_id'}
 
 
 class DisassemblyFinalDisposal(models.Model):
@@ -61,14 +61,24 @@ class DisassemblyFinalDisposal(models.Model):
             raise UserError(_('Спочатку завершіть перевірку та фізичне сортування компонентів.'))
         lines = picking.move_line_ids.filtered(lambda line: line.quantity > 0)
         expected = {key for group in self.quality_sort_scope['groups'] for key in group['unit_ids']}
-        if (set(lines.quality_unit_ids.ids) != expected or len(lines) != len(expected)
+        raw_ids = {key for group in self.quality_sort_scope['groups'] for key in group.get('source_line_ids', [])}
+        raw_lines = lines.filtered(lambda line: not line.quality_unit_ids)
+        if (set(lines.quality_unit_ids.ids) != expected or len(lines) != len(expected) + len(raw_lines)
+                or set(raw_lines.move_id.move_orig_ids.move_line_ids.ids) != raw_ids
                 or any(line.state != 'done' or line.move_id.quality_disassembly_sort_id != self
-                    or len(line.quality_unit_ids) != 1 or line.company_id != self.company_id
-                    or line.product_id != line.quality_unit_ids.product_id or line.lot_id != line.quality_unit_ids.lot_id
+                    or len(line.quality_unit_ids) > 1 or line.company_id != self.company_id
+                    or (line.quality_unit_ids and (line.product_id != line.quality_unit_ids.product_id or line.lot_id != line.quality_unit_ids.lot_id))
                     or line.location_id != warehouse.quality_disassembly_inspection_location_id
                     or line.location_dest_id not in (warehouse.lot_stock_id | warehouse.quality_disassembly_defect_location_id)
                     for line in lines)):
             raise UserError(_('Немає незмінного складського доказу сортування компонентів D.'))
+        for source in self.env['stock.move.line'].sudo().browse(sorted(raw_ids)):
+            portions = raw_lines.filtered(lambda line: line.move_id.move_orig_ids == source.move_id)
+            if (not portions or len(portions) != len(portions.location_dest_id)
+                    or any(line.product_id != source.product_id or line.lot_id != source.lot_id
+                        or line.owner_id or line.package_id or line.result_package_id for line in portions)
+                    or not isclose(sum(portions.mapped('quantity_product_uom')), source.quantity_product_uom, abs_tol=1e-9)):
+                raise UserError(_('Кількісний розподіл матеріалу не відповідає фактичному відновленню.'))
         return lines.filtered(lambda line: line.location_dest_id == warehouse.quality_disassembly_defect_location_id)
 
     def action_scrap_disassembly_components(self):
@@ -86,7 +96,9 @@ class DisassemblyFinalDisposal(models.Model):
             raise UserError(_('Після контролю немає зіпсованих компонентів для списання.'))
         scraps = self.sudo().quality_component_scrap_ids
         if scraps:
-            if (set(scraps.quality_d_unit_id.ids) != set(lines.quality_unit_ids.ids)
+            if (set(scraps.quality_d_source_line_id.ids) != set(lines.ids)
+                    # Historical identified D records predate the source link.
+                    and set(scraps.quality_d_unit_id.ids) != set(lines.quality_unit_ids.ids)
                     or len(scraps) != len(lines) or any(scrap.state != 'done' for scrap in scraps)):
                 raise UserError(_('Історія остаточного списання не відповідає зіпсованим фізичним компонентам.'))
             return self._quality_component_scrap_action()
@@ -96,16 +108,18 @@ class DisassemblyFinalDisposal(models.Model):
         context = disassembly_context(target.env)
         for line in lines.sorted('id'):
             unit = line.quality_unit_ids
-            if unit.state != 'active' or unit._current_stock_line() != line:
+            if unit and (unit.state != 'active' or unit._current_stock_line() != line):
                 raise UserError(_('Зіпсований компонент уже вибув або більше не перебуває в цьому ізоляторі.'))
-            proof = prove_unit_quarantine(self.env, line)
-            if not proof['unit_stock_proven'] or proof['held_unit_ids'] != unit.ids:
-                raise UserError(_('Ізолятор не має повного доказу кількості та фізичного ID компонента.'))
+            if unit:
+                proof = prove_unit_quarantine(self.env, line)
+                if not proof['unit_stock_proven'] or proof['held_unit_ids'] != unit.ids:
+                    raise UserError(_('Ізолятор не має повного доказу кількості та фізичного ID компонента.'))
             before = _stock_quantity(target.env, line.product_id, line.lot_id, line.location_dest_id)
             if before < line.quantity_product_uom:
                 raise UserError(_('Недостатній фактичний залишок зіпсованого компонента.'))
             scrap = self.env['stock.scrap'].with_context(context).create({
                 'quality_d_unbuild_id': self.id, 'quality_d_unit_id': unit.id,
+                'quality_d_source_line_id': line.id,
                 'company_id': self.company_id.id, 'product_id': line.product_id.id,
                 'product_uom_id': line.product_uom_id.id, 'scrap_qty': line.quantity,
                 'lot_id': line.lot_id.id, 'location_id': line.location_dest_id.id,
@@ -124,7 +138,7 @@ class DisassemblyFinalDisposal(models.Model):
                     or posted.lot_id != line.lot_id or posted.company_id != self.company_id
                     or posted.location_id != line.location_dest_id or posted.location_dest_id != scrap.scrap_location_id
                     or not isclose(posted.quantity_product_uom, line.quantity_product_uom, abs_tol=1e-9)
-                    or unit.state != 'scrapped' or unit.terminal_line_id != posted
+                    or (unit and (unit.state != 'scrapped' or unit.terminal_line_id != posted))
                     or not isclose(before - _stock_quantity(target.env, line.product_id, line.lot_id,
                         line.location_dest_id), line.quantity_product_uom, abs_tol=1e-9)):
                 raise UserError(_('Післяконтроль не підтвердив точне остаточне списання компонента.'))
@@ -144,9 +158,13 @@ class DisassemblyScrap(models.Model):
         copy=False, ondelete='restrict', check_company=True, index=True)
     quality_d_unit_id = fields.Many2one('quality.production.unit', string='Зіпсований фізичний компонент',
         readonly=True, copy=False, ondelete='restrict', check_company=True)
+    quality_d_source_line_id = fields.Many2one('stock.move.line', string='Фактичне джерело компонента',
+        readonly=True, copy=False, ondelete='restrict', check_company=True)
 
     _sql_constraints = [('one_d_unit_scrap', 'unique(quality_d_unbuild_id, quality_d_unit_id)',
-                         'Цей фізичний компонент уже списаний у межах розбирання.')]
+                         'Цей фізичний компонент уже списаний у межах розбирання.'),
+                        ('one_d_source_scrap', 'unique(quality_d_source_line_id)',
+                         'Це фактичне відновлення вже остаточно списано.')]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -209,12 +227,15 @@ class DisassemblyCompletion(models.Model):
                     finished = False
                     break
                 try:
-                    bad = order._quality_failed_component_lines().quality_unit_ids
+                    bad_lines = order._quality_failed_component_lines()
                 except UserError:
                     finished = False
                     break
                 scraps = order.quality_component_scrap_ids
-                if (set(scraps.quality_d_unit_id.ids) != set(bad.ids) or len(scraps) != len(bad)
+                historical = not bad_lines.filtered(lambda line: not line.quality_unit_ids)
+                if ((set(scraps.quality_d_source_line_id.ids) != set(bad_lines.ids)
+                        and not (historical and set(scraps.quality_d_unit_id.ids) == set(bad_lines.quality_unit_ids.ids)))
+                        or len(scraps) != len(bad_lines)
                         or any(scrap.state != 'done' for scrap in scraps)):
                     finished = False
                     break

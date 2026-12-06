@@ -41,3 +41,4 @@ from . import incoming_repair
 from . import component_recall_disposition
 from . import production_case_repair
 from . import production_case_deviation
+from . import production_disassembly_composition

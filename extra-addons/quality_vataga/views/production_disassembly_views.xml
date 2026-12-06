@@ -30,6 +30,10 @@
                         groups="mrp.group_mrp_user" invisible="not quality_disassembly_can_prepare"/>
             </xpath>
             <xpath expr="//field[@name='production_decision_ids']" position="after">
+                <field name="quality_disassembly_plan_text" readonly="1" invisible="not quality_disassembly_plan_text"/>
+                <button name="action_prepare_disassembly_plan" type="object"
+                        string="План списання та фактичний склад"
+                        invisible="not production_case_can_prepare or decision_type != 'unbuild'"/>
                 <field name="quality_unbuild_ids" readonly="1" nolabel="1" groups="mrp.group_mrp_user"
                        invisible="not quality_unbuild_ids">
                     <tree create="0" edit="0" delete="0">
@@ -119,6 +123,7 @@
                 <group string="Відновлені компоненти після розбирання" invisible="not quality_d_unbuild_id">
                     <field name="quality_d_unbuild_id"/>
                     <field name="quality_d_unit_ids" widget="many2many_tags" readonly="1"/>
+                    <field name="quality_d_source_line_ids" readonly="1" invisible="not quality_d_source_line_ids"/>
                 </group>
             </xpath>
         </field>
@@ -132,6 +137,7 @@
                 <group string="Остаточне списання компонента D" invisible="not quality_d_unbuild_id">
                     <field name="quality_d_unbuild_id"/>
                     <field name="quality_d_unit_id"/>
+                    <field name="quality_d_source_line_id"/>
                 </group>
             </xpath>
         </field>
@@ -144,6 +150,35 @@
             <xpath expr="//field[@name='disposed_qty']" position="after">
                 <field name="disassembled_qty" invisible="not disassembled_qty"/>
             </xpath>
+        </field>
+    </record>
+    <record id="quality_disassembly_plan_form" model="ir.ui.view">
+        <field name="name">quality.disassembly.plan.form</field>
+        <field name="model">quality.disassembly.plan</field>
+        <field name="arch" type="xml">
+            <form string="План списання та фактичний склад">
+                <group>
+                    <field name="alert_id" options="{'no_open': True}"/>
+                    <field name="available_unit_ids" invisible="1"/>
+                    <field name="scrap_unit_ids" widget="many2many_tags" domain="[('id', 'in', available_unit_ids)]"
+                           options="{'no_create': True, 'no_create_edit': True}"/>
+                    <field name="reason"/>
+                </group>
+                <p>Решта підтверджених бракованих ID призначається на розбирання. Ця підготовка не проводить складських рухів та не замінює погодження C.</p>
+                <p>Для матеріалів без фізичних ID вкажіть фактичну кількість у кожному виробі. Сума має точно дорівнювати реальному споживанню. Нуль означає, що матеріал у цей виріб не входить. BoM не є доказом.</p>
+                <field name="line_ids" nolabel="1">
+                    <tree editable="bottom" create="0" delete="0">
+                        <field name="unit_id" force_save="1"/>
+                        <field name="raw_line_id" force_save="1"/>
+                        <field name="product_id"/><field name="lot_id"/>
+                        <field name="quantity"/><field name="uom_id"/>
+                    </tree>
+                </field>
+                <footer>
+                    <button name="action_confirm" type="object" string="Зберегти план для погодження C" class="btn-primary"/>
+                    <button special="cancel" string="Скасувати"/>
+                </footer>
+            </form>
         </field>
     </record>
 </odoo>

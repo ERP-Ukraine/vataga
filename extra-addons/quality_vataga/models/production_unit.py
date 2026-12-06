@@ -404,6 +404,15 @@ class ProductionResidualUnitRetirement(models.Model):
             if not production.quality_unit_identity_enabled:
                 continue
             units = operation.disposition_id._quality_residual_unit_scope(operation.source_line_id)
+            if operation.snapshot.get('d_scrap_unit_ids'):
+                approved = [row for row in operation.alert_id.production_residual_approval or []
+                    if row['id'] == operation.source_line_id.id]
+                selected = operation.snapshot['d_scrap_unit_ids']
+                if (len(approved) != 1 or selected != approved[0].get('d_scrap_unit_ids')
+                        or operation.alert_id.decision_type != 'unbuild'
+                        or set(selected) - set(units.ids)):
+                    raise UserError(_('Списання не відповідає погодженій частині плану D.'))
+                units = units.filtered(lambda unit: unit.id in selected)
             lines = operation.scrap_id.move_ids.move_line_ids.filtered(lambda line: line.quantity > 0)
             if (len(units) != operation.quantity or any(item.state != 'active'
                     or item._current_stock_line() != operation.source_line_id for item in units)

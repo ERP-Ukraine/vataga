@@ -1,0 +1,66 @@
+{
+  "version": "17.0.2.87",
+  "baseline": "4625630db",
+  "scope": [
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D05",
+    "D06",
+    "D07",
+    "D08",
+    "D12"
+  ],
+  "local": {
+    "clean": {
+      "tests": 286,
+      "status": "PASS",
+      "origin": "EMPTY",
+      "log": "d87-release-clean.log"
+    },
+    "upgrade": {
+      "tests": 286,
+      "status": "PASS",
+      "origin": "quality_component_disposition86_final_clean",
+      "log": "d87-release-upgrade.log"
+    },
+    "targeted_final_reuse": {
+      "tests": 12,
+      "status": "PASS",
+      "log": "d87-reuse-final.log"
+    },
+    "pure_planners": {
+      "tests": 104,
+      "status": "PASS",
+      "log": "d87-pure-final.log"
+    },
+    "postgres_races": {
+      "tests": 84,
+      "status": "PASS",
+      "baseline": 79,
+      "new": 5
+    }
+  },
+  "boundary": "Native Community Stock/MRP/Repair/valuation; missing Enterprise Quality/Approvals base explicitly DECLARED. Not licensed Enterprise acceptance.",
+  "browser_before_deployment": {
+    "base_module_version": "17.0.2.86",
+    "current_user": 64,
+    "master_role": false,
+    "C_executor_role": false,
+    "own_draft_mo": 16560
+  },
+  "source_sha256": {
+    "models/production_disassembly.py": "a3f87cbf90ffe8679dbf49b74ee651705330fe0d2be8560d211934ce36453515",
+    "models/production_disassembly_composition.py": "bd79e53b1c584b89aa0d943a5b5c76c3a8e6e61066617a80c01ab5500dec5dc7",
+    "models/production_disassembly_plan.py": "5eba882d84ecdf31bbeaf3d40595f1ac1aede46893fcf29500a547a254834ddd",
+    "models/production_disassembly_scrap.py": "c6305b84449f91d065594542569a88bf439c9bff9b528960f8f8c488ee14fed5",
+    "models/production_disassembly_sort.py": "e0bb4805807106b783c6d8c57dff1cbfc894071ae94ba4a89e92ea2328d4782c",
+    "models/production_disassembly_stock.py": "84204bb176a13a8bf7a145bf6250de6ca8645a7ee8b76c692e25d9ebd290f366",
+    "models/production_unit.py": "8c800ddc4b17defc04b9ac6a10386634c2e02a221eac937487a8b762a5fc21dd",
+    "models/quality_check.py": "e50446e9877d1528a27e83a4bf8998a76e489fadea381641728b6bcf5dc5b2c8",
+    "views/production_disassembly_views.xml": "a07ac6c25122440689caea58d556b0f84cee7898cc691f5960e067c57c44389f",
+    "tests/test_production_disassembly_mixed.py": "908c68872e3641dccf663a23362eefc49a1cd2b78c2b61d39ea6551e2df4511f",
+    "__manifest__.py": "032573ff14db7043a5327eaaadd1ea836605000f0bc66018f86614cc9cd1a908"
+  }
+}

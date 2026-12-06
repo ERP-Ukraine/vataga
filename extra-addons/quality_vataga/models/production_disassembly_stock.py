@@ -63,6 +63,14 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     unbuild.check_access_rights('write')
     unbuild.check_access_rule('write')
     production = unbuild.mo_id
+    from .production_disassembly_composition import composition_sources
+    stages, allowed_raw, _children = composition_sources(production)
+    # Different continuation MOs may recover components from the SAME original
+    # consumption. Update its native rows, not just the final MO, so PostgreSQL
+    # serialization/retry protects the shared recovery ceiling across cases.
+    for move in allowed_raw.move_id.sudo().sorted('id'):
+        move.write({'write_date': fields.Datetime.now()})
+    allowed_raw.move_id.flush_recordset(['write_date'])
     origin_production = source.move_id.production_id or source.move_id.quality_assignment_check_id.production_id
     if (not sources or unbuild.state != 'draft' or unbuild.produce_line_ids or unbuild.consume_line_ids
             or production.state != 'done' or production != origin_production
@@ -116,9 +124,9 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     for row in recovery_plan['components']:
         original = env['stock.move.line'].browse(row['raw_line_id']).exists()
         if (len(original) != 1 or original.id in seen or original.state != 'done'
-                or original.move_id not in production.move_raw_ids
+                or original not in allowed_raw
                 or original.company_id != unbuild.company_id or original.owner_id or original.package_id
-                or original.result_package_id or original.location_dest_id != production.production_location_id):
+                or original.result_package_id or original.location_dest_id != original.move_id.raw_material_production_id.production_location_id):
             raise UserError(_('Компонент не має точного фактичного рядка споживання цього MO.'))
         seen.add(original.id)
         amount = row['quantity']
@@ -144,7 +152,7 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
                 line.state == 'done' and line.lot_id == original.lot_id and line.quantity > 0)
             returned = env['stock.move.line'].sudo().search([
                 ('state', '=', 'done'), ('quantity', '>', 0),
-                ('move_id.unbuild_id.mo_id', '=', production.id),
+                ('move_id.unbuild_id', '!=', False),
                 ('move_id.origin_returned_move_id', '=', original.move_id.id),
                 ('product_id', '=', original.product_id.id), ('lot_id', '=', original.lot_id.id)])
             budgets[budget_key] = [sum(consumed.mapped('quantity_product_uom')),
