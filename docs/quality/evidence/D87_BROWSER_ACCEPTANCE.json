@@ -1,0 +1,118 @@
+{
+  "version": "17.0.2.87",
+  "date": "2026-12-06",
+  "code_commit": "0a9a4dfd181d34c4e6004b2e82636a1e76d7a467",
+  "deploy": {
+    "run": 47681537386,
+    "number": 555,
+    "result": "success",
+    "erp_build": 4074,
+    "erp_status": "running"
+  },
+  "installed_native_csv": "D87_INSTALLED_MODULE.csv",
+  "browser": {
+    "backend": "iab",
+    "user_id": 64,
+    "master_role": false,
+    "executor_role": false,
+    "rights_changed": false
+  },
+  "documents": {
+    "production": 16560,
+    "production_name": "CAB/MO/05354",
+    "product": 12136,
+    "lot": 2500,
+    "lot_name": "0000287",
+    "checks": [
+      742,
+      743
+    ],
+    "original_qc_states": [
+      "fail",
+      "fail"
+    ],
+    "qcp": [
+      112,
+      113
+    ],
+    "physical_ids": [
+      318,
+      319,
+      320,
+      321,
+      322
+    ],
+    "disposition": 54,
+    "alert": 115,
+    "release_picking": 43969,
+    "release_picking_name": "CAB/INT/00150",
+    "actual_raw_line": 316645,
+    "actual_finished_line": 316646,
+    "release_line": 316647,
+    "component_product": 12148,
+    "component_lot": 2495,
+    "actual_component_consumed": 5
+  },
+  "final_fg_quantities": {
+    "made": 5,
+    "stock": 3,
+    "quarantine": 2,
+    "reserved": 0,
+    "scrapped": 0,
+    "unbuilt": 0
+  },
+  "mixed_plan": {
+    "scrap_unit_ids": [
+      321
+    ],
+    "unbuild_unit_ids": [
+      322
+    ],
+    "master_user_id": 124,
+    "executor_user_id": 125,
+    "composition_rows": 5,
+    "composition_total": 5,
+    "prepared": "PASS",
+    "approved": "BLOCKED",
+    "executed": "BLOCKED",
+    "stock_effect_of_preparation": 0
+  },
+  "checks": {
+    "installed_version": "PASS",
+    "actual_manufacturing_and_consumption": "PASS",
+    "pending_qc_holds_release": "PASS",
+    "same_IDs_two_operations": "PASS",
+    "partial_release_native_details_and_quants": "PASS",
+    "auto_alert_dedup": "PASS",
+    "incomplete_composition_rejected": "PASS",
+    "C_G01_workorder_only_scrap383_rejected": "PASS",
+    "final_scrap_return43937_rejected": "PASS",
+    "incoming_repair_history_readonly": "PASS",
+    "positive_C_two_actors": "BLOCKED",
+    "critical_C_multiple_voters": "BLOCKED",
+    "positive_D_unbuild_sort_scrap_reuse": "BLOCKED",
+    "licensed_Enterprise_ORM": "BLOCKED",
+    "hardware_scanner": "NOT TESTED"
+  },
+  "boundary": "Native browser evidence is distinct from local Community adapters; no positive D stock posting claimed in staging.",
+  "evidence_directory": "output/quality-disassembly-20261206",
+  "ax_sha256": {
+    "D87-MO16560-native-movements-before-QC.txt": "c139e98dff6d99c31a90819ad48953046ccff669fd9a85b6bc9b218ed240f3e9",
+    "D87-MO16560-firstQCFAIL-secondPending.txt": "21a2374b16f9d345dd13a068b0684bbfd998c78c15338a1a06ef4814650dba61",
+    "D87-QC742-confirmed-FAIL.txt": "8714c0ba4ea87172ad193935bc8c2a7cfcd58f4964b7c75cf903573ff2277559",
+    "D87-QC743-confirmed-FAIL.txt": "6976cabbcf0c3b390edf2385736e68660a72991ab7bb99621ae37fabae6ff999",
+    "D87-picking43969-native-details.txt": "35f6e245c710fc6106607633f24f150e0c4026b76987751177f543197f235070",
+    "D87-lot2500-quants-Stock3-Q2-res0.txt": "48fa8087d76088248ea9520fdade4eac3216abb1b61b411dc877bddd8ab2a02a",
+    "D87-raw2495-after-Stock0-Q0-res0.txt": "9de358f8f0f0b7162f3350948dcccb98ac39434b305d561ae71e867387aa141a",
+    "D87-Alert115-mixed-plan-saved.txt": "108ca477734cbe2e5139a3447d7c3109c7a0b9123153db2f9c9323b8aefe279b",
+    "D87-plan-incomplete-composition-denied.txt": "82c047f36bfeff27345faef800e16b6a38b4e9acbb1ff577aaf44161efc17e7c",
+    "D87-ID318-real-SML316646-release316647.txt": "2ff43ef353180e0da34143c7ea52411757343a1ad683a0696240111253320e41",
+    "D87-ID322-FAIL-Q-no-release-no-terminal.txt": "55ceb0a883eb0c706090910e00c2f8a885461a76f21f1b47271c9bbd6c44d207",
+    "D87-CG01-scrap383-before.txt": "b83e3e26819529ab555a16df208aef322ff74a7d2a47e338fbce53ba3e458307",
+    "D87-CG01-scrap383-denied.txt": "15cf47c1275f5580ca1acd847dc403137d38c59d653b90e956cb5c773164b805",
+    "D87-final-scrap43937-exact-lot-precheck.txt": "e14842c4e71c16e47c37344b53b610bb519db6d465e569b2866011278285dee5",
+    "D87-final-scrap43937-denied.txt": "cf2e6074d0ac2f390b04f31723f530d2081b473ba54673113137af49cde5567d",
+    "D87-A-hold32-regression-readonly.txt": "b7139afcb50de077a695d8aa247e34cf517a4e9d71c776d298214a204e669e77",
+    "D87-user64-roles-readonly.txt": "ff78d1ffeaa01396e124f7372cafa662c6135c081a7aa7e0b40938ecd9c0d7ae"
+  }
+}
