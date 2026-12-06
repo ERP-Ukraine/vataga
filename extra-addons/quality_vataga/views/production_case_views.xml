@@ -146,13 +146,15 @@
         <field name="model">quality.production.disposition</field>
         <field name="inherit_id" ref="quality_vataga.production_disposition_form"/>
         <field name="arch" type="xml">
+            <xpath expr="/form/sheet/group[field[@name='product_id']]" position="inside">
+                <field name="accepted_deviation_qty" invisible="not accepted_deviation_qty"/>
+            </xpath>
             <xpath expr="/form/sheet/group[field[@name='product_id']]" position="after">
-                <group string="Сповіщення та обробка залишку" invisible="not production_case_ids"
+                <group string="Сповіщення та обробка залишку" invisible="not production_case_ids and not residual_operation_ids"
                        groups="quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor">
                     <field name="production_case_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="name"/><field name="production_case_status"/></tree>
                     </field>
-                    <field name="accepted_deviation_qty" invisible="not accepted_deviation_qty"/>
                     <field name="residual_operation_ids" readonly="1" nolabel="1" invisible="not residual_operation_ids">
                         <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/><field name="release_move_id"/>
                             <field name="executed_by_id"/><field name="executed_at"/></tree>
