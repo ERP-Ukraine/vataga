@@ -1,0 +1,161 @@
+{
+  "version": "17.0.2.88",
+  "date": "2026-12-07",
+  "backend": "iab",
+  "user_id": 64,
+  "code_commit": "4c101f34fd89787885577131db36aa2916907472",
+  "deployment": {
+    "run": 47736338964,
+    "number": 557,
+    "job": 146357154378,
+    "status": "SUCCESS",
+    "erp_build": 4087,
+    "erp_status": "running"
+  },
+  "apps_upgrade": {
+    "module": "quality_vataga",
+    "calls": 1,
+    "installed_version": "17.0.2.88",
+    "proof": "D88_INSTALLED_MODULE.csv"
+  },
+  "rights_changed": false,
+  "new_users": false,
+  "master_group_present": false,
+  "executor_group_present": false,
+  "documents": {
+    "production": 16563,
+    "production_name": "CAB/MO/05357",
+    "product": 12136,
+    "lot": 2505,
+    "lot_name": "0000290",
+    "qc": [
+      748,
+      749
+    ],
+    "original_states": [
+      "fail",
+      "fail"
+    ],
+    "qcp": [
+      112,
+      113
+    ],
+    "unit_ids": [
+      323,
+      324,
+      325,
+      326,
+      327
+    ],
+    "good_unit_ids": [
+      323,
+      324,
+      325
+    ],
+    "held_unit_ids": [
+      326,
+      327
+    ],
+    "actual_raw_line": 316655,
+    "actual_fg_line": 316654,
+    "disposition": 55,
+    "release_picking": 43972,
+    "release_line": 316657,
+    "alert": 116
+  },
+  "final_stock": {
+    "fg_made": 5,
+    "fg_released": 3,
+    "fg_quarantine": 2,
+    "fg_reserved": 0,
+    "fg_scrapped": 0,
+    "fg_unbuilt": 0,
+    "raw_product": 12149,
+    "raw_lot": 2501,
+    "raw_consumed": 5,
+    "raw_on_hand": 0,
+    "new_product": 12150,
+    "new_lot": 2502,
+    "new_on_hand": 2,
+    "new_reserved": 0,
+    "repair_posted": false
+  },
+  "replacement_plan": {
+    "prepared": "PASS",
+    "approved": "BLOCKED",
+    "executed": "BLOCKED",
+    "master": 124,
+    "executor": 125,
+    "fg_unit": 326,
+    "old_sml": 316655,
+    "old_qty": 1,
+    "new_qty": 1,
+    "explicit_analog_reason": true,
+    "stock_effect_of_preparation": 0
+  },
+  "checks": {
+    "native_version": "PASS",
+    "native_manufacturing_actual_consumption": "PASS",
+    "pending_all_QCP_gate": "PASS",
+    "same_IDs_reverse_order_second_QCP": "PASS",
+    "fake_PASS_denied": "PASS",
+    "auto_alert_deduplicated_two_QC": "PASS",
+    "native_partial_release_details_quants": "PASS",
+    "exact_replacement_plan_saved": "PASS",
+    "missing_analog_reason_server_denied": "PASS",
+    "remove6_consumed5_server_denied": "PASS",
+    "C_G01_workorder_only_scrap383": "PASS",
+    "final_scrap_return43937": "PASS",
+    "A_Repair_and_mixed_D_history_readonly": "PASS",
+    "native_valuation_read": "PASS",
+    "ordinary_confirm_execute_different_browser_users": "BLOCKED",
+    "critical_MRB_multiple_votes": "BLOCKED",
+    "native_replacement_post_QC_scrap_unbuild_browser": "BLOCKED",
+    "positive_replacement_valuation_browser": "BLOCKED",
+    "licensed_Enterprise_ORM": "BLOCKED",
+    "hardware_scanner": "NOT TESTED"
+  },
+  "test_preparation_failures": [
+    {
+      "production": 16561,
+      "state": "cancel",
+      "reason": "wrong source selection; no production posted"
+    },
+    {
+      "production": 16562,
+      "state": "done / QC pending / quarantine",
+      "reason": "operator omitted picked raw; consumed0. INVALID replacement fixture, excluded; audit note posted. Correct replacement acceptance uses16563."
+    },
+    {
+      "reason": "two native CAB/Stock locations161/362 share name; receipt RAW6 was in362. Explicit own test transfer43971 moved5 lot2501 within same CAB root160 to161, no cross-warehouse action; later native consumption succeeded."
+    }
+  ],
+  "valuation_boundary": "Staging receipt and actual MO have native value0. Local +12/-16/-12/+16 assertions are not staging values. Replacement value cannot be accepted without authorized C execution.",
+  "proof_directory": "output/quality-replacement-20261207",
+  "proof_sha256": {
+    "D88-MO16563-native-posted-SML-before-QC.txt": "7e792f44ff2d8a169e13486027a77b05eba0892e15fb9c46263a214bba04e471",
+    "D88-QC748-confirmed-FAIL.txt": "8fc4b18d46c56fc50049e4b2034a175d3e25389ea11a8b15ed04fc76ec0693eb",
+    "D88-QC748-fake-PASS-denied.txt": "703aacfa4dd8d2192a499df276122dae50d9a62f5e7c009271fe0a30be30a296",
+    "D88-QC749-matrix-reversed-before-confirm.txt": "9683dcb63c53b0d55dcce59e7ca2a205db85b2c65a1b3216c8421d56ab28060a",
+    "D88-QC749-confirmed-FAIL.txt": "ff7f08fda4107a735e46645169fcbdecf624ca92bdc73dbf9bcb50d15d849e90",
+    "D88-MO16563-pending-secondQC-holds-release.txt": "da3ecb3b3b9cbe288f4279aee1c84dd7498ec45c837acf157580852c46380cba",
+    "D88-release43972-standard-details.txt": "af9d2d823a406f967d1fe11a3c5a23bc32e3078dbf399430b2a944ce392a8fec",
+    "D88-lot2505-quants-Stock3-Q2-res0.txt": "b3a84721c35379b5c5dd5f61ea170ff758319a92fcc4f6d41bca947fc05103a5",
+    "D88-Alert116-valid-exact-plan-saved.txt": "569cffe25753c6b465854bf361f21da51e73ef13118da25c94a2dbc07a4c3da1",
+    "D88-plan-analog-without-reason-server-denied.txt": "11e1c534587a95184cff3a65690085abf77a560715f2d25e794dfd695e9d2bfd",
+    "D88-plan-remove6-consumed5-server-denied.txt": "300d9ea78836af149503a0c7d3d22bc8fa1d6c95d97cdb1e7dd3cde127b81119",
+    "D88-user64-C-roles-readonly.txt": "1172d3aae02dec5c489ff68f6d4e70f5b1d492b1ac005bad09d02e91f01ca8ca",
+    "D88-ID326-FAIL-held-source316654-no-release.txt": "53716a47c35bc59d447ff65b2232474518a9ed080a16d9442b38b9b1e0d8b307",
+    "D88-ID323-PASS-source316654-release316657.txt": "d2a37c554297a554db51bc096c4146fa141a242f1ec9742d7ee990343fc130bd",
+    "D88-ALT8-after-plan-Stock2-res0.txt": "93968dc755ad7769cdc0413241044b02fa06911c6270b0d0e4cd3ad9a6b02fc9",
+    "D88-CG01-scrap383-server-denied.txt": "bdc7958e40a7314a0bda7d248927b75579356f9a1bd523738935762811dda33c",
+    "D88-final-scrap-return43937-server-denied.txt": "9c798b317d0063616f42b29c57f948e1b36471700f6fdf4140e2dcbf4e8530c8",
+    "D88-A-native-repair387-readonly.txt": "24e5a231ecf44b86bc435f2790f62c5be0195cc43229ea591cfb16cde28702b6",
+    "D88-old-Alert115-readonly.txt": "4e7336c8a56fb6fb473ff3d0df89ade5afab386682fb6a23a143b6a4d534be36",
+    "D88-MO16563-native-valuation.txt": "a11d266842c5b1ad70eb62c794fc6777b71f67c745cef735afd58db1d8ae691c",
+    "D88-transfer43971-done.txt": "994e49c56c661a2ea80ca48f5a6b25011d35eb91f489a2996ae0cd8f803feb27",
+    "D88-relocate43971-source-location-proof.txt": "e4024ed5f1063094945e2d51ddf0bddd019bfc1712e458fb1baba120942e37f5",
+    "D88-relocate43971-destination-location-proof.txt": "7ea57b201a89fc3af7bb92a8ca980697672a2913327856ed52fb289861740a1a",
+    "D88-MO16562-invalid-fixture-audit-note.txt": "908fe354918a53f83ba0ea3845a4c880f52c32fd260470a9dd7ab3488314a0d2"
+  }
+}
