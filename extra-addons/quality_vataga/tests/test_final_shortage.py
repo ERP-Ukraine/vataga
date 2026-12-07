@@ -5,6 +5,8 @@ from odoo.tests import tagged
 from .test_incoming_disposition import TestIncomingDisposition
 from .test_incoming_stock import IncomingStockFixture
 from uuid import uuid4
+from unittest.mock import patch
+from psycopg2.errors import SerializationFailure
 
 
 @tagged('post_install', '-at_install', 'final_shortage')
@@ -155,3 +157,58 @@ class TestFinalShortage(IncomingStockFixture):
         claim = self._claim(hold)
         claim.action_execute()
         self.assertEqual(claim.operation_id.scrap_id.quality_shortage_evidence['status'], 'consignment')
+
+    def test_activity_exception_preserves_scrap_and_allows_notification_only_retry(self):
+        self._demand(5)
+        with patch.object(type(self.env['mail.activity']), 'create', side_effect=UserError('AQC notification failure')):
+            scrap, hold = self._scrap()
+        self.assertEqual(scrap.state, 'done')
+        self.assertEqual(len(scrap.move_ids), 1)
+        self.assertEqual(self._quantity(hold.location_id), 3)
+        self.assertEqual(scrap.quality_shortage_evidence['status'], 'notification_error')
+        self.assertTrue(scrap.quality_shortage_retry)
+        scrap.action_quality_shortage_retry()
+        self.assertEqual(scrap.quality_shortage_evidence['status'], 'notified')
+        self.assertEqual(len(scrap.move_ids), 1)
+        self.assertEqual(self._quantity(hold.location_id), 3)
+
+    def test_activity_sql_failure_rolls_back_partial_activity_only(self):
+        self._demand(5)
+        Activity = type(self.env['mail.activity'])
+        original = Activity.create
+        def broken_create(records, values):
+            original(records, values)
+            records.env.cr.execute('SELECT 1 / 0')
+        with patch.object(Activity, 'create', broken_create):
+            scrap, hold = self._scrap()
+        self.assertEqual(scrap.state, 'done')
+        self.assertEqual(self._quantity(hold.location_id), 3)
+        self.assertEqual(scrap.quality_shortage_evidence['status'], 'notification_error')
+        self.assertFalse(self.env['mail.activity'].search([
+            ('res_model', '=', 'product.product'), ('res_id', '=', self.product.id)]))
+        scrap.action_quality_shortage_retry()
+        self.assertEqual(scrap.quality_shortage_evidence['status'], 'notified')
+        self.assertEqual(len(scrap.move_ids), 1)
+
+    def test_notification_serialization_failure_keeps_native_transaction_retry(self):
+        self._demand(5)
+        with self.assertRaises(SerializationFailure), self.env.cr.savepoint():
+            with patch.object(type(self.env['mail.activity']), 'create', side_effect=SerializationFailure()):
+                self._scrap()
+
+    def test_activity_update_failure_preserves_existing_task_and_new_scrap(self):
+        self._demand(5)
+        first, _hold = self._scrap()
+        activity = self.env['mail.activity'].browse(first.quality_shortage_evidence['activity_id'])
+        original_note = activity.note
+        with patch.object(type(activity), 'write', side_effect=UserError('AQC activity update failure')):
+            second, hold = self._scrap()
+        self.assertEqual(second.state, 'done')
+        self.assertEqual(self._quantity(hold.location_id), 6)  # Two receipt5 - two scrap2
+        self.assertEqual(activity.note, original_note)
+        self.assertEqual(second.quality_shortage_evidence['status'], 'notification_error')
+        self.assertNotIn('Непокритий дефіцит: 0', second.quality_shortage_summary)
+        second.action_quality_shortage_retry()
+        self.assertEqual(second.quality_shortage_evidence['activity_id'], activity.id)
+        self.assertIn(second.name, activity.note)
+        self.assertEqual(len(second.move_ids), 1)

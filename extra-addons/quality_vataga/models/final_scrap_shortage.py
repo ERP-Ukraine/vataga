@@ -3,7 +3,10 @@
 The JSON is an event receipt, not a quantity ledger. Stock, purchase pipeline
 and Buy/Make rules remain owned by Odoo. No historical scrap is backfilled.
 """
+import logging
+
 from markupsafe import Markup
+from psycopg2 import OperationalError
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -15,6 +18,7 @@ from .production_case_repair import repair_context
 
 _TOKEN = object()
 _KEY = 'quality_vataga_shortage_receipt'
+_logger = logging.getLogger(__name__)
 
 
 def _audit_context(env):
@@ -35,14 +39,15 @@ class FinalScrapShortage(models.Model):
         labels = {'covered': _('Непокритого дефіциту немає.'),
                   'notified': _('Відповідальному закупівельнику призначено дію.'),
                   'configuration': _('Налаштуйте відповідального за товар: активний користувач із правами закупівель та доступом до компанії.'),
+                  'notification_error': _('Списання виконано. Не вдалося перевірити дефіцит або повідомити закупівельника; повторіть перевірку без повторного списання.'),
                   'consignment': _('Власність постачальника: поповнення власних запасів не ініціюється.')}
         for scrap in self:
             data = scrap.quality_shortage_evidence or {}
-            scrap.quality_shortage_retry = data.get('status') == 'configuration'
+            scrap.quality_shortage_retry = data.get('status') in ('configuration', 'notification_error')
             scrap.quality_shortage_summary = (labels.get(data.get('status'), '') +
                 (_('\nНепокритий дефіцит: %(shortage)s %(uom)s. Прогноз: %(forecast)s; закупівлі в роботі: %(pipeline)s.',
                    shortage=data.get('shortage', 0), uom=scrap.product_id.uom_id.name,
-                   forecast=data.get('forecast', 0), pipeline=data.get('pipeline', 0)) if data else ''))
+                   forecast=data.get('forecast', 0), pipeline=data.get('pipeline', 0)) if 'forecast' in data else ''))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -77,7 +82,7 @@ class FinalScrapShortage(models.Model):
         new = self.filtered(lambda row: row.state != 'done')
         result = super().do_scrap()
         for scrap in new.filtered(lambda row: row.state == 'done').sorted('id'):
-            scrap._quality_notify_shortage()
+            scrap._quality_try_notify_shortage()
         return result
 
     def action_quality_shortage_retry(self):
@@ -87,9 +92,28 @@ class FinalScrapShortage(models.Model):
         if not self.env.user.has_group('stock.group_stock_user'):
             raise AccessError(_('Потрібні права працівника складу.'))
         if self.state != 'done' or not self.quality_shortage_retry:
-            raise UserError(_('Повторна перевірка доступна лише після налаштування відповідального за проведене списання.'))
-        self._quality_notify_shortage()
+            raise UserError(_('Повторна перевірка доступна лише для проведеного списання з невдалим повідомленням або неналаштованим відповідальним.'))
+        self._quality_try_notify_shortage()
         return True
+
+    def _quality_try_notify_shortage(self):
+        self.ensure_one()
+        # Flush the valid stock operation outside the notification savepoint:
+        # stock errors must still abort. A failed activity must not undo Stock.
+        self.env.flush_all()
+        try:
+            with self.env.cr.savepoint():
+                self._quality_notify_shortage()
+        except OperationalError:
+            # Serialization/deadlock/connection failures belong to Odoo's
+            # transaction retry, not to a successful notification receipt.
+            raise
+        except Exception:
+            _logger.exception('Quality shortage notification failed for scrap %s', self.id)
+            self.with_context(_audit_context(self.env)).write({'quality_shortage_evidence': {
+                'status': 'notification_error', 'scrap_id': self.id,
+                'checked_at': fields.Datetime.to_string(fields.Datetime.now()),
+            }})
 
     def _quality_notify_shortage(self):
         self.ensure_one()
@@ -104,7 +128,7 @@ class FinalScrapShortage(models.Model):
         product.flush_recordset(['write_date'])
         self.invalidate_recordset(['quality_shortage_evidence'])
         previous = self.quality_shortage_evidence or {}
-        if previous and previous.get('status') != 'configuration':
+        if previous and previous.get('status') not in ('configuration', 'notification_error'):
             return
         eligible = self.env['stock.location'].sudo().search([
             ('id', 'child_of', warehouse.view_location_id.id), ('usage', '=', 'internal'),
