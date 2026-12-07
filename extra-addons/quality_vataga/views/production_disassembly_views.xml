@@ -32,10 +32,10 @@
                         groups="mrp.group_mrp_user" invisible="not quality_disassembly_can_prepare"/>
             </xpath>
             <xpath expr="//field[@name='production_case_proposal']/.." position="after">
-                <group name="quality_residual_plan" string="Списання та розбирання" col="1" colspan="2" invisible="decision_type != 'unbuild'">
-                <field name="quality_disassembly_plan_text" readonly="1" nolabel="1" invisible="not quality_disassembly_plan_text"/>
+                <group name="quality_residual_plan" string="Списання та розбирання" col="2" colspan="2" invisible="decision_type != 'unbuild'">
+                <field name="quality_disassembly_plan_text" readonly="1" nolabel="1" colspan="2" invisible="not quality_disassembly_plan_text"/>
                 <button name="action_prepare_disassembly_plan" type="object"
-                        string="План списання та фактичний склад"
+                        string="План списання та фактичний склад" colspan="2"
                         invisible="not production_case_can_prepare or decision_type != 'unbuild'"/>
                 </group>
             </xpath>

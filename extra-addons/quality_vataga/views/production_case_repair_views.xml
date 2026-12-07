@@ -13,10 +13,10 @@
                     invisible="not production_c_repair_ids" groups="stock.group_stock_user"/>
             </xpath>
             <xpath expr="//field[@name='production_case_proposal']/.." position="after">
-                <group name="quality_replacement_plan" string="Заміна компонентів" col="1" colspan="2" invisible="decision_type != 'repair'">
-                <button name="action_prepare_component_replacement" type="object" string="План заміни компонентів"
+                <group name="quality_replacement_plan" string="Заміна компонентів" col="2" colspan="2" invisible="decision_type != 'repair'">
+                <button name="action_prepare_component_replacement" type="object" string="План заміни компонентів" colspan="2"
                     invisible="not production_case_can_prepare or decision_type != 'repair'"/>
-                <field name="quality_replacement_text" readonly="1" nolabel="1" invisible="not quality_replacement_text"/>
+                <field name="quality_replacement_text" readonly="1" nolabel="1" colspan="2" invisible="not quality_replacement_text"/>
                 </group>
             </xpath>
             <xpath expr="//field[@name='production_decision_ids']" position="before">
