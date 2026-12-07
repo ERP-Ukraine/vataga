@@ -120,6 +120,7 @@
                             confirm="Прийняти лише погоджені фізичні ID з карантину? Первинний QC FAIL зберігається."
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'accept_as_is'"/>
                     <field name="board_transfer_id" readonly="1" invisible="not board_transfer_id"/>
+                    <details><summary>Історія рішень, первинні перевірки та складські документи</summary>
                     <field name="production_decision_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="recorded_at" string="Дата"/><field name="event" string="Подія"/><field name="route" string="Маршрут"/>
                             <field name="actor_id" string="Виконав дію"/><field name="master_id" string="Майстер"/>
@@ -128,12 +129,13 @@
                     <separator string="Первинні QC — результати збережено"/>
                     <field name="production_case_check_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="name"/><field name="workorder_id"/>
-                            <field name="automatic_sample_lot_id"/><field name="automatic_sample_count"/><field name="quality_state"/></tree>
+                            <field name="automatic_sample_lot_id" string="Партія / серійний номер"/><field name="automatic_sample_count" string="Кількість зразків"/><field name="quality_state"/></tree>
                     </field>
                     <field name="production_residual_operation_ids" readonly="1" nolabel="1" invisible="not production_residual_operation_ids">
                         <tree create="0" delete="0"><field name="quantity"/><field name="scrap_id"/><field name="release_move_id"/>
                             <field name="executed_by_id"/><field name="executed_at"/></tree>
                     </field>
+                    </details>
                     <details groups="base.group_system"><summary>Зафіксовані докази FAIL</summary>
                         <field name="production_case_evidence_text" readonly="1" nolabel="1"/>
                     </details>

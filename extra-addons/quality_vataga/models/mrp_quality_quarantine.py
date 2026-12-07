@@ -31,7 +31,7 @@ class MrpProduction(models.Model):
         ('pass', 'Контроль якості пройдено'),
         ('fail', 'Контроль якості не пройдено'),
         ('accepted', 'Прийнято рішенням Технічної ради'),
-    ], compute='_compute_quality_quarantine_status', compute_sudo=True)
+    ], string='Результат контролю якості', compute='_compute_quality_quarantine_status', compute_sudo=True)
 
     @api.model_create_multi
     def create(self, vals_list):

@@ -681,5 +681,5 @@ class ReplacementScrap(models.Model):
 
     def do_replenish(self, values=False):
         if self.quality_replacement_source_id:
-            raise UserError(_('Заміна не створює автоматичних закупівель; етап E не ввімкнений.'))
+            raise UserError(_('Заміна не створює автоматичних закупівель. Непокритий дефіцит повідомляється відповідальному закупівельнику після остаточного списання.'))
         return super().do_replenish(values=values)

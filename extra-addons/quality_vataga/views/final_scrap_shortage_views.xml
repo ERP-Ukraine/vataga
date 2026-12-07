@@ -1,0 +1,18 @@
+<odoo>
+    <record id="quality_final_scrap_shortage_form" model="ir.ui.view">
+        <field name="name">stock.scrap.quality.shortage</field>
+        <field name="model">stock.scrap</field>
+        <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_shortage_retry" invisible="1"/>
+                <button name="action_quality_shortage_retry" type="object" string="Перевірити дефіцит" groups="stock.group_stock_user" invisible="not quality_shortage_retry"/>
+            </xpath>
+            <xpath expr="//sheet/group" position="after">
+                <group string="Поповнення після остаточного списання" invisible="not quality_shortage_summary">
+                    <field name="quality_shortage_summary" nolabel="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

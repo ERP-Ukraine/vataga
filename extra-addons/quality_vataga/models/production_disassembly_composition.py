@@ -203,7 +203,7 @@ class DisassemblyComposition(models.Model):
             try:
                 plan_component_recovery(raw, compositions, sorted(pool - selected))
             except (ValueError, TypeError, KeyError) as error:
-                raise UserError(_('Фактичний склад не покриває реальне споживання: %s', str(error))) from error
+                raise UserError(_('Фактичний склад не покриває реальне споживання. Перевірте кількість, партії та відповідність компонентів кожному фізичному виробу у плані.')) from error
             for scope in scopes:
                 scope['d_plan'] = deepcopy(plan)
                 scope['d_scrap_unit_ids'] = sorted(selected & set(scope.get('held_unit_ids', [])))
