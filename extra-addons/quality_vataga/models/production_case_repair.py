@@ -2,7 +2,8 @@
 
 One native Repair per physical identity preserves Odoo's single lot/SN source
 and gives each completed self-move an unambiguous inspection source. No A hold,
-receipt, replacement component or new identity is created.
+receipt or new identity is created. Component Add/Remove remains denied unless
+the narrow replacement extension proves an explicit C-approved plan.
 """
 from math import isclose
 
@@ -240,7 +241,7 @@ class CRepairOrder(models.Model):
                     or repair.product_id != unit.product_id or repair.lot_id != unit.lot_id
                     or repair.company_id != unit.company_id or repair.company_id != case.company_id
                     or repair.location_id != source.location_dest_id or not repair.location_id.quality_quarantine
-                    or repair.location_id.warehouse_id.code != 'CAB' or repair.move_ids
+                    or repair.location_id.warehouse_id.code != 'CAB' or not repair._c_parts_valid()
                     or repair.quality_incoming_disposition_id or repair.picking_id or repair.sale_order_id
                     or repair.sale_order_line_id or repair.user_id != decision.executor_id
                     or not repair.quality_c_point_ids):
@@ -248,12 +249,23 @@ class CRepairOrder(models.Model):
             if live:
                 unit._lock_stock_identity()
                 own = self.env['stock.move.line'].sudo().search([
-                    ('move_id.repair_id', '=', repair.id), ('state', 'not in', ['done', 'cancel']), ('quantity', '>', 0)])
+                    ('move_id.repair_id', '=', repair.id), ('move_id.repair_line_type', '=', False),
+                    ('state', 'not in', ['done', 'cancel']), ('quantity', '>', 0)])
                 if own and (not repair_internal(self.env) or len(own) != 1 or own.quality_unit_ids != unit):
                     raise UserError(_('Є неочікуваний підбір фізичного ID ремонту.'))
                 if (unit.state != 'active' or unit._current_stock_line() != source
                         or unit.id not in prove_unit_quarantine(self.env, source, reservation_lines=own)['held_unit_ids']):
                     raise UserError(_('Фізичний ID ремонту відсутній у доведеному карантині.'))
+
+    def _c_parts_valid(self):
+        """Only a separately validated replacement plan may supply native parts."""
+        return not self.move_ids
+
+    def _c_allow_part_create(self, values):
+        return False
+
+    def _c_validate_part_move(self, move):
+        raise AccessError(_('Компоненти дозволені лише за погодженим планом заміни.'))
 
     def _c_actor(self):
         for repair in self.sorted('id'):
@@ -366,14 +378,17 @@ class CRepairOrder(models.Model):
         self.message_post(body=_('Створено нові обов’язкові QC конкретного ID; виріб залишається у карантині.'))
         return root
 
+    def _c_can_cancel_before_posting(self):
+        return self.state in ('draft', 'confirmed', 'cancel') and not self.move_id and not self.quality_c_check_id
+
     def action_repair_cancel(self):
         managed = self._c_managed()
-        if managed and any(row.state not in ('draft', 'confirmed', 'cancel') or row.move_id or row.quality_c_check_id for row in managed):
+        if managed and any(not row._c_can_cancel_before_posting() for row in managed):
             raise UserError(_('Скасувати можна лише нерозпочатий ремонт C без рухів і нового QC.'))
         for repair in managed:
             siblings = repair.quality_c_alert_id.production_c_repair_ids.filtered(
                 lambda row: row.quality_c_decision_id == repair.quality_c_decision_id)
-            if any(row.state not in ('draft', 'confirmed', 'cancel') or row.move_id or row.quality_c_check_id for row in siblings):
+            if any(not row._c_can_cancel_before_posting() for row in siblings):
                 raise UserError(_('Частину цього рішення вже розпочато. Завершіть ремонт і повторний QC; скасування не може залишити інші ID без маршруту C.'))
         return super(CRepairOrder, self.with_context(repair_context(self.env)) if managed else self).action_repair_cancel()
 
@@ -436,14 +451,22 @@ class CRepairMove(models.Model):
         for vals in vals_list:
             repair = self.env['repair.order'].browse(vals.get('repair_id', self.env.context.get('default_repair_id')))
             if repair.quality_c_decision_id:
-                if not repair_internal(self.env) or vals.get('repair_line_type'):
+                if not repair_internal(self.env):
                     raise AccessError(_('У ремонті C цього етапу дозволено лише штатний рух самого виробу.'))
+                if vals.get('repair_line_type'):
+                    if not repair._c_allow_part_create(vals):
+                        raise AccessError(_('Компоненти дозволені лише за погодженим планом заміни.'))
+                    continue
                 managed = True
                 for command in vals.get('move_line_ids', []):
                     if command[0] != Command.CREATE:
                         raise AccessError(_('Потрібна нова штатна строка фактичного ремонту.'))
                     command[2]['quality_unit_ids'] = [Command.set(repair.quality_c_unit_id.ids)]
-        return super(CRepairMove, self.with_context(unit_allocation_context(self.env, quarantine=True)) if managed else self).create(vals_list)
+        if managed:
+            from .production_unit_stock import unit_posting_context
+            return super(CRepairMove, self.with_context(unit_posting_context(
+                self.with_context(unit_allocation_context(self.env, quarantine=True)).env))).create(vals_list)
+        return super().create(vals_list)
 
     def write(self, vals):
         target = self.env['repair.order'].browse(vals.get('repair_id'))
@@ -461,6 +484,9 @@ class CRepairMove(models.Model):
         for move in managed:
             repair = move.repair_id
             repair._c_actor()
+            if move.repair_line_type:
+                repair._c_validate_part_move(move)
+                continue
             lines = move.move_line_ids.filtered('quantity')
             if (move.repair_line_type or len(lines) != 1 or lines.quality_unit_ids != repair.quality_c_unit_id
                     or move.product_id != repair.product_id or move.company_id != repair.company_id

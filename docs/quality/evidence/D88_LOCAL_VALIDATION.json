@@ -1,0 +1,169 @@
+{
+  "version": "17.0.2.88",
+  "date": "2026-12-07",
+  "base": "e00b87ca2",
+  "clean": {
+    "status": "PASS",
+    "tests": 298,
+    "origin": "EMPTY"
+  },
+  "upgrade": {
+    "status": "PASS",
+    "tests": 298,
+    "origin": "quality_disassembly87_release_clean"
+  },
+  "new_tests_in_full_runs": 12,
+  "pure": {
+    "status": "PASS",
+    "tests": 104
+  },
+  "concurrent": {
+    "status": "PASS",
+    "scenarios": 90,
+    "baseline": 84,
+    "new": 6
+  },
+  "new_races": [
+    {
+      "mode": "confirm",
+      "status": "PASS",
+      "attempts": [
+        {
+          "ok": true,
+          "result": true
+        },
+        {
+          "ok": true,
+          "result": true
+        }
+      ],
+      "repairs": [
+        167,
+        167
+      ]
+    },
+    {
+      "mode": "done",
+      "status": "PASS",
+      "attempts": [
+        {
+          "ok": true,
+          "result": true
+        },
+        {
+          "ok": true,
+          "result": true
+        }
+      ],
+      "repairs": [
+        169,
+        169
+      ]
+    },
+    {
+      "mode": "scrap",
+      "status": "PASS",
+      "attempts": [
+        {
+          "ok": true,
+          "result": true
+        },
+        {
+          "ok": true,
+          "result": true
+        }
+      ],
+      "repairs": [
+        171,
+        171
+      ]
+    },
+    {
+      "mode": "same_new_part",
+      "status": "PASS",
+      "attempts": [
+        {
+          "ok": true,
+          "result": true
+        },
+        {
+          "ok": false,
+          "error": "Фізичний виріб уже відібрано для іншого складського рядка."
+        }
+      ],
+      "repairs": [
+        173,
+        175
+      ]
+    },
+    {
+      "mode": "cancel_vs_done",
+      "status": "PASS",
+      "attempts": [
+        {
+          "ok": true,
+          "result": true
+        },
+        {
+          "ok": false,
+          "error": "Спочатку фактично розпочніть підтверджений ремонт C."
+        }
+      ],
+      "repairs": [
+        177,
+        177
+      ]
+    }
+  ],
+  "shared_raw_budget": {
+    "status": "PASS",
+    "mode": "two_continuations_shared_actual_consumption",
+    "attempts": [
+      {
+        "ok": true
+      },
+      {
+        "ok": false,
+        "error": "Компонент уже повернуто: зняття перевищує фактичне споживання."
+      }
+    ],
+    "original_consumed": 2,
+    "removed": 2,
+    "new_stock": 2.0,
+    "new_reserved": 0.0,
+    "final_states": [
+      "done",
+      "cancel"
+    ]
+  },
+  "source_sha256": {
+    "models/production_component_replacement.py": "b710558a6414e016ef3a16e31679edfddf884e8a729e76e5684b2bb24c010ee3",
+    "models/production_case_repair.py": "a1e596836b93895fbe0e402a8f88d3fbd8a3fc65b95d84a039b8810b88d0a183",
+    "models/production_disassembly_composition.py": "b01bb9b3f852dbdafd7ab133d2f4e5b2319c3a6714c19ff03fcffe15457eee5e",
+    "models/production_disassembly_stock.py": "c52ddc32a65a9a228e15ed68364b52ef11751a0600b66546b77838c424f55280",
+    "__manifest__.py": "980a24cf9fb8b6e001ff219d441dc9ab07e2a7e071947ed9397616b08cafa0e0",
+    "views/production_case_repair_views.xml": "245820e35da018e0107f5cbc101c51540e925f9682bc3bec9ede13ba8885d3b6",
+    "security/ir.model.access.csv": "7772b1bde7caa5d1cc0cb5ec68bf02962a826cc8b4812d1357c820c36cdeabd4",
+    "tests/test_component_replacement.py": "789c0f3716efbdffea2e4c99b1fc52c91febe25c1e9f7393155f55fa3e3889f8"
+  },
+  "evidence_sha256": {
+    "review-clean88.log": "ff3f28aebaea8f1e1a62392e267b6fe5a30713e06ecf7e6ee81def06d44eec6b",
+    "review-upgrade88.log": "021ac202bab45d9528bf3ebbcd79719999a6dacc5a7e71c3312d98a81674a540",
+    "pure88.log": "5d5e0a23e514cf455761d16c93b43770dd47d76ea1022ae13d0caf38205a5f8a",
+    "regression-races88.log": "84b1ac0af242dcfe544c4a3ed3c69d70b3e5b082b9ae313561afb11902ca6376",
+    "replacement88-races.json": "327e7e239eadcf3005c5f8052408d4109e0e983efb896bef1e11b4c8fff857c4",
+    "replacement88-shared-budget.json": "884b335134591e036895c3ae1e704874311636233a028982aa2a579ca3c8e492",
+    "source88-hashes.json": "d455d64addbcf555611452f6ef182e54e770031834e68a77a8893b293f315507",
+    "quality_replacement88_review_clean-created.txt": "20b7903de62563dabb436c11aae6dccf249f4f255ff093c4fb6ca2a84449d815",
+    "quality_replacement88_review_upgrade-created.txt": "c71922c0844ecd613ef3b592bcaca712eb8997eab5057df122b85a514671bfbd"
+  },
+  "native_local": [
+    "PostgreSQL",
+    "stock",
+    "mrp",
+    "repair",
+    "stock_account"
+  ],
+  "enterprise_base": "DECLARED by local contract adapter; licensed EE ORM acceptance BLOCKED",
+  "boundary": "Local actors are not authorized browser sessions; staging valuation is reported separately."
+}

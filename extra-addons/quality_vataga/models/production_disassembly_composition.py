@@ -59,18 +59,24 @@ def composition_sources(production):
     children = production.env['quality.production.unit']
     for stage in stages:
         children |= stage._quality_scope_units()
+    repairs = production.env['repair.order'].sudo().search([
+        ('quality_c_unit_id', 'in', children.ids), ('state', '=', 'done')])
+    lines |= repairs.move_ids.filtered(lambda move: move.repair_line_type == 'add' and move.state == 'done').move_line_ids
     return stages, lines.sorted('id'), children.sorted('id')
 
 
 def recovery_evidence(production, manual=()):
     stages, lines, children = composition_sources(production)
+    from .production_component_replacement import removed_sources, current_component_ids, line_children
+    removed, removed_ids = removed_sources(lines)
     piece = production.env.ref('uom.product_uom_unit')
     raw = [dict(id=line.id, production_id=production.id, company_id=line.company_id.id,
         product_id=line.product_id.id, uom_id=line.product_id.uom_id.id,
-        quantity=line.quantity_product_uom, state=line.state, tracking=line.product_id.tracking,
-        lot_id=line.lot_id.id, unit_ids=line.quality_unit_ids.ids,
+        quantity=line.quantity_product_uom - removed[line.id], state=line.state, tracking=line.product_id.tracking,
+        lot_id=line.lot_id.id, unit_ids=(line.quality_unit_ids - removed_ids).ids,
         unit_quantity=(piece._compute_quantity(1, line.product_id.uom_id, round=False)
-            if line.quality_unit_ids or line.product_id.tracking == 'serial' else 1)) for line in lines]
+            if line.quality_unit_ids or line.product_id.tracking == 'serial' else 1)) for line in lines
+        if line.quantity_product_uom - removed[line.id] > 1e-9]
     explicit = {}
     for row in manual:
         key = (row['unit_id'], row['raw_line_id'])
@@ -81,7 +87,7 @@ def recovery_evidence(production, manual=()):
     for child in children:
         components = []
         for line in lines:
-            parents = child.parent_ids & line.quality_unit_ids
+            parents = current_component_ids(child) & line.quality_unit_ids
             if line.quality_unit_ids:
                 quantity = piece._compute_quantity(len(parents), line.product_id.uom_id, round=False)
                 if (child.id, line.id) in explicit:
@@ -89,12 +95,12 @@ def recovery_evidence(production, manual=()):
             else:
                 quantity = explicit.pop((child.id, line.id), 0)
                 # A single actual output, without byproducts, has no allocation ambiguity.
-                stage_children = line.move_id.raw_material_production_id._quality_scope_units()
+                stage_children = line_children(line)
                 if not quantity and stage_children == child:
-                    quantity = line.quantity_product_uom
+                    quantity = line.quantity_product_uom - removed[line.id]
                 if quantity and child not in stage_children:
                     raise UserError(_('Матеріал не споживався операцією цього фізичного виробу.'))
-            if quantity:
+            if quantity and line.quantity_product_uom - removed[line.id] > 1e-9:
                 if (not isinstance(quantity, (int, float)) or isinstance(quantity, bool) or not isfinite(quantity) or quantity <= 0
                         or not isclose(quantity / line.product_id.uom_id.rounding,
                             round(quantity / line.product_id.uom_id.rounding), abs_tol=1e-9)):
@@ -297,9 +303,10 @@ class DisassemblyPlan(models.TransientModel):
         if 'line_ids' in names:
             _stages, lines, _children = composition_sources(case.production_case_mo_id)
             old = {(row['unit_id'], row['raw_line_id']): row['quantity'] for row in plan.get('composition', [])}
+            from .production_component_replacement import line_children
             values['line_ids'] = [Command.create({'unit_id': child.id, 'raw_line_id': line.id,
                 'quantity': old.get((child.id, line.id), 0)}) for line in lines if not line.quality_unit_ids
-                for child in line.move_id.raw_material_production_id._quality_scope_units()]
+                for child in line_children(line)]
         return values
 
     def action_confirm(self):
@@ -341,8 +348,8 @@ class DisassemblyPlanLine(models.TransientModel):
         _stages, lines, _children = composition_sources(case.production_case_mo_id)
         raw = self.env['stock.move.line'].sudo().browse(values.get('raw_line_id') or (current and current.raw_line_id.id))
         unit = self.env['quality.production.unit'].sudo().browse(values.get('unit_id') or (current and current.unit_id.id))
-        if (len(raw) != 1 or raw not in lines or raw.quality_unit_ids
-                or unit not in raw.move_id.raw_material_production_id._quality_scope_units()):
+        from .production_component_replacement import line_children
+        if (len(raw) != 1 or raw not in lines or raw.quality_unit_ids or unit not in line_children(raw)):
             raise AccessError(_('Рядок плану має належати фактичному споживанню цього випадку та його фізичному виробу.'))
 
     @api.model_create_multi

@@ -22,3 +22,4 @@ from . import test_component_recall_disposition
 from . import test_production_case_repair
 from . import test_production_case_deviation
 from . import test_production_disassembly_mixed
+from . import test_component_replacement

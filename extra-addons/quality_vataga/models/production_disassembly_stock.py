@@ -64,6 +64,7 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     unbuild.check_access_rule('write')
     production = unbuild.mo_id
     from .production_disassembly_composition import composition_sources
+    from .production_component_replacement import current_component_ids, line_production
     stages, allowed_raw, _children = composition_sources(production)
     # Different continuation MOs may recover components from the SAME original
     # consumption. Update its native rows, not just the final MO, so PostgreSQL
@@ -71,7 +72,8 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     for move in allowed_raw.move_id.sudo().sorted('id'):
         move.write({'write_date': fields.Datetime.now()})
     allowed_raw.move_id.flush_recordset(['write_date'])
-    origin_production = source.move_id.production_id or source.move_id.quality_assignment_check_id.production_id
+    origin_production = (source.move_id.production_id or source.move_id.quality_assignment_check_id.production_id
+                         or source.move_id.repair_id.quality_c_alert_id.production_case_mo_id)
     if (not sources or unbuild.state != 'draft' or unbuild.produce_line_ids or unbuild.consume_line_ids
             or production.state != 'done' or production != origin_production
             or source.state != 'done' or source.quantity <= 0 or source.owner_id or source.result_package_id
@@ -88,7 +90,8 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     if any(line.state != 'done' or line.quantity <= 0 or line.owner_id or line.result_package_id
             or line.product_id != unbuild.product_id or line.company_id != unbuild.company_id
             or line.lot_id != unbuild.lot_id or line.location_dest_id != unbuild.location_id
-            or (line.move_id.production_id or line.move_id.quality_assignment_check_id.production_id) != production
+            or (line.move_id.production_id or line.move_id.quality_assignment_check_id.production_id
+                or line.move_id.repair_id.quality_c_alert_id.production_case_mo_id) != production
             for line in sources):
         raise UserError(_('Рядки джерела не належать одній фактичній партії утриманих виробів цього MO.'))
     production.sudo().write({'write_date': fields.Datetime.now()})
@@ -126,7 +129,7 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
         if (len(original) != 1 or original.id in seen or original.state != 'done'
                 or original not in allowed_raw
                 or original.company_id != unbuild.company_id or original.owner_id or original.package_id
-                or original.result_package_id or original.location_dest_id != original.move_id.raw_material_production_id.production_location_id):
+                or original.result_package_id or original.location_dest_id != line_production(original).production_location_id):
             raise UserError(_('Компонент не має точного фактичного рядка споживання цього MO.'))
         seen.add(original.id)
         amount = row['quantity']
@@ -137,7 +140,7 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
         parents = env['quality.production.unit'].sudo().browse(row.get('unit_ids', [])).exists()
         parents._lock_stock_identity()
         if original.quality_unit_ids:
-            expected = finished_units.parent_ids & original.quality_unit_ids
+            expected = current_component_ids(finished_units) & original.quality_unit_ids
             if (not parents or set(parents.ids) != set(row.get('unit_ids', [])) or set(parents.ids) != set(expected.ids)
                     or parents - original.quality_unit_ids or any(
                         item.state != 'active' or item._current_stock_line() != original for item in parents)
@@ -152,7 +155,6 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
                 line.state == 'done' and line.lot_id == original.lot_id and line.quantity > 0)
             returned = env['stock.move.line'].sudo().search([
                 ('state', '=', 'done'), ('quantity', '>', 0),
-                ('move_id.unbuild_id', '!=', False),
                 ('move_id.origin_returned_move_id', '=', original.move_id.id),
                 ('product_id', '=', original.product_id.id), ('lot_id', '=', original.lot_id.id)])
             budgets[budget_key] = [sum(consumed.mapped('quantity_product_uom')),
