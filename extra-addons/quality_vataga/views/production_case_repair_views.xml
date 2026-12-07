@@ -6,16 +6,18 @@
         <field name="inherit_id" ref="quality_vataga.production_case_alert_form"/>
         <field name="arch" type="xml">
             <xpath expr="//button[@name='action_execute_board_quarantine'][1]" position="after">
-                <button name="action_execute_board_quarantine" type="object" string="Створити ремонти ID"
+                <button name="action_execute_board_quarantine" type="object" string="Створити замовлення на ремонт"
                     groups="quality_vataga.group_quality_board_approval" class="oe_highlight"
                     invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'repair'"/>
                 <button name="action_open_c_repairs" type="object" string="Ремонти / повторний контроль"
                     invisible="not production_c_repair_ids" groups="stock.group_stock_user"/>
             </xpath>
-            <xpath expr="//field[@name='production_decision_ids']" position="before">
+            <xpath expr="//field[@name='production_case_proposal']" position="after">
                 <button name="action_prepare_component_replacement" type="object" string="План заміни компонентів"
                     invisible="not production_case_can_prepare or decision_type != 'repair'"/>
                 <field name="quality_replacement_text" readonly="1" invisible="not quality_replacement_text"/>
+            </xpath>
+            <xpath expr="//field[@name='production_decision_ids']" position="before">
                 <field name="production_c_repair_ids" readonly="1" invisible="not production_c_repair_ids" nolabel="1" groups="stock.group_stock_user">
                     <tree create="0" delete="0"><field name="name"/><field name="quality_c_unit_id"/>
                         <field name="lot_id"/><field name="state"/><field name="quality_c_check_id"/></tree>
@@ -30,16 +32,16 @@
         <field name="inherit_id" ref="quality_vataga.incoming_repair_order_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet/group" position="before">
-                <group string="Ремонт виробничого браку C" invisible="not quality_c_decision_id">
-                    <field name="quality_c_decision_id"/><field name="quality_c_alert_id"/>
-                    <field name="quality_c_unit_id"/><field name="quality_c_check_id"/>
-                    <field name="quality_c_point_ids" widget="many2many_tags"/>
-                    <p class="text-muted">Виріб залишається у карантині. Нові QC створюються лише після фактичного завершення ремонту. Add/Remove дозволені виключно за погодженим точним планом заміни.</p>
+                <group string="Ремонт виробничого браку" invisible="not quality_c_decision_id">
+                    <field name="quality_c_decision_id" string="Погоджене рішення"/><field name="quality_c_alert_id" string="Сповіщення про якість"/>
+                    <field name="quality_c_unit_id"/><field name="quality_c_check_id" string="Повторна перевірка" invisible="not quality_c_check_id"/>
+                    <field name="quality_c_point_ids" string="Обов’язкові контрольні точки" widget="many2many_tags"/>
+                    <p class="text-muted" invisible="state in ('done', 'cancel')">Виріб залишається у карантині. Нові перевірки створюються після фактичного завершення ремонту. Знімати та додавати компоненти можна лише за погодженим планом заміни.</p>
                 </group>
             </xpath>
             <xpath expr="//header" position="inside">
-                <button name="action_scrap_removed_components" type="object" string="Списати зняті компоненти"
-                    invisible="not quality_c_decision_id or not move_ids or state != 'done'"
+                <button name="action_scrap_removed_components" type="object" string="Списання знятих компонентів" groups="stock.group_stock_user"
+                    invisible="not quality_c_decision_id or not move_ids or state != 'done' or user_id != uid"
                     confirm="Остаточно списати лише фактично зняті дефектні компоненти з ізолятора?"/>
             </xpath>
             <xpath expr="//button[@name='action_create_sale_order']" position="attributes"><attribute name="invisible">quality_c_decision_id or quality_incoming_disposition_id or state == 'cancel' or sale_order_id</attribute></xpath>
@@ -48,7 +50,7 @@
             <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or quality_incoming_disposition_id or state in ('cancel', 'done')</attribute></xpath>
             <xpath expr="//field[@name='product_qty']" position="attributes"><attribute name="readonly">quality_c_decision_id or quality_incoming_disposition_id or tracking == 'serial' or state in ('cancel', 'done')</attribute></xpath>
             <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or quality_incoming_disposition_id or state == 'done'</attribute></xpath>
-            <xpath expr="//field[@name='user_id']" position="attributes"><attribute name="readonly">quality_c_decision_id</attribute></xpath>
+            <xpath expr="//field[@name='user_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or state in ('done', 'cancel')</attribute></xpath>
             <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or quality_incoming_disposition_id</attribute></xpath>
             <xpath expr="//group[@name='locations']/field[@name='location_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or quality_incoming_disposition_id or state != 'draft'</attribute></xpath>
             <xpath expr="//sheet//group/field[@name='picking_type_id']" position="attributes"><attribute name="readonly">quality_c_decision_id or state != 'draft'</attribute></xpath>
@@ -60,7 +62,7 @@
         <field name="model">quality.component.replacement</field>
         <field name="arch" type="xml">
             <form string="Заміна конкретних компонентів">
-                <group><field name="alert_id"/><field name="reason"/>
+                <group><field name="alert_id" string="Сповіщення про якість"/><field name="reason"/>
                     <field name="scope_unit_ids" invisible="1"/><field name="scope_line_ids" invisible="1"/>
                 </group>
                 <p>Підтвердьте фактичний компонент конкретного виробу та точну нову деталь CAB. Аналог потребує явної причини у погоджуваному плані. Кількість указується в основній одиниці відповідного товару. Підготовка плану не проводить рухів.</p>

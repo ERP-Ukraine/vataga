@@ -42,7 +42,7 @@ class ProductProductionControl(models.Model):
     _inherit = 'product.template'
 
     quality_partial_production_control = fields.Boolean(
-        string='Поштучний випуск ВТК (етап B)', copy=False,
+        string='Поштучний випуск за результатами ВТК', copy=False,
         groups='quality.group_quality_manager,stock.group_stock_manager',
         help='Лише нові МО цього товару на CAB з виробничим карантином. Існуючі МО не змінюються.')
 

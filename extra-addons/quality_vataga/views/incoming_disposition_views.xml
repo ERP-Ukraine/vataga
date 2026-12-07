@@ -19,8 +19,8 @@
                     <p class="text-muted" invisible="kind != 'other' or state != 'confirmed'">Ручне опрацювання: кількість залишається в карантині та зайнята цим рішенням. Для іншої дії скасуйте рішення з причиною.</p>
                     <details><summary>Деталі та аудит</summary><group>
                         <field name="hold_id" string="Вхідний карантин"/><field name="decided_by_id"/><field name="decided_at"/>
-                        <field name="operation_id" string="Проведена операція"/><field name="cancelled_by_id"/><field name="cancelled_at"/>
-                        <field name="cancellation_reason"/><field name="company_id" groups="base.group_multi_company"/>
+                        <field name="operation_id" invisible="not operation_id" string="Проведена операція"/><field name="cancelled_by_id" invisible="not cancelled_by_id"/><field name="cancelled_at" invisible="not cancelled_at"/>
+                        <field name="cancellation_reason" invisible="not cancellation_reason"/><field name="company_id" groups="base.group_multi_company"/>
                     </group></details>
                 </sheet>
             </form>
@@ -40,8 +40,8 @@
             <xpath expr="//field[@name='bad_qty']" position="after"><field name="scrapped_qty"/></xpath>
             <xpath expr="//field[@name='operation_ids']/tree/field[@name='picking_id']" position="after"><field name="scrap_id" string="Списання" optional="show"/></xpath>
             <xpath expr="//details" position="inside">
-                <separator string="Рішення щодо частин партії"/>
-                <field name="disposition_ids" nolabel="1" readonly="1"><tree create="0" delete="0">
+                <separator string="Рішення щодо частин партії" invisible="not disposition_ids"/>
+                <field name="disposition_ids" nolabel="1" readonly="1" invisible="not disposition_ids"><tree create="0" delete="0">
                     <field name="kind" string="Дія"/><field name="bucket" string="Категорія"/><field name="quantity"/>
                     <field name="state"/><field name="decided_by_id"/><field name="reason"/>
                 </tree></field>

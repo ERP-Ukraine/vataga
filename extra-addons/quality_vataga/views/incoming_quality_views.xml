@@ -2,8 +2,8 @@
 <odoo>
     <record id="incoming_product_form" model="ir.ui.view">
         <field name="name">product.template.incoming.quality</field><field name="model">product.template</field>
-        <field name="inherit_id" ref="product.product_template_form_view"/>
-        <field name="arch" type="xml"><xpath expr="//sheet" position="inside">
+        <field name="inherit_id" ref="stock.view_template_property_form"/>
+        <field name="arch" type="xml"><xpath expr="//page[@name='inventory']" position="inside">
             <group string="Вхідний контроль CAB" groups="stock.group_stock_manager,quality.group_quality_manager">
                 <field name="quality_incoming_controlled"/>
             </group>
@@ -55,25 +55,25 @@
                         <group string="Джерело та розташування">
                             <group><field name="supplier_id" string="Постачальник"/><field name="receipt_line_id" string="Рядок надходження"/>
                                 <field name="location_id" string="Карантин"/><field name="destination_id" string="Склад приймання"/></group>
-                            <group><field name="package_id" string="Пакування"/><field name="owner_id" string="Власник"/><field name="company_id" groups="base.group_multi_company"/></group>
+                            <group><field name="package_id" invisible="not package_id" string="Пакування"/><field name="owner_id" invisible="not owner_id" string="Власник"/><field name="company_id" groups="base.group_multi_company"/></group>
                         </group>
                         <group invisible="not failure_reported_at" string="Зафіксована невідповідність">
                             <field name="failure_reason"/><field name="failure_reported_by_id" string="Зафіксував"/><field name="failure_reported_at" string="Дата"/>
                         </group>
-                        <separator string="Перевірки якості (QC)"/>
-                        <field name="check_ids" readonly="1">
+                        <separator string="Перевірки якості (QC)" invisible="not check_ids"/>
+                        <field name="check_ids" readonly="1" invisible="not check_ids">
                             <tree create="0" delete="0"><field name="name"/><field name="point_id"/><field name="incoming_sample_size" string="Вибірка"/><field name="quality_state"/></tree>
                         </field>
-                        <field name="required_point_ids" string="Обов’язкові контрольні точки" widget="many2many_tags" readonly="1"/>
-                        <separator string="Сповіщення про якість (Alert)"/>
-                        <field name="alert_ids" readonly="1"><tree create="0" delete="0"><field name="display_name" string="Сповіщення"/><field name="incoming_failure_description" string="Невідповідності"/></tree></field>
-                        <separator string="Результати суцільного контролю"/>
-                        <field name="inspection_ids" readonly="1">
+                        <field name="required_point_ids" invisible="not required_point_ids" string="Обов’язкові контрольні точки" widget="many2many_tags" readonly="1"/>
+                        <separator string="Сповіщення про якість (Alert)" invisible="not alert_ids"/>
+                        <field name="alert_ids" readonly="1" invisible="not alert_ids"><tree create="0" delete="0"><field name="display_name" string="Сповіщення"/><field name="incoming_failure_description" string="Невідповідності"/></tree></field>
+                        <separator string="Результати суцільного контролю" invisible="not inspection_ids"/>
+                        <field name="inspection_ids" readonly="1" invisible="not inspection_ids">
                             <tree create="0" delete="0"><field name="inspected_at" string="Дата"/><field name="inspector_id" string="Контролер"/>
                                 <field name="good_qty" string="Придатних"/><field name="bad_qty" string="Брак"/><field name="reason" string="Результати"/></tree>
                         </field>
-                        <separator string="Історія операцій та складські документи"/>
-                        <field name="operation_ids" readonly="1">
+                        <separator string="Історія операцій та складські документи" invisible="not operation_ids"/>
+                        <field name="operation_ids" readonly="1" invisible="not operation_ids">
                             <tree create="0" delete="0"><field name="executed_at" string="Дата"/><field name="kind" string="Дія"/><field name="bucket" string="Категорія"/>
                                 <field name="quantity" string="Кількість"/><field name="executor_id" string="Виконавець"/><field name="picking_id" widget="many2one" string="Складський документ"/><field name="reason" string="Підстава"/></tree>
                         </field>
@@ -115,7 +115,7 @@
         <field name="inherit_id" ref="stock.view_warehouse"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
-                <group string="Вхідний контроль CAB">
+                <group string="Вхідний контроль CAB" invisible="code != 'CAB'" groups="stock.group_stock_manager,quality.group_quality_manager">
                     <field name="quality_incoming_enabled" readonly="1"/><field name="quality_incoming_location_id" string="Вхідний карантин"/>
                     <button name="action_enable_incoming_quality" type="object" string="Увімкнути для нових надходжень CAB"
                             groups="stock.group_stock_manager" invisible="code != 'CAB' or quality_incoming_enabled"/>

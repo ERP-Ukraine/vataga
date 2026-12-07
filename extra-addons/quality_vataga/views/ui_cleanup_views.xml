@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Apply after ERP-UA/Studio inheritance; fields and server guards stay intact. -->
+    <record id="quality_ui_production_form" model="ir.ui.view">
+        <field name="name">mrp.production.quality.user.interface</field>
+        <field name="model">mrp.production</field>
+        <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
+        <field name="priority">1000</field>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quality_partial_release_enabled']" position="attributes"><attribute name="invisible">1</attribute></xpath>
+            <xpath expr="//field[@name='quality_production_case_enabled']" position="attributes"><attribute name="invisible">1</attribute></xpath>
+            <xpath expr="//header/button[@name='button_scrap']" position="attributes">
+                <attribute name="invisible" add="quality_production_case_enabled and quality_quarantine_status == 'fail'" separator=" or "/>
+            </xpath>
+            <xpath expr="//header/button[@name='button_unbuild']" position="attributes">
+                <attribute name="invisible" add="quality_production_case_enabled and quality_quarantine_status == 'fail'" separator=" or "/>
+            </xpath>
+            <xpath expr="//header/button[@name='button_unplan']" position="attributes"><attribute name="invisible" add="state == 'done'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='lot_producing_id']" position="attributes"><attribute name="readonly" add="quality_partial_release_enabled and state in ('done', 'cancel')" separator=" or "/></xpath>
+            <xpath expr="//span[normalize-space()='To Produce']" position="replace"><span class="fw-bold text-nowrap">До виготовлення</span></xpath>
+        </field>
+    </record>
+    <record id="quality_ui_workorder_tree" model="ir.ui.view">
+        <field name="name">mrp.workorder.quality.labels</field><field name="model">mrp.workorder</field>
+        <field name="inherit_id" ref="mrp.mrp_production_workorder_tree_editable_view"/>
+        <field name="arch" type="xml"><field name="qty_remaining" position="attributes"><attribute name="string">Залишилось виготовити</attribute></field></field>
+    </record>
+    <record id="quality_ui_check_form" model="ir.ui.view">
+        <field name="name">quality.check.completed.user.interface</field><field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_control.quality_check_view_form"/><field name="priority">1000</field>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='do_pass']" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//button[@name='do_fail']" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='point_id']" position="attributes"><attribute name="string">Контрольна точка</attribute><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='team_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='production_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+        </field>
+    </record>
+    <record id="quality_ui_alert_form" model="ir.ui.view">
+        <field name="name">quality.alert.source.user.interface</field><field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_control.quality_alert_view_form"/><field name="priority">1000</field>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='product_tmpl_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='description']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='quality_failure_snapshot']/.." position="attributes"><attribute name="invisible">not quality_failure_snapshot or incoming_hold_id or production_case_mo_id</attribute></xpath>
+        </field>
+    </record>
+    <record id="quality_ui_repair_form" model="ir.ui.view">
+        <field name="name">repair.order.quality.user.interface</field><field name="model">repair.order</field>
+        <field name="inherit_id" ref="repair.view_repair_order_form"/><field name="priority">1000</field>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_validate']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and user_id != uid" separator=" or "/></xpath>
+            <xpath expr="//header/button[@name='action_repair_start']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and user_id != uid" separator=" or "/></xpath>
+            <xpath expr="//header/button[@name='action_repair_end']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and user_id != uid" separator=" or "/></xpath>
+            <xpath expr="//header/button[@name='action_assign']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and user_id != uid" separator=" or "/></xpath>
+            <xpath expr="//header/button[@name='action_unreserve']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and user_id != uid" separator=" or "/></xpath>
+            <xpath expr="//page[@name='parts']" position="attributes"><attribute name="invisible" add="(quality_c_decision_id or quality_incoming_disposition_id) and not move_ids" separator=" or "/></xpath>
+            <!-- Optional Studio fields: the native invisible anchor keeps clean installations compatible. -->
+            <xpath expr="//field[@name='x_studio_finance_top'] | //field[@name='unreserve_visible'][not(//field[@name='x_studio_finance_top'])]" position="attributes"><attribute name="invisible" add="quality_c_decision_id or quality_incoming_disposition_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='x_studio_technical_poc'] | //field[@name='unreserve_visible'][not(//field[@name='x_studio_technical_poc'])]" position="attributes"><attribute name="invisible" add="quality_c_decision_id or quality_incoming_disposition_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='x_studio_boolean_field_60g_1j60g5uf8'] | //field[@name='unreserve_visible'][not(//field[@name='x_studio_boolean_field_60g_1j60g5uf8'])]" position="attributes"><attribute name="invisible" add="quality_c_decision_id or quality_incoming_disposition_id" separator=" or "/></xpath>
+        </field>
+    </record>
+</odoo>

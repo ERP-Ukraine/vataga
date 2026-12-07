@@ -11,6 +11,7 @@ from psycopg2 import OperationalError
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools.float_utils import float_is_zero
+from odoo.tools.misc import formatLang
 
 from .incoming_hold import incoming_context
 from .production_disassembly_stock import disassembly_context
@@ -45,9 +46,11 @@ class FinalScrapShortage(models.Model):
             data = scrap.quality_shortage_evidence or {}
             scrap.quality_shortage_retry = data.get('status') in ('configuration', 'notification_error')
             scrap.quality_shortage_summary = (labels.get(data.get('status'), '') +
-                (_('\nНепокритий дефіцит: %(shortage)s %(uom)s. Прогноз: %(forecast)s; закупівлі в роботі: %(pipeline)s.',
-                   shortage=data.get('shortage', 0), uom=scrap.product_id.uom_id.name,
-                   forecast=data.get('forecast', 0), pipeline=data.get('pipeline', 0)) if 'forecast' in data else ''))
+                (_('\nНепокритий дефіцит: %(shortage)s %(uom)s\nПрогноз: %(forecast)s; закупівлі в роботі: %(pipeline)s.',
+                   shortage=formatLang(self.env, data.get('shortage', 0), dp='Product Unit of Measure'),
+                   uom=scrap.product_id.uom_id.name,
+                   forecast=formatLang(self.env, data.get('forecast', 0), dp='Product Unit of Measure'),
+                   pipeline=formatLang(self.env, data.get('pipeline', 0), dp='Product Unit of Measure')) if 'forecast' in data else ''))
 
     @api.model_create_multi
     def create(self, vals_list):

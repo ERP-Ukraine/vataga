@@ -30,8 +30,13 @@
                 <field name="component_root_id" invisible="1"/>
                 <div class="alert alert-info" invisible="not component_root_id">Брак компонентів після MRB. Це фактична ізоляція, а не нове надходження. Рішення застосовуються лише до переданого браку; історична приймальна QC не змінюється.</div>
                 <group invisible="not component_root_id"><field name="component_alert_id"/>
-                    <field name="component_source_line_id"/><field name="component_receipt_line_id"/>
                     <field name="component_unit_id"/>
+                </group>
+            </xpath>
+            <xpath expr="//details" position="inside">
+                <group string="Складські джерела ізоляції" invisible="not component_root_id">
+                    <field name="component_source_line_id"/>
+                    <field name="component_receipt_line_id" invisible="not component_receipt_line_id"/>
                 </group>
             </xpath>
             <xpath expr="//label[@for='received_qty']" position="attributes"><attribute name="invisible">component_root_id</attribute></xpath>

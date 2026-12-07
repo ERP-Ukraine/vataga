@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="quality_vataga.incoming_disposition_form"/>
         <field name="arch" type="xml">
             <xpath expr="//button[@name='action_execute']" position="attributes">
-                <attribute name="invisible">state != 'confirmed' or kind in ('other', 'repair')</attribute>
+                <attribute name="invisible">state != 'confirmed' or kind in ('other', 'repair') or (kind == 'deviation' and deviation_status != 'approved')</attribute>
             </xpath>
             <xpath expr="//header" position="inside">
                 <field name="repair_ready" invisible="1"/>
@@ -23,7 +23,7 @@
                     <field name="repair_bad_qty"/>
                     <p class="text-muted">Ремонт не звільняє карантин. Після завершення всіх нових QC підтвердження результатів випускає лише перевірені PASS; FAIL залишається для нового рішення.</p>
                 </group>
-                <field name="repair_check_ids" readonly="1" invisible="kind != 'repair'" nolabel="1">
+                <field name="repair_check_ids" readonly="1" invisible="kind != 'repair' or not repair_check_ids" nolabel="1">
                     <tree create="0" delete="0">
                         <field name="name" string="QC"/><field name="incoming_repair_label"/>
                         <field name="point_id"/><field name="quality_state"/>
@@ -38,8 +38,8 @@
         <field name="inherit_id" ref="repair.view_repair_order_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet/group" position="before">
-                <field name="quality_incoming_disposition_id" invisible="not quality_incoming_disposition_id"/>
-                <div class="alert alert-info" invisible="not quality_incoming_disposition_id">Вхідний брак: виріб залишається в карантині. Позначте фізичні одиниці мітками замовлення /001, /002 тощо. Усі QCP з однаковою міткою перевіряють ту саму деталь. Повторні QC створяться після фактичного завершення ремонту.</div>
+                <group invisible="not quality_incoming_disposition_id"><field name="quality_incoming_disposition_id" string="Рішення щодо ремонту"/></group>
+                <div class="alert alert-info" invisible="not quality_incoming_disposition_id or state in ('done', 'cancel')">Вхідний брак: виріб залишається в карантині. Позначте фізичні одиниці мітками замовлення /001, /002 тощо. Усі контрольні точки з однаковою міткою перевіряють ту саму деталь. Повторні перевірки створяться після фактичного завершення ремонту.</div>
             </xpath>
             <xpath expr="//button[@name='action_create_sale_order']" position="attributes">
                 <attribute name="invisible">quality_incoming_disposition_id or state == 'cancel' or sale_order_id</attribute>
@@ -56,7 +56,7 @@
             <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id</attribute></xpath>
             <xpath expr="//group[@name='locations']/field[@name='location_id']" position="attributes"><attribute name="readonly">quality_incoming_disposition_id or state != 'draft'</attribute></xpath>
             <xpath expr="//notebook" position="after">
-                <group string="Повторний контроль" invisible="not quality_incoming_disposition_id">
+                <group string="Повторний контроль" invisible="not quality_incoming_disposition_id or not incoming_repair_check_ids">
                     <field name="incoming_repair_check_ids" nolabel="1" readonly="1">
                         <tree create="0" delete="0"><field name="name" string="QC"/>
                             <field name="incoming_repair_label"/><field name="point_id"/><field name="quality_state"/>

@@ -73,8 +73,8 @@
                 class="alert alert-danger"
                 role="alert"
             >
-                Матриця містить невідповідності. Успішне завершення
-                перевірки недоступне.
+                <t t-if="isEditable">Матриця містить невідповідності. Успішне завершення перевірки недоступне.</t>
+                <t t-else="">Перевірку завершено з невідповідностями. Початкові результати збережено.</t>
             </div>
             <div
                 t-if="!state.loading and checkId and !state.data.is_complete and !state.data.has_failure and !state.data.automatic_sample_message"

@@ -97,7 +97,7 @@ class ProductionCaseUnbuild(models.Model):
     def _check_production_case(self, values=None):
         production = self.env['mrp.production'].browse((values or {}).get('mo_id'))
         if has_production_case(self.sudo().mo_id | production):
-            raise UserError(_('Розбирання виробничого випадку C очікує етапу D. Використовувати CAB/Запаси замість карантину заборонено.'))
+            raise UserError(_('Створіть розбирання з погодженого рішення щодо браку. Джерелом має бути карантин, а не придатні запаси.'))
 
     @api.model_create_multi
     def create(self, vals_list):

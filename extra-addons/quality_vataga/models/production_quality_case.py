@@ -23,7 +23,7 @@ class ProductProductionCase(models.Model):
     _inherit = 'product.template'
 
     quality_production_case_control = fields.Boolean(
-        string='Обробка виробничого браку (етап C)', copy=False,
+        string='Керована обробка виробничого браку', copy=False,
         groups='quality.group_quality_manager,stock.group_stock_manager',
         help='Лише нові МО CAB з B. Звичайний брак: майстер → окремий склад. Критичний: техрада.')
 
@@ -216,15 +216,15 @@ class ProductionCaseAlert(models.Model):
     production_case_evidence_text = fields.Text(compute='_compute_case_evidence')
     production_residual_approval = fields.Json(readonly=True, copy=False)
     production_case_proposal = fields.Selection([
-        ('scrap', 'Списання залишку'), ('unbuild', 'Розбирання — заявка етапу D'),
+        ('scrap', 'Списання залишку'), ('unbuild', 'Заявка на розбирання'),
         ('component_control', 'Розслідування партії компонентів MRB'),
         ('repair', 'Ремонт / доопрацювання'),
         ('accept_as_is', 'Прийняти з відхиленням — колективний MRB'),
     ], compute='_compute_case_proposal', inverse='_inverse_case_proposal', string='Пропозиція / рішення')
     production_proposed_by_id = fields.Many2one('res.users', readonly=True, copy=False, string='Передав техраді')
     production_proposed_at = fields.Datetime(readonly=True, copy=False, string='Дата передачі')
-    production_d_requested_by_id = fields.Many2one('res.users', readonly=True, copy=False, string='Заявку D підтвердив')
-    production_d_requested_at = fields.Datetime(readonly=True, copy=False, string='Дата заявки D')
+    production_d_requested_by_id = fields.Many2one('res.users', readonly=True, copy=False, string='Заявку на розбирання підтвердив')
+    production_d_requested_at = fields.Datetime(readonly=True, copy=False, string='Дата заявки на розбирання')
     production_residual_operation_ids = fields.One2many('quality.production.residual.operation', 'alert_id', readonly=True)
     production_disposition_id = fields.Many2one('quality.production.disposition', compute='_compute_case_status', compute_sudo=True)
     production_case_ready = fields.Boolean(compute='_compute_case_status', compute_sudo=True)
@@ -299,7 +299,7 @@ class ProductionCaseAlert(models.Model):
             if alert.is_approved and ready:
                 status = 'execution'
             if alert.production_d_requested_at:
-                status, ready, reason = 'waiting_d', False, _('Очікує керованого розбирання етапу D. Рухів компонентів немає.')
+                status, ready, reason = 'waiting_d', False, _('Очікує керованого розбирання. Відновлення компонентів ще не виконано.')
             if alert.production_residual_operation_ids:
                 status, ready, reason = 'done', False, False
             alert.production_case_ready, alert.production_case_reason = ready, reason

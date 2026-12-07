@@ -22,7 +22,7 @@
                         groups="quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor"/>
             </xpath>
             <xpath expr="//field[@name='quality_partial_release_enabled']" position="after">
-                <field name="quality_production_case_enabled" string="Обробка браку C" invisible="not quality_production_case_enabled"/>
+                <field name="quality_production_case_enabled" invisible="1"/>
             </xpath>
         </field>
     </record>
@@ -70,7 +70,7 @@
                         <field name="production_case_held_qty"/>
                         <field name="production_case_disposed_qty"/>
                     </group>
-                    <group string="Призначення Quality Manager">
+                    <group string="Призначення відповідальних">
                         <field name="production_master_id" readonly="not production_case_can_assign"
                                domain="[('active', '=', True), ('share', '=', False), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
                         <field name="production_executor_id" readonly="not production_case_can_assign" invisible="production_route == 'board'"
@@ -82,7 +82,7 @@
                         <field name="production_case_proposal" readonly="not production_case_ready or not production_case_can_prepare"/>
                         <field name="decision_reason" string="Підстава пропозиції / передачі техраді"
                                readonly="not production_case_can_prepare"/>
-                        <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}"/>
+                        <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}" invisible="production_route != 'board' and not approval_user_id"/>
                     </group>
                     <group>
                         <field name="production_proposed_by_id" invisible="not production_proposed_at"/>
@@ -111,9 +111,9 @@
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             confirm="Списати весь підтверджений залишок з карантину?"
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'scrap'"/>
-                    <button name="action_execute_board_quarantine" type="object" string="Підтвердити заявку розбирання D"
+                    <button name="action_execute_board_quarantine" type="object" string="Підтвердити заявку на розбирання"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
-                            confirm="Зафіксувати заявку D без розбирання та складських рухів?"
+                            confirm="Підтвердити заявку? Фактичне розбирання виконується окремо з карантину."
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'unbuild'"/>
                     <button name="action_execute_board_quarantine" type="object" string="Прийняти з відхиленням"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"

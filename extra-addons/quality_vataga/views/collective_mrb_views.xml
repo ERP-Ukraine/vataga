@@ -21,7 +21,6 @@
             <xpath expr="//group[@name='technical_board_action']" position="before">
                 <group string="Колективний MRB" invisible="not quality_mrb_request_id or incoming_hold_id">
                     <field name="quality_mrb_request_id"/>
-                    <button name="action_open_quality_mrb" type="object" string="Погодження MRB" class="oe_highlight"/>
                     <button name="action_rework_quality_mrb" type="object" string="На доопрацювання"
                             groups="quality.group_quality_manager"
                             invisible="is_board_analysis_stage or board_executed_at or production_residual_operation_ids or production_d_requested_at"/>
@@ -54,7 +53,7 @@
         <field name="model">quality.mrb.return</field>
         <field name="arch" type="xml">
             <form string="Повернення MRB на доопрацювання">
-                <group><field name="request_id"/><field name="mode" invisible="1"/><field name="reason"/></group>
+                <group><field name="request_id" string="Рішення технічної ради"/><field name="mode" invisible="1"/><field name="reason"/></group>
                 <footer><button name="action_confirm" type="object" string="Повернути на доопрацювання" class="oe_highlight"/>
                     <button string="Скасувати" special="cancel"/></footer>
             </form>

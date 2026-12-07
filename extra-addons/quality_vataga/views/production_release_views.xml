@@ -3,9 +3,12 @@
     <record id="production_control_product_form" model="ir.ui.view">
         <field name="name">product.template.production.partial.control</field>
         <field name="model">product.template</field>
-        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="inherit_id" ref="stock.view_template_property_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//sheet" position="inside">
+            <xpath expr="//page[@name='inventory']" position="attributes">
+                <attribute name="groups" add="quality.group_quality_manager" separator=","/>
+            </xpath>
+            <xpath expr="//page[@name='inventory']" position="inside">
                 <group string="Міжопераційний контроль CAB" groups="quality.group_quality_manager,stock.group_stock_manager">
                     <field name="quality_partial_production_control"/>
                 </group>
@@ -74,7 +77,7 @@
                         string="Розподіл ВТК" invisible="not quality_disposition_ids"/>
             </xpath>
             <xpath expr="//group[@name='group_extra_info']" position="inside">
-                <field name="quality_partial_release_enabled" string="Поштучний розподіл ВТК" invisible="not quality_partial_release_enabled"/>
+                <field name="quality_partial_release_enabled" invisible="1"/>
                 <field name="quality_partial_release_note" invisible="not quality_partial_release_enabled or not quality_partial_release_note"/>
             </xpath>
         </field>

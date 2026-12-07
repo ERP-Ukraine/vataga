@@ -6,13 +6,15 @@
         <field name="inherit_id" ref="stock.view_warehouse"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
-                <group string="Компоненти після розбирання D" invisible="code != 'CAB'"
+                <group string="Компоненти після розбирання" invisible="code != 'CAB'"
                        groups="stock.group_stock_manager,quality.group_quality_manager">
                     <field name="quality_disassembly_inspection_location_id"/>
                     <field name="quality_disassembly_defect_location_id"/>
-                    <button name="action_configure_quality_disassembly" type="object"
-                            string="Налаштувати захищені зони D"
+                    <div groups="quality.group_quality_manager">
+                    <button name="action_configure_quality_disassembly" type="object" groups="stock.group_stock_manager"
+                            string="Налаштувати зони контролю та браку"
                             invisible="quality_disassembly_inspection_location_id and quality_disassembly_defect_location_id"/>
+                    </div>
                 </group>
             </xpath>
         </field>
@@ -29,11 +31,13 @@
                         string="Підготувати розбирання" class="btn-primary"
                         groups="mrp.group_mrp_user" invisible="not quality_disassembly_can_prepare"/>
             </xpath>
-            <xpath expr="//field[@name='production_decision_ids']" position="after">
+            <xpath expr="//field[@name='production_case_proposal']" position="after">
                 <field name="quality_disassembly_plan_text" readonly="1" invisible="not quality_disassembly_plan_text"/>
                 <button name="action_prepare_disassembly_plan" type="object"
                         string="План списання та фактичний склад"
                         invisible="not production_case_can_prepare or decision_type != 'unbuild'"/>
+            </xpath>
+            <xpath expr="//field[@name='production_decision_ids']" position="after">
                 <field name="quality_unbuild_ids" readonly="1" nolabel="1" groups="mrp.group_mrp_user"
                        invisible="not quality_unbuild_ids">
                     <tree create="0" edit="0" delete="0">
@@ -55,7 +59,7 @@
                 <field name="quality_sort_can_execute" invisible="1"/>
                 <field name="quality_component_can_scrap" invisible="1"/>
                 <button name="action_cancel_quality_disassembly" type="object"
-                        string="Скасувати заявку D" invisible="not quality_d_can_execute"/>
+                        string="Скасувати заявку на розбирання" invisible="not quality_d_can_execute"/>
                 <button name="action_prepare_disassembly_component_checks" type="object"
                         string="Призначити контроль компонентів" invisible="not quality_sort_can_prepare"
                         groups="quality.group_quality_manager"/>
@@ -102,7 +106,7 @@
                     <field name="quality_sort_scope" invisible="1"/>
                     <field name="quality_sort_inspector_id" readonly="quality_sort_scope"
                            groups="quality.group_quality_manager" options="{'no_create': True}"/>
-                    <field name="quality_sort_check_ids" readonly="1" groups="quality.group_quality_user" nolabel="1">
+                    <field name="quality_sort_check_ids" readonly="1" groups="quality.group_quality_user" nolabel="1" invisible="not quality_sort_check_ids">
                         <tree create="0" edit="0" delete="0">
                             <field name="name"/><field name="product_id"/><field name="lot_id"/>
                             <field name="point_id"/><field name="quality_state"/>
@@ -121,7 +125,7 @@
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
                 <group string="Відновлені компоненти після розбирання" invisible="not quality_d_unbuild_id">
-                    <field name="quality_d_unbuild_id"/>
+                    <field name="quality_d_unbuild_id" string="Замовлення на розбирання"/>
                     <field name="quality_d_unit_ids" widget="many2many_tags" readonly="1"/>
                     <field name="quality_d_source_line_ids" readonly="1" invisible="not quality_d_source_line_ids"/>
                 </group>
@@ -134,8 +138,8 @@
         <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
-                <group string="Остаточне списання компонента D" invisible="not quality_d_unbuild_id">
-                    <field name="quality_d_unbuild_id"/>
+                <group string="Остаточне списання відновленого компонента" invisible="not quality_d_unbuild_id">
+                    <field name="quality_d_unbuild_id" string="Замовлення на розбирання"/>
                     <field name="quality_d_unit_id"/>
                     <field name="quality_d_source_line_id"/>
                 </group>
