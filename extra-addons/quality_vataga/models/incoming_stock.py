@@ -96,11 +96,25 @@ class IncomingMove(models.Model):
 
     def _incoming_scope(self):
         self.ensure_one()
-        warehouse = self.picking_type_id.warehouse_id
-        return (self.picking_type_id.code == 'incoming' and warehouse.code == 'CAB'
-                and warehouse.quality_incoming_enabled and self.location_id.usage == 'supplier'
+        # A native form/context can retain a stale child operation type after
+        # selecting another picking type. The real document owns the route.
+        operation = self.picking_id.picking_type_id or self.picking_type_id
+        warehouse = operation.warehouse_id
+        supplier_source = self.location_id.usage == 'supplier' or any(
+            line.location_id.usage == 'supplier' for line in self.move_line_ids)
+        return (operation.code == 'incoming' and warehouse.code == 'CAB'
+                and warehouse.quality_incoming_enabled and supplier_source
                 and self.product_id.type == 'product' and self.product_id.quality_incoming_controlled
                 and self.id > warehouse.quality_incoming_start_move_id)
+
+    def _incoming_capture_scope(self, *, new=False):
+        # Only pending opt-in CAB receipts; never backfill a posted document.
+        for move in self.filtered(lambda row: (new or row.state not in ('done', 'cancel')) and row._incoming_scope()):
+            values = {} if move.quality_incoming_required else {'quality_incoming_required': True}
+            if move.picking_id and move.picking_type_id != move.picking_id.picking_type_id:
+                values['picking_type_id'] = move.picking_id.picking_type_id.id
+            if values:
+                super(IncomingMove, move).write(values)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -112,8 +126,7 @@ class IncomingMove(models.Model):
             vals_list = [dict(vals, quality_incoming_required=False, quality_incoming_destination_id=False,
                               quality_incoming_downstream_ids=[], quality_incoming_hold_id=False) for vals in vals_list]
         moves = super().create(vals_list)
-        for move in moves.filtered(lambda row: row._incoming_scope()):
-            super(IncomingMove, move).write({'quality_incoming_required': True})
+        moves._incoming_capture_scope(new=True)
         return moves
 
     def write(self, vals):
@@ -129,8 +142,7 @@ class IncomingMove(models.Model):
                         'picking_id', 'picking_type_id', 'company_id', 'location_id', 'product_id'}) for row in self):
                     raise UserError(_('Не можна змінювати джерело контрольованого надходження.'))
         result = super().write(vals)
-        for move in self.filtered(lambda row: not row.quality_incoming_required and row._incoming_scope()):
-            super(IncomingMove, move).write({'quality_incoming_required': True})
+        self._incoming_capture_scope()
         return result
 
     def _action_done(self, cancel_backorder=False):
@@ -138,6 +150,7 @@ class IncomingMove(models.Model):
             row.quality_incoming_required or row._incoming_scope()))
         if not controlled:
             return super()._action_done(cancel_backorder=cancel_backorder)
+        controlled._incoming_capture_scope()
         controlled.check_access_rights('write')
         controlled.check_access_rule('write')
         context = incoming_context(self.env)
@@ -147,7 +160,8 @@ class IncomingMove(models.Model):
             warehouse = move.picking_type_id.warehouse_id
             quarantine = warehouse.quality_incoming_location_id
             destination = move.location_dest_id
-            if (not quarantine.active or not quarantine.quality_quarantine or quarantine.usage != 'internal'
+            if (move.location_id.usage != 'supplier'
+                    or not quarantine.active or not quarantine.quality_quarantine or quarantine.usage != 'internal'
                     or quarantine.company_id != move.company_id or quarantine.location_id != warehouse.view_location_id
                     or destination.quality_quarantine or destination.usage != 'internal'
                     or destination.warehouse_id != warehouse or destination.company_id != move.company_id
