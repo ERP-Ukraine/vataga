@@ -120,7 +120,7 @@
                             confirm="Прийняти лише погоджені фізичні ID з карантину? Первинний QC FAIL зберігається."
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'accept_as_is'"/>
                     <field name="board_transfer_id" readonly="1" invisible="not board_transfer_id"/>
-                    <details><summary>Історія рішень, первинні перевірки та складські документи</summary>
+                    <details colspan="2"><summary>Історія рішень, первинні перевірки та складські документи</summary>
                     <field name="production_decision_ids" readonly="1" nolabel="1">
                         <tree create="0" delete="0"><field name="recorded_at" string="Дата"/><field name="event" string="Подія"/><field name="route" string="Маршрут"/>
                             <field name="actor_id" string="Виконав дію"/><field name="master_id" string="Майстер"/>
