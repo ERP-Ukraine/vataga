@@ -31,12 +31,19 @@
         <field name="arch" type="xml">
             <xpath expr="//button[@name='do_pass']" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//button[@name='do_fail']" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <!-- Enterprise has separate initial and result-correction buttons. -->
+            <xpath expr="(//header/button[@name='do_pass'])[last()]" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="(//header/button[@name='do_fail'])[last()]" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='point_id']" position="attributes"><attribute name="string">Контрольна точка</attribute><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='team_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='production_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <!-- quality_mrp adds visible component-lot and MO fields after hidden base fields. -->
+            <xpath expr="(//sheet/group/group/field[@name='lot_id'])[last()]" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none' and not lot_id" separator=" or "/></xpath>
+            <xpath expr="(//sheet/group/group/field[@name='production_id'])[last()]" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
             <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly" add="measurement_matrix_required and quality_state != 'none'" separator=" or "/></xpath>
+            <xpath expr="//page[@name='notes']" position="attributes"><attribute name="invisible" add="measurement_matrix_required and quality_state != 'none' and not note and not additional_note" separator=" or "/></xpath>
         </field>
     </record>
     <record id="quality_ui_alert_form" model="ir.ui.view">
