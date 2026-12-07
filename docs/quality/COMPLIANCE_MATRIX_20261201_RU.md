@@ -468,3 +468,10 @@ F-A/F-B — две исходные блок-схемы; P2–P7 — стран�
 | X06 T12 | Только staging/тестовые документы, без изменения прав | **IMPLEMENTED** для текущей работы — только staging, own AQC fixtures, без изменения прав | .80/57a421da8, Deploy541 success/ERP4049running, Apps installed80. Чужие remote commits сохранены без изменений; main/production/workflow/другие модули/realrights не менялись |
 | X07 T10 | Полная EE/браузерная приёмка всех маршрутов | **PARTIAL** | BR80 реальные full/partial/backorder/assigned/recall/A/scrap/native details и негативы PASS. C twoactors/critical-C/Dpositive/multi-voter/hardware/EE ORM BLOCKED; новые repair/replacement/E1 отсутствуют/NOT TESTED |
 | X08 T8 | Минимальные сущности/нет дублирования стандартного Odoo | **PARTIAL** | Оправданные extensions и claims есть, но старые и новые маршруты/политики увеличивают сложность; см.раздел 7 |
+
+
+## UI-аудит .92 — 07.12.2026
+
+Срез **X05**: убраны технические opt-in с MO, уточнены действия/readonly для завершённых QC, текущие планы C/D выведены из истории, упрощены Repair/Studio и входные подробности, настройки товара перенесены в «Склад». [Отчёт UI92](UI_AUDIT_92_20261207_RU.md), [доказательства](evidence/UI92_VALIDATION.json). Итоговый кодef290ceb5, Deploy566/ERP4096, фактически установлен17.0.2.92.
+
+Локально clean329/upgrade329/pure104 и 3E-races PASS; Enterprise Quality/Approvals base локально объявлен адаптером. Browser64: доступные UI и чтение Stock PASS; QUnit63 функциональных assertions PASS, 2 environment teardown FAIL. Master124/Executor125, несколько MRB и зависимые управляемые C/D состояния BLOCKED без сессий. **X05 остаётся PARTIAL до ролевой приёмки**. Статусы остальных функциональных требований не повышаются из-за косметического пакета. Main/production, права, склад и исходная история не менялись.
