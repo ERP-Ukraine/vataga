@@ -1,0 +1,437 @@
+{
+  "version": "17.0.2.93",
+  "code_commit": "911320a102f60ab40baccf120e9f1fd440ec4f32",
+  "staging_parent": "2a98bc979601e67a07ec8a74d3eed3bff7be344f",
+  "deploy": {
+    "run": 48054758412,
+    "number": 570,
+    "job": 147437285936,
+    "status": "success",
+    "ERP_build": 4104,
+    "ERP_state": "running"
+  },
+  "installed": "Native Apps Upgrade only quality_vataga; Apps1434 displays17.0.2.93 after operation",
+  "local": {
+    "clean": 342,
+    "upgrade": 342,
+    "failed": 0,
+    "errors": 0,
+    "pure": 104,
+    "MRB_concurrency": {
+      "two_own_votes": {
+        "workers": [
+          {
+            "result": true,
+            "attempts": 1
+          },
+          {
+            "result": true,
+            "attempts": 2
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 2.0,
+          "scrapped": 0,
+          "invalidated": false,
+          "approved": true,
+          "requests": 1,
+          "confirmed_events": 1
+        }
+      },
+      "approve_vs_refuse": {
+        "workers": [
+          {
+            "result": true,
+            "attempts": 1
+          },
+          {
+            "result": true,
+            "attempts": 2
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 2.0,
+          "scrapped": 0,
+          "invalidated": true,
+          "approved": false,
+          "requests": 1,
+          "confirmed_events": 1
+        }
+      },
+      "approve_vs_membership": {
+        "workers": [
+          {
+            "rejected": "Ця версія MRB не відповідає чинному рішенню, складу або фактичному залишку.",
+            "attempts": 2
+          },
+          {
+            "result": true,
+            "attempts": 1
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 2.0,
+          "scrapped": 0,
+          "invalidated": true,
+          "approved": false,
+          "requests": 1,
+          "confirmed_events": 0
+        }
+      },
+      "double_execution": {
+        "workers": [
+          {
+            "result": true,
+            "attempts": 2
+          },
+          {
+            "result": true,
+            "attempts": 1
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 0,
+          "scrapped": 2.0,
+          "invalidated": false,
+          "approved": true,
+          "requests": 1,
+          "confirmed_events": 1
+        }
+      },
+      "execution_vs_rework": {
+        "workers": [
+          {
+            "result": true,
+            "attempts": 1
+          },
+          {
+            "rejected": "Цю версію MRB вже виконано або повернено.",
+            "attempts": 2
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 0,
+          "scrapped": 2.0,
+          "invalidated": false,
+          "approved": true,
+          "requests": 1,
+          "confirmed_events": 1
+        }
+      },
+      "duplicate_submission": {
+        "workers": [
+          {
+            "result": true,
+            "attempts": 2
+          },
+          {
+            "result": true,
+            "attempts": 1
+          }
+        ],
+        "proof": {
+          "stock": 3.0,
+          "quarantine": 2.0,
+          "scrapped": 0,
+          "invalidated": false,
+          "approved": false,
+          "requests": 1,
+          "confirmed_events": 0
+        }
+      }
+    },
+    "boundary": "Native Stock/MRP/Repair; declared Quality/Approvals boundary, not licensed EE ORM acceptance",
+    "source_sha256": {
+      "__init__.py": "86c439ea50611bf6cb7e72ae685ecc9d7deaef458b2fe6858a7f62892247dae5",
+      "__manifest__.py": "29e99f774edc2367c85f55f1db85e4c58e09cba1f7ce92292eba5e0fe38f906a",
+      "data/ir_config_parameter_data.xml": "3b0ec821990432a430def0fab0d0220d2e2ee0a94cb10eca91fe8f0326a6bf88",
+      "data/quality_alert_board_stages.xml": "992b505a5f008d384078ffb8e12686000c8e425b6421aed5e9c9081ef5d391fe",
+      "models/collective_mrb.py": "d1ab830c899d8ba9378aef9084949c6db492373247ff54c4120d3d9396b060c3",
+      "models/component_recall.py": "edc9f02302b84b3adb3be85cb6268394edabb06cf60ae80a79eb60b3e4242509",
+      "models/component_recall_disposition.py": "e71d80a7176eca09c400003c48c8c7c763134a1cbfe97637416d55a62a3a0446",
+      "models/component_recall_plan.py": "1b437bf1f115d409064ca8b23fb117973d4f1b5631b720dfe986c1b2b14312b5",
+      "models/component_recall_stock.py": "37fad9eb7c778dee5cb654146bb4aa5e64b3717f4213d1b992c383ca406f6519",
+      "models/final_scrap_shortage.py": "84b24aa900063e3828b2c0d7e2017b9bf1c4d5ca7e2446b7178cb6cbacb4788a",
+      "models/incoming_deviation.py": "c076f33386289ea415b7e9ee3388ae31b18cf4b9726905e264857fd05b7272d6",
+      "models/incoming_disposition.py": "3e0b934c5f8b8d8466ef9dd36a7a77dadb4d4b99274eb41bfe384f944023833e",
+      "models/incoming_hold.py": "7eb24162e14609673175d0d1e1594afda64d735f1dab49015343d96e847077c3",
+      "models/incoming_quality.py": "20c0973edb7333b5d27274a8c2cec059f11198e3aecd89174e2b9949b9009538",
+      "models/incoming_repair.py": "8d392c7da33e90c71dafd25554092410ccb8d3902231ef6e45d54ad7fddf52b1",
+      "models/incoming_stock.py": "e3d036dd5dce18d733991b3b92d9aa7df184951d90e697445745da3412322f0a",
+      "models/incoming_ui.py": "c0a0578e18f1ed626b1c9d7e344ddab88725bc63a7882ab2f353061918df5274",
+      "models/maintenance_equipment.py": "f50c853e1ea28939dfa1aca261af9833dc78813876a9d722645b711b0612efbc",
+      "models/maintenance_equipment_category.py": "b773ff81e32868be73bc28a7d30e5758c7e308545b542b8793dde79925e39877",
+      "models/measurement_utils.py": "f44e4b792696bca54a560cbf2377f71bbf92b37ad4c410a5d794ca68e3b0333b",
+      "models/mrp_quality_quarantine.py": "6edfbda8ccfd88eabc4685663344bdaf85f8212e0eed97dadd9b714b451f24fd",
+      "models/production_assigned_case.py": "2cac78af185ac93120bf06f1e988bd0f027e4ed356c2cca60a7714b9d8a9e974",
+      "models/production_assigned_inspection.py": "8fdad39a225c1ecbca418e3f37c222c7745fc60f112ef858e189e81747c9d864",
+      "models/production_case_authority.py": "cf8019eba0a290ac7a03de11f23755ec578dd39c0fa67115d7aa154114d36f8f",
+      "models/production_case_deviation.py": "969fee463eb45ddf33f3edb82fe8985dd0f7a5115facec6a03d61f0bc077f973",
+      "models/production_case_repair.py": "a1e596836b93895fbe0e402a8f88d3fbd8a3fc65b95d84a039b8810b88d0a183",
+      "models/production_case_stock_guards.py": "7ffa216d40ef38aa4c4f21ef2db056091e2e001642b7e3e964a9972364a60832",
+      "models/production_component_replacement.py": "289a5fef5b052e59dcf1e003c6fa2ad2734183afc1f4e56cb38fe9dc04b9c945",
+      "models/production_disassembly.py": "a3f87cbf90ffe8679dbf49b74ee651705330fe0d2be8560d211934ce36453515",
+      "models/production_disassembly_composition.py": "972d4a75f4f9b6b1c6a15b3f3074ca4c4967899cf72bca040b1376bb84e5406c",
+      "models/production_disassembly_plan.py": "5eba882d84ecdf31bbeaf3d40595f1ac1aede46893fcf29500a547a254834ddd",
+      "models/production_disassembly_scrap.py": "c6305b84449f91d065594542569a88bf439c9bff9b528960f8f8c488ee14fed5",
+      "models/production_disassembly_sort.py": "e0bb4805807106b783c6d8c57dff1cbfc894071ae94ba4a89e92ea2328d4782c",
+      "models/production_disassembly_stock.py": "c52ddc32a65a9a228e15ed68364b52ef11751a0600b66546b77838c424f55280",
+      "models/production_quality_case.py": "c05b1a990ff48faeca6d43e225f12bd40744bf79c854b81b0075e99cfc4ce013",
+      "models/production_release.py": "262e240d8a39c809919cc67936065a11d9498d75d713be342c4c263d692abcb9",
+      "models/production_release_plan.py": "eeca4ee748abcb1dca957f70796fee60cea5f5e8c82431a88f5c52ba80210cd1",
+      "models/production_release_stock.py": "43e1199abee6bf492fec1f45adf7f33ef0b6e4d57f98760a16f567f7fddc77bb",
+      "models/production_residual_plan.py": "4735aeeb7a2738ab42c841621cab728790f92b4030550e602ab904ec56d93af5",
+      "models/production_residual_stock.py": "1ca5d62101263276d619c95e30e936102bf83d6bff69c722276535d561de4c82",
+      "models/production_unit.py": "8c800ddc4b17defc04b9ac6a10386634c2e02a221eac937487a8b762a5fc21dd",
+      "models/production_unit_continuation.py": "332a8f1268542ea33b7ed2c63cf506c3c48637d7def1c1dbbb49df15f10598e4",
+      "models/production_unit_identity.py": "d7653dafa39d57395e78e99fe5cf22e960509f5bc29b0c402550e0d24b437c44",
+      "models/production_unit_scan.py": "62ec8f0a846e9fe8dee14b73dc3bc1665359ee31c14c8dddd4415590fce0577e",
+      "models/production_unit_stock.py": "93b7f0dea073e4eebcfae1b01c23748bd388b6c65787e7981d589544727f3f2a",
+      "models/quality_alert.py": "065bcc6d58486dca3f91bff49301bbbd98b4e970c38366a5115573a029ff1904",
+      "models/quality_alert_full_control_line.py": "65698c8bc7f8f7bb380e6afea96060ca10e9fd529d10544a791263c4649d1768",
+      "models/quality_alert_quarantine.py": "ef37985c3ed74b72c68b3c3e1ffebc9f6b2016875176e7b103179f10fe77e2a9",
+      "models/quality_check.py": "e50446e9877d1528a27e83a4bf8998a76e489fadea381641728b6bcf5dc5b2c8",
+      "models/quality_check_alert_description.py": "d5c23e8230e89f179f97afef0a3f2d641d5a474abdc82d2f9a81443df382c292",
+      "models/quality_check_equipment_selection.py": "a284c0f506c79aadc639b766f776f2ff6d202533a284ed6db4d525082f96865a",
+      "models/quality_check_measurement_column.py": "6f31e999e584e5373dd4603d4ac794708d4b57bf281571eae385a65fe2fb3a1f",
+      "models/quality_check_measurement_value.py": "98a2654644c32863fa2c044bcf0b72c6b2c5e22114eb3b69e798ff0132c8c1bc",
+      "models/quality_check_sample.py": "046d1a8b81bce8c34864e7569b1117e9df0a28e029446f5030e173edb469bd4d",
+      "models/quality_control_parameter_line.py": "3a7726f784080d3339cf8e4e8829ecc81243ec4c612e3db840d2a812eec06c0a",
+      "models/quality_equipment_parameter.py": "a054eef18218a28ab946a72814ad249c96d456eb8a48fda61989efec50587571",
+      "models/quality_point.py": "0d02bffa0e6af765b02056fc0af8141e4230de8265ab8cf8db4b4ff3ecbce4d0",
+      "models/stock_quarantine.py": "7485e46b0417740d9a8cee76b67ccaff01d13e2189eceb42a9145d970cc24285",
+      "models/__init__.py": "38cda4aceea95545e1214e433118d893b6754b1812356b1c7dcf83263b0fbb45",
+      "security/incoming_quality.xml": "860ea1b495fc404d04d37e08f64507ae36cbaec5d6433169663282038c683afb",
+      "security/ir.model.access.csv": "7772b1bde7caa5d1cc0cb5ec68bf02962a826cc8b4812d1357c820c36cdeabd4",
+      "security/production_case.xml": "47924bc00414a2546555ee07982cc767404d46695bf45119c7dcf3f31e941b8b",
+      "security/production_release.xml": "957522fe6e7dfab0ef68e83ab4505db19862e02eb454195b93e45c0f9149ebe9",
+      "security/production_unit.xml": "2dc4c9481a611446dd9d45bbc74a39dfb26c534463ff0bddffb0b94ceebaf197",
+      "security/technical_board.xml": "57bb5567c65598729df9346acf1b81d46e48c419eee69f93ee2dacb9eb8fce11",
+      "tests/test_collective_mrb.py": "13150eee4308f267fafbdf8b1d754580a199c08150aa58e5a0d7d61b09066c00",
+      "tests/test_component_recall.py": "b70e58506dff063b87aaac6ef26682327348288742f42fd9de534fcd22bb4b9c",
+      "tests/test_component_recall_disposition.py": "751dbd0b85f1598a639d355c1126e44e3f6cf7bc4da1fcbde9ea5d23e38a0b40",
+      "tests/test_component_recall_plan.py": "62734981e53a33efccaf2c0f77daf9657547ddd96f488198ec829db6db7df0f5",
+      "tests/test_component_replacement.py": "789c0f3716efbdffea2e4c99b1fc52c91febe25c1e9f7393155f55fa3e3889f8",
+      "tests/test_final_shortage.py": "4781e0a36b57b92ad0de855f517df3332d9a5f63462aa177040da30f358462ac",
+      "tests/test_incoming_deviation.py": "ce4eb2d3bd456595989219f716363078f8ee171f0fbb4b939cfe7981eaea06f8",
+      "tests/test_incoming_disposition.py": "84b84c84539956a0e4063209430bb87f5c052f02c851adb88b67997f8b2f1f04",
+      "tests/test_incoming_parent_scope.py": "1c38f86ebb3bc20e45cdb36a2f39a9db3003af8b5820f4e5cb5b7dfe5059d2fd",
+      "tests/test_incoming_quality.py": "d06752134aa36d190cd231bbc204db8a2d204d8e153dff4ac51d4ee967c156d0",
+      "tests/test_incoming_repair.py": "4cdca18d3bf1bf2f562d94bfb6caae47ca0a0b1857be7395569ce6e7318fcfc8",
+      "tests/test_incoming_stock.py": "b61ea95416494bcd65334034cca0fa246d6ee213106926e48fe3ca0de555a5bf",
+      "tests/test_production_case_deviation.py": "97e98b337cb020e490950c95ae8041ea7ddc9c99bfb6aeecef9fab7f52084dbd",
+      "tests/test_production_case_repair.py": "72b3b07ff665895f3d0dd46555e413326ace63bd9303965576807f212ab1837f",
+      "tests/test_production_disassembly_mixed.py": "908c68872e3641dccf663a23362eefc49a1cd2b78c2b61d39ea6551e2df4511f",
+      "tests/test_production_disassembly_plan.py": "43c4507f7e4b491c99e00323acf191fa320243cc653268fb6871068fcb7dd2b7",
+      "tests/test_production_release_plan.py": "16c026df13cf32c34a19bbce0e3b4c54fbd45710160f64e60eeb673be955d1a2",
+      "tests/test_production_release_stock.py": "66bb7bbe676504cd572e4b6c65278a37391d9baa71ffff3ae6094fcfff9cb044",
+      "tests/test_production_residual_plan.py": "327478570447554d7e7b1a43da6233aed8939a6cde5063bbb22e0801f329034d",
+      "tests/test_production_residual_stock.py": "4b60620f8631f9c219deb1d59aec213ca5ad955970ecf08f7b6c04eb5f6412eb",
+      "tests/test_production_unit_plan.py": "d027ee9c668d0633a7a411f555b0ea9bcf2aed649105bbf4118b37db0e579cf8",
+      "tests/test_quality_check_arrival_details.py": "c01ae2df8095474c4606d5e21bd9c9a717c30954f603f0e1a22834f63e675ec8",
+      "tests/test_quality_check_measurement_matrix.py": "5b420751382368a4f0e0879d552ac77e7e15614f9bb445075da81f6954874f1d",
+      "tests/test_quality_check_production.py": "8edf2d84680af74f6aab145fba801835a830dfd1862ba6900b80c3930cbb4cc4",
+      "tests/test_quality_check_product_quantity.py": "32c95797d140d45951cebca2d43cb55986a165be32c62af0ae8bf17e6b5bdd2a",
+      "tests/test_quality_control_parameter_line.py": "72052aac3947094024b398c9bd0319329d11c860cecc2f7e089753682449e6d4",
+      "tests/test_quality_technical_board.py": "79e637450bf5ec02fbdc3cb06918139b7a221b0a602cab5b98bdb414892fd829",
+      "tests/__init__.py": "a800abdd6dbe1be3cbbb6b4d4445f471c4e53c45d4fa9d60bcccd6a8851e56b9",
+      "views/collective_mrb_views.xml": "0b7d648072f8b414f199c48f1c692efe1cd601610260d69917c9b86342d49407",
+      "views/component_recall_disposition_views.xml": "6643e8853fefd130c9f1d263dc67d53ffbb36bfb9bf94e7942346b80e032a24a",
+      "views/component_recall_views.xml": "054cc96f375e36e4e6b16683d21595287ede0f74e703ff981aa9d88e1e01afb3",
+      "views/final_scrap_shortage_views.xml": "b32391cd0b37bb2ac132850e8a16fb95aed7eb128bc9482559703cfce6434547",
+      "views/incoming_deviation_views.xml": "d9d61ac6bd7b41f764bc5fae0c331f4da781ecf5793517c0f1b94b84b43bcc35",
+      "views/incoming_disposition_views.xml": "37b16f16d64613390f3cedbee4c9ccc0110358b86b5b07cd7e378e3046924229",
+      "views/incoming_quality_views.xml": "612e00dc6c94701b54b3537dad0ca56e49982145040549d605b696b0507a113b",
+      "views/incoming_repair_views.xml": "de55068afd46ce8b61b12bfb858a48cfd5780b6c41f73bdca01007299e6a8e04",
+      "views/maintenance_equipment_category_views.xml": "f4d9438fd595e1e7750c0cb25e66ff8bbfd8465bfcebd42c9342ea2eba93166a",
+      "views/maintenance_equipment_views.xml": "5473cc4dfe5b20a472ebc6da5847de05e754b83d232c37ab03faab77f5140679",
+      "views/mrp_production_views.xml": "d0102a74e25eada2f8daf3fc6baab57d83833cb1e2cd038c0a391d48f270f722",
+      "views/production_assigned_inspection_views.xml": "37d97bed8918149245ff920ce77abbe364108e318d8c0172587763e48a03ca91",
+      "views/production_case_repair_views.xml": "aff2dd69bf343d8797b095d25d82e097e094a09fdf56ae7c7e50f8c763710a50",
+      "views/production_case_views.xml": "b0d1232d6cfafd0f850fa4ff59f1993277a6f0b3487b740ca8724785a43dbc37",
+      "views/production_disassembly_views.xml": "e885fc39ed6d6e3bbc85e610839f65b508892e4c1edaa44a4db7fda8d940895a",
+      "views/production_release_views.xml": "757e5a985bc17b7a30f8e17c07f9a0bdb3c8460e10cdf44902ca2860557ca69d",
+      "views/production_unit_views.xml": "aa8825c319bb2d2d8be79284953c187916c424ef546c05c3aaa9fdb145af6cbc",
+      "views/quality_alert_views.xml": "4661d0b1b12d57bd557b0bd7361b24b8064f8bb3f6a6f0594f6388d34e42c72d",
+      "views/quality_check_views.xml": "9f2bd41538f42120174d12ff1b8ed11c1d519ea58b4a5176f3db58abff82df42",
+      "views/quality_equipment_parameter_views.xml": "44e724a1e3d93559e9b95d839ad7020bb75d92d1290b6079a903c38598025c03",
+      "views/quality_point_views.xml": "dbed7d397d3c35a8206a96dbb177300c939bc5cf2bf020bfd4875f635ce72220",
+      "views/ui_cleanup_views.xml": "ef7e268f77272f6c502478b9ea493927fba35efc7683a2d7606bccd2cb84c6c1",
+      "migrations/17.0.2.10/post-migration.py": "6f04207a2d9c6ef4845cec9e857e8760af7c193a1161528cfcc6ace0d251d4a3",
+      "migrations/17.0.2.11/post-migration.py": "339548be7d5ab88f2925be160f7abf587c4f2d0c6ab8efe236b0b90ed18e5d92",
+      "migrations/17.0.2.15/post-migration.py": "779c5c1b1a2ad9d099b478ff3f9c6d456f3df50222b709f3f102a9007b49d17c",
+      "migrations/17.0.2.17/post-migration.py": "336c7893037d9bd5e6e46b3acce630360d7a156b01fb8a1e05b6a8cf538a5783",
+      "migrations/17.0.2.23/post-migration.py": "df293534b5ef9c4bd6354f451951bf29acb54ac6867d80bdcdeebcaaddd9f0f5",
+      "migrations/17.0.2.28/post-migrate.py": "6d4bcab4ceb017fbfbca38b7a15c863f3affae862a4a32ca713b52f5695e488b",
+      "migrations/17.0.2.9/post-migration.py": "d8dee12ff6eb63d4adb4d164a0bf89689c5a3ceb65cee1cdee7ba33a3592501d",
+      "migrations/17.0.2.9/pre-migration.py": "a771ab2b1541556586f7bcc8b78bf04d38cdfdb60c7c2449775140c339aa2445",
+      "static/src/quality_selection.xml": "f2526fd7d721288fc92c87b8ae106f7b9114ff40bc9fae195698ad831739ccb9",
+      "static/src/shop_floor_my_workorders.xml": "c046e46e6064e95dfdf57cc4fd09eec2ea0fe68e6361a3704da9091fe65c75b5",
+      "static/src/components/measurement_matrix/measurement_matrix.xml": "677e89226993b45da0b836b46512c6296461c49c8dae195daabe40ffc9145879"
+    }
+  },
+  "browser": {
+    "backend": "iab",
+    "user": 64,
+    "real_user_rights_changed": false,
+    "passwords_changed": false,
+    "test_access_confirmed": [
+      "Executor125 MRPUser",
+      "MRB127/128 Board+Approvals",
+      "MRB127 StockUser+MRPUser",
+      "MRB127/128 Approvals supervisor separately confirmed after read-only ACL failure"
+    ],
+    "test_users": [
+      124,
+      125,
+      127,
+      128
+    ],
+    "PASS": [
+      "installed93",
+      "new SUB-CAB-0162 opt-in MO actual5 and5 stable labels",
+      "QC7583PASS2FAIL, auto Alert123 correct lot/workcenter/QC/MO/team/failed IDs",
+      "ordinary Alert no technical-council statusbar, coordinator assignments124/125",
+      "real quants Stock3/Q2,reservations0/0",
+      "native picking43979 and standard Details",
+      "PASS-ID328 release316727; FAIL-ID331 no allowed release",
+      "both native buttons old MO16570->Alert122/new MO16571->Alert123; navigation only",
+      "legacy unsupported editor choices absent",
+      "Alert70 unknown-cause analysis handoff without decision",
+      "Alert70 assigned127 and documented native action_corrective + justification",
+      "MRB2120/v1 created after authorized Approvals fix, required127/128 pending;64 cannot vote",
+      "original QC757 still FAIL2PASS2FAIL, original lot2513 Q4/reservation0"
+    ],
+    "BLOCKED": [
+      "password creation requires manual Browser RPC takeover",
+      "separate Master124/Executor125 confirmation/execution and dependent C/D business operations",
+      "own MRB127/128 votes/refusal/rework/final execution while root cause remains unknown"
+    ],
+    "NOT_TESTED": [
+      "hardware scanner",
+      "licensed EE clean/upgrade ORM suite"
+    ],
+    "new_case": {
+      "MO": 16571,
+      "QC": 758,
+      "Alert": 123,
+      "disposition": 56,
+      "picking": 43979,
+      "picking_name": "CAB/INT/00154",
+      "lot": 2514,
+      "lot_name": "0000297",
+      "units": [
+        328,
+        329,
+        330,
+        331,
+        332
+      ],
+      "production_SML": 316726,
+      "release_SML": 316727,
+      "produced": 5,
+      "released": 3,
+      "quarantine": 2,
+      "scrapped": 0,
+      "reserved_stock": 0,
+      "reserved_quarantine": 0,
+      "QC_state": "fail"
+    },
+    "critical_case": {
+      "Alert": 70,
+      "MO": 16496,
+      "QC": 611,
+      "disposition": 17,
+      "MRB": 2120,
+      "revision": 1,
+      "root_cause": false,
+      "analysis_documented": true,
+      "approved": false,
+      "voters": [
+        127,
+        128
+      ],
+      "required": [
+        true,
+        true
+      ],
+      "states": [
+        "pending",
+        "pending"
+      ],
+      "stock_execution": false,
+      "lot": 2444,
+      "quarantine": 2,
+      "reserved_quarantine": 0
+    },
+    "QUnit": {
+      "tests": 17,
+      "passed_tests": 16,
+      "failed_tests": 1,
+      "passed_assertions": 69,
+      "failed_assertions": 2,
+      "failure": "Native afterEach rejects staging neutralize banner and Cloudflare beacon; no suite PASS claimed"
+    }
+  },
+  "limitations": [
+    "Legacy16570 remains whole-batch, no historical opt-in migration",
+    "English disposition list labels remain localization P2, no cosmetic release",
+    "No code/source changes outside quality_vataga; existing unrelated staging OCR commits retained"
+  ],
+  "evidence_sha256": {
+    "ALERT123_ordinary_sources_after93.png": "5c257c4cfc551832bad7bc5848b6d542a1ba0d1a09686c925729b04c39e1cc76",
+    "ALERT70_analysis_no_cause_no_decision.png": "2bb461bf661c2d27f8f6a3b3c0e3b95c5a0485dac33a8b726bf8446b44f1448e",
+    "APPS_INSTALLED93.png": "ddb7f227d51d891a1309b02ac521b1984597f6db0538a54ad3b544196580e6c9",
+    "clean93-decisionbasis-final.log": "4a8d7fbdaf8e3da6f8cc6953d32f290c343373162dbf0fdf1ce22bc194cf7b92",
+    "DISPOSITION56_balance5_3_2.ax.txt": "293f628d81168599ffd3f7f6da76dda43b45dbd99a3dbbc8c7e585a8319e8c04",
+    "DISPOSITION56_balance5_3_2.png": "1fdd6f1d6ed3f59babc3eea911d7e142c29e1b4cffa7aad0c3686316da9c669d",
+    "LOT2444_critical2Q_pending_MRB.png": "8b5ad251aacf84539de94bb860bdd9eb39a6d71c3fbc3846c0d0e03047b88edb",
+    "LOT2513_original4Q_preserved.png": "9a811929a284e707c176350c3603736f5c8567a68d3f945a771e90423c812c45",
+    "LOT2514_quants.ax.txt": "d64f99c14c5b46e3388684c69f33b8d3d3489cee90740429a7f6a53e5e248658",
+    "LOT2514_quants_3stock2quarantine.png": "130addb6a6ddea89b9f6947e82f2f3236f1f2d6d382179e40c281bdd09514b62",
+    "matrix-original-wip-sha256.txt": "21f8a647963369c207acebc3d6cd8c77dacdd03fd2307466a6e4db5008f0a2e9",
+    "MO16571_before-production.ax.txt": "29316280bbacaeda8d019c0bbc660816bb0a9eda5445c946a5fd1597002f9af9",
+    "MRB127_approvals_view_only_before.png": "374843ebb73855c0c0b925a03d2804b164262664233183ec46e0e075bc3dc4e4",
+    "MRB2120_two_required_pending.ax.txt": "84d01c8fed0f550b9da8f59e9920dd29132c97969818ae77138043b681aed653",
+    "MRB2120_two_required_pending.png": "9a40bb3e538df40ada99307b147ab556daf8c6e37eed4ff927a991084fa927d8",
+    "MRB2120_unknown_cause_analysis_snapshot.ax.txt": "229a923264f6b441809049419b2179b8a6e622e595a61ec233e46d3034e3ef57",
+    "MRB2120_unknown_cause_analysis_snapshot.png": "f542b44d4b2bb15dc2f4713bcaecbad21a299bc4f6803fa8cc64edda508ba0eb",
+    "mrb93-races.json": "68f0297078224330986dcf9a4c09f846f67217cbc474640507bf2ccfd8a4be3c",
+    "PICK43979_native_details.ax.txt": "b56a4931bf992b3f9cb98bbe6c30aaf21a91b9ee4712aa8bde7807c8eacfc110",
+    "PICK43979_native_details.png": "14ad14a9fcac6c7829f062b775a2ecd38afae8f6f58dcb2736d3a3955517bbe1",
+    "QA122_before93.png": "9cc59780b979a3540702c7999c0f7958151c97c2c4a6e420fd5f16a2a051edc2",
+    "QA122_legacy_actions_after93.png": "9b29c682a3b116655112d7c46efd1fd3379d77763e0abe9636f387359768c47b",
+    "QC757_preserved_FAIL_after93.png": "71bb8d684348b3977089c4ea5da37437953daa4d08f22aafff0f991d2e27f444",
+    "QC758_FAIL_3PASS2FAIL.png": "7bfa05e930ce85ac963a55e72d4a8149946bff4335f43b8f3f60ba5a7f7aab10",
+    "QC758_pending_3good2bad.png": "f6db49e619c252999206dfc23c0635b4b3f8f784f9963daf2a35092d728450a6",
+    "QC758_pending_before.ax.txt": "8e814ef793499173e3840391f09fdbb8ba885db750033bc8adcba78d1a2cef68",
+    "quality_ui93_baseline92_clean-created.txt": "e73893574d552d2ddc46dee47258f96aa81c639198c7c8f8a698611a56cf9743",
+    "quality_ui93_basis_target_clean-created.txt": "c959518a9fb4942b047b24f1bd62256e8a82c621af82732454317beafcb4e74a",
+    "quality_ui93_decisionbasis_final_clean-created.txt": "9b209b844265169abb7346ee728c5aa8508b374815e80e2cb5aa36dbd3ac73a1",
+    "quality_ui93_decisionbasis_final_upgrade-created.txt": "f6436dbad50b47371409f125bbb8034b2a69581a35c79d5656a3f6fbfd030da8",
+    "quality_ui93_final_clean-created.txt": "e16073144af6dcba52a877c188ff3022395c90d9be007c9f4a211e117ccf12c2",
+    "quality_ui93_handoff_clean-created.txt": "cf8ced53eba461ca3accb5ad1b8b3b2ff7df23838e06feb1d2304450ace7e957",
+    "quality_ui93_handoff_upgrade-created.txt": "2745fe1f2c3e9abb6bd39e763cde97f0b79ecceeef180c8f8d185e4abf80c1e3",
+    "quality_ui93_mrb_concurrency-created.txt": "5b7a3388e37bbcf3a0234c5525738eac74123bb03757a1d4356892dcf22f797e",
+    "quality_ui93_release_clean-created.txt": "981b799323c59831a51dd327d1abb54873eb8fd7519df39b7e22e2647c92b6dc",
+    "quality_ui93_release_upgrade-created.txt": "a2b9a7b8e6167c85dbc0f1c4ab3103f27f7a8acdf189c2b184e72d164397c6aa",
+    "quality_ui93_target_clean-created.txt": "4afac1557f7597d10edb1481a96831e7c1b644d534cc2e10a04b5a8faa4cff68",
+    "quality_ui93_verified_clean-created.txt": "8a048de34c78bc10e9431dda8d81522fac4680b9bab3ee65b00bdd686c509a82",
+    "QUNIT93_environment_teardown.ax.txt": "aeec923d749cf413c8be5a029e785d0b453d5647a51040e2608bb9fc4ba7ae72",
+    "QUNIT93_environment_teardown.png": "91ad035337ea33c9953b0bf6baa73d2ae8ecc71b91b9dccc15ad99ff4af62b8c",
+    "STOCK_release_3_history.ax.txt": "c585c4056ddd732e598f9f6da3432db3408f4aa40c63e2cba3d4919d538613fc",
+    "STOCK_release_3_history.png": "2e6248c57cccea28882d0956750950f899b2d43cc85fd60bc8b72bd2d346a457",
+    "TEAM2_VTK_no_MRB.png": "4f0a7e39d7580f327488aec111f4bf20fe29d14bd4df998452ecfd4a7db5c455",
+    "TEAM4_collective_MRB.png": "8fd2ef7ca33322d1d9884baee21763295fc8abcbb90cd7d746c970e16c4bc979",
+    "UNIT328_PASS_stock_evidence.ax.txt": "95e244ba95714bfa51c35f2e7a33940ef414d18e1368397e0073fa1650d9f596",
+    "UNIT328_PASS_stock_evidence.png": "d25cc11e740d75dcbee4a4a4f4e7c4906c41bdad2968e53b2836e39310824440",
+    "UNIT331_FAIL_no_release.ax.txt": "823e4999d3b27c37dc29d30478ad9f650b0d74fad21ea6a8d4fb88d7100f6900",
+    "UNIT331_FAIL_no_release.png": "fe5c048dc8581e70101e1c4a56652e1bb45115ecb1d95565f563ce82da619da6",
+    "upgrade93-decisionbasis-final.log": "3febabf6aa3a5bcd1b18fe7b8700b1bf962109bef4a108a92e54d839cf73ef4d"
+  }
+}
