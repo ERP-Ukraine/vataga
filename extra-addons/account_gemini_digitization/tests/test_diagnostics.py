@@ -4,12 +4,19 @@ from unittest.mock import Mock, patch
 import requests
 
 from odoo.exceptions import UserError
+from odoo.tests import tagged
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
 from ..models import digitization_job
 
 
+@tagged('post_install', '-at_install')
 class TestGeminiDiagnostics(AccountTestInvoicingCommon):
+    @classmethod
+    def setup_company_data(cls, company_name, **kwargs):
+        # account_vataga forbids underscores in partner/company names.
+        return super().setup_company_data(company_name.replace('_', ' '), **kwargs)
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

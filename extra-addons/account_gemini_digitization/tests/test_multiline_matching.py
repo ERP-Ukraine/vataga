@@ -1,0 +1,313 @@
+"""Database regressions: mocked recognition, real parser/search/matcher/apply."""
+import logging
+from unittest.mock import patch
+
+import requests
+
+from odoo import Command
+from odoo.tests import tagged
+from odoo.addons.account.tests.common import AccountTestInvoicingCommon
+
+from ..services.gemini_client import GeminiClient
+from ..services.product_matcher import ProductMatcher
+from ..services.response_parser import ResponseParser
+
+
+_logger = logging.getLogger(__name__)
+RED = 'Квадратна клема акумулятора 120 А, червона'
+BLACK = 'Квадратна клема акумулятора 120 А, чорна'
+
+
+@tagged('post_install', '-at_install')
+class TestMultilineMatching(AccountTestInvoicingCommon):
+    @classmethod
+    def setup_company_data(cls, company_name, **kwargs):
+        # account_vataga forbids underscores in partner/company names.
+        return super().setup_company_data(company_name.replace('_', ' '), **kwargs)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.vendor = cls.env['res.partner'].create({'name': 'Multiline OCR vendor'})
+        cls.tax = cls.env['account.tax'].create({
+            'name': 'OCR purchase VAT 20%', 'amount': 20,
+            'type_tax_use': 'purchase', 'price_include': False,
+        })
+        cls.red = cls._product(RED, 'OCR-RED')
+        cls.black = cls._product(BLACK, 'OCR-BLACK')
+        cls.bundle = cls._product(RED + ' + чорна, комплект', 'OCR-KIT')
+        cls.other = cls._product('Прецизійний термодатчик PT1000', 'OCR-SENSOR')
+        for product in (cls.red, cls.black, cls.bundle):
+            cls.env['product.supplierinfo'].create({
+                'partner_id': cls.vendor.id,
+                'product_tmpl_id': product.product_tmpl_id.id,
+                'product_id': product.id,
+                'min_qty': 1,
+            })
+
+    @classmethod
+    def _product(cls, name, code):
+        return cls.env['product.product'].create({
+            'name': name, 'default_code': code, 'purchase_ok': True,
+            'supplier_taxes_id': [Command.set(cls.tax.ids)],
+        })
+
+    def setUp(self):
+        super().setUp()
+        guard = patch.object(requests, 'post', side_effect=AssertionError('Unexpected Gemini HTTP request'))
+        guard.start()
+        self.addCleanup(guard.stop)
+        self.matcher = ProductMatcher(self.env)
+
+    def _job(self, names, codes=None, mode='full_bill', existing=None, response_values=None, automatic=False):
+        if mode in ('full_purchase', 'partial_purchase'):
+            document = existing or self.env['purchase.order'].create({'partner_id': self.vendor.id})
+            link = {'purchase_order_id': document.id, 'res_model': 'purchase.order'}
+        else:
+            document = existing or self.env['account.move'].create({
+                'move_type': 'in_invoice', 'partner_id': self.vendor.id,
+            })
+            link = {'move_id': document.id, 'res_model': 'account.move'}
+        job = self.env['account.gemini.digitization.job'].create(dict(link, **{
+            'name': 'Multiline OCR regression', 'mode': mode,
+            'res_id': document.id,
+            'partner_id': self.vendor.id,
+        }))
+        response = {
+            'invoice_number': 'OCR-1379', 'invoice_date': '2026-12-03',
+            'untaxed_amount': 213320 * len(names),
+            'tax_amount': 42664 * len(names),
+            'total_amount': 255984 * len(names), 'price_tax_mode': 'excluded',
+            'lines': [{
+                'supplier_product_name': name, 'description': name,
+                'supplier_product_code': (codes or [False] * len(names))[i],
+                'quantity': 2000, 'price_unit_without_tax': 106.660,
+                'tax_rate': 20, 'price_tax_mode': 'excluded',
+                'line_subtotal_without_tax': 213320,
+                'line_tax_amount': 42664, 'line_total_with_tax': 255984,
+                'source_columns': 'Ціна без ПДВ', 'confidence': 0.99,
+            } for i, name in enumerate(names)],
+        }
+        response.update(response_values or {})
+        with patch.object(GeminiClient, 'recognize', return_value=response) as recognize:
+            if automatic:
+                result = job.run_automatic_pipeline()
+                self.assertEqual(result['status'], 'applied', result)
+            else:
+                job.action_process()
+        recognize.assert_called_once()
+        self.assertEqual(len(job.line_ids), len(names))
+        for line in job.line_ids:
+            _logger.info('OCR regression row=%s status=%s product=%s score=%s method=%s\n%s',
+                         line.supplier_product_name, line.match_status,
+                         line.matched_product_id.default_code, line.match_score,
+                         line.match_method, line.match_note)
+        return job
+
+    def _assert_products(self, job, products):
+        self.assertEqual(job.line_ids.mapped('match_status'), ['matched'] * len(products))
+        self.assertEqual([line.matched_product_id.id for line in job.line_ids], [p.id for p in products])
+
+    def test_single_line_with_other_colors_in_catalog(self):
+        self._assert_products(self._job([RED]), [self.red])
+
+    def test_two_lines(self):
+        self._assert_products(self._job([RED, BLACK]), [self.red, self.black])
+
+    def test_reverse_order(self):
+        self._assert_products(self._job([BLACK, RED]), [self.black, self.red])
+
+    def test_bundle_cannot_replace_individual(self):
+        job = self._job([RED, BLACK])
+        for line in job.line_ids:
+            candidate = self.matcher._score_product_strict(line, self.bundle, self.vendor)
+            self.assertLess(candidate['score'], ProductMatcher.CANDIDATE_THRESHOLD)
+        self._assert_products(job, [self.red, self.black])
+
+    def test_missing_color_is_ambiguous_and_not_applied(self):
+        job = self._job(['Квадратна клема акумулятора 120 А'])
+        self.assertEqual(job.line_ids.match_status, 'ambiguous')
+        job.action_apply()
+        self.assertFalse(job.move_id.invoice_line_ids)
+
+    def test_repeated_rows_remain_separate(self):
+        job = self._job([RED, RED, BLACK])
+        self._assert_products(job, [self.red, self.red, self.black])
+        job.action_apply()
+        self.assertEqual(len(job.move_id.invoice_line_ids), 3)
+        self.assertEqual([line.product_id.id for line in job.move_id.invoice_line_ids],
+                         [self.red.id, self.red.id, self.black.id])
+
+    def test_three_lines(self):
+        self._assert_products(self._job([RED, self.other.name, BLACK]),
+                              [self.red, self.other, self.black])
+
+    def test_exact_articles(self):
+        job = self._job(['Невідомий виріб', 'Невідомий виріб'],
+                        codes=[self.red.default_code, self.black.default_code])
+        self._assert_products(job, [self.red, self.black])
+        self.assertEqual(job.line_ids.mapped('match_method'), ['default_code_exact'] * 2)
+
+    def test_supplier_article(self):
+        self.env['product.supplierinfo'].create({
+            'partner_id': self.vendor.id, 'product_tmpl_id': self.red.product_tmpl_id.id,
+            'product_id': self.red.id, 'product_code': 'VENDOR-ABC-987',
+        })
+        self._assert_products(self._job(['Клема'], codes=['VENDOR-ABC-987']), [self.red])
+
+    def test_rephrased_color(self):
+        self._assert_products(self._job(['Червона квадратна клема акумулятора 120 А']), [self.red])
+
+    def test_history_cannot_override_color_conflict(self):
+        history = self.env['account.move'].create({
+            'move_type': 'in_invoice', 'partner_id': self.vendor.id,
+            'invoice_line_ids': [Command.create({
+                'product_id': self.black.id, 'name': RED, 'quantity': 2000, 'price_unit': 106.66,
+            })],
+        })
+        job = self._job([RED])
+        candidate = self.matcher._score_product_strict(job.line_ids, self.black, self.vendor)
+        self.assertLess(candidate['score'], ProductMatcher.CANDIDATE_THRESHOLD)
+        self.assertTrue(history.invoice_line_ids)
+        self._assert_products(job, [self.red])
+
+    def test_vendor_history_supports_reworded_name(self):
+        alias = 'Клемний контакт акумулятора квадратний 120 А, червоний'
+        self.env['account.move'].create({
+            'move_type': 'in_invoice', 'partner_id': self.vendor.id,
+            'invoice_line_ids': [Command.create({
+                'product_id': self.red.id, 'name': alias, 'quantity': 2000, 'price_unit': 106.66,
+            })],
+        })
+        job = self._job([alias])
+        self._assert_products(job, [self.red])
+        candidate = self.matcher._score_product_strict(job.line_ids, self.red, self.vendor)
+        self.assertEqual(candidate['history_name_details']['match_type'], 'exact')
+
+    def test_assignment_cannot_promote_runner_up_by_elimination(self):
+        job = self._job([RED, BLACK])
+        a, b = job.line_ids
+        results = {
+            a.id: {'line': a, 'candidates': [
+                {'product': self.red, 'score': 1., 'method': 'default_code_exact'}]},
+            b.id: {'line': b, 'candidates': [
+                {'product': self.red, 'score': .99, 'method': 'product_name_similarity'},
+                {'product': self.black, 'score': .98, 'method': 'product_name_similarity'}]},
+        }
+        self.matcher._write_full_document_assignment_results(results)
+        self.assertEqual(b.match_status, 'ambiguous')
+        self.assertFalse(b.matched_product_id)
+
+    def test_gap_threshold_is_preserved(self):
+        def c(score):
+            return {'product': self.red, 'score': score}
+        self.assertFalse(self.matcher._can_match_best_gap([c(.89)], True))
+        self.assertFalse(self.matcher._can_match_best_gap([c(.99), c(.97)], True))
+        self.assertTrue(self.matcher._can_match_best_gap([c(.99), c(.90)], True))
+
+    def test_partial_bill_preserves_existing_line_ids(self):
+        move = self.env['account.move'].create({
+            'move_type': 'in_invoice', 'partner_id': self.vendor.id,
+            'invoice_line_ids': [Command.create({
+                'product_id': p.id, 'name': p.name, 'quantity': 1, 'price_unit': 1,
+            }) for p in (self.red, self.black)],
+        })
+        original_ids = move.invoice_line_ids.ids
+        job = self._job([RED, BLACK], mode='partial_bill', existing=move)
+        self.assertEqual(set(job.line_ids.mapped('move_line_id').ids), set(original_ids))
+        job.action_apply()
+        self.assertEqual(move.invoice_line_ids.ids, original_ids)
+        self.assertEqual(move.invoice_line_ids.mapped('quantity'), [2000., 2000.])
+
+    def test_full_bill_apply_amounts_and_line_count(self):
+        job = self._job([RED, BLACK])
+        self._assert_products(job, [self.red, self.black])
+        job.action_apply()
+        move = job.move_id
+        self.assertEqual(len(move.invoice_line_ids), 2)
+        self.assertEqual(move.invoice_line_ids.mapped('quantity'), [2000., 2000.])
+        self.assertEqual(move.invoice_line_ids.mapped('price_unit'), [106.66, 106.66])
+        self.assertAlmostEqual(move.amount_untaxed, 426640, places=2)
+        self.assertAlmostEqual(move.amount_tax, 85328, places=2)
+        self.assertAlmostEqual(move.amount_total, 511968, places=2)
+
+    def test_automatic_pipeline_applies_both_rows(self):
+        job = self._job([RED, BLACK], automatic=True)
+        self.assertEqual(len(job.move_id.invoice_line_ids), 2)
+        self.assertAlmostEqual(job.move_id.amount_total, 511968, places=2)
+
+    def test_full_purchase_uses_same_identity_matching(self):
+        job = self._job([BLACK, RED, RED], mode='full_purchase')
+        self._assert_products(job, [self.black, self.red, self.red])
+        job.action_apply()
+        self.assertEqual(len(job.purchase_order_id.order_line), 3)
+
+    def test_partial_purchase_preserves_existing_line_ids(self):
+        order = self.env['purchase.order'].create({
+            'partner_id': self.vendor.id,
+            'order_line': [Command.create({
+                'product_id': p.id, 'name': p.name, 'product_qty': 1,
+                'price_unit': 1, 'product_uom': p.uom_po_id.id,
+            }) for p in (self.red, self.black)],
+        })
+        original_ids = order.order_line.ids
+        job = self._job([RED, BLACK], mode='partial_purchase', existing=order)
+        self.assertEqual(set(job.line_ids.mapped('purchase_order_line_id').ids), set(original_ids))
+        job.action_apply()
+        self.assertEqual(order.order_line.ids, original_ids)
+        self.assertEqual(order.order_line.mapped('product_qty'), [2000., 2000.])
+
+    def test_missing_included_tax_prevents_apply(self):
+        job = self._job([RED])
+        job.line_ids.write({'price_tax_mode': 'included'})
+        job.action_apply()
+        self.assertFalse(job.move_id.invoice_line_ids)
+
+    def test_parser_preserves_duplicate_rows(self):
+        response = {'lines': [{'supplier_product_name': RED, 'quantity': 2000},
+                              {'supplier_product_name': RED, 'quantity': 2000}]}
+        parsed = ResponseParser().parse(response)
+        self.assertEqual(len(parsed['lines']), 2)
+        self.assertEqual([line['sequence'] for line in parsed['lines']], [10, 20])
+
+    def test_characteristic_conflicts(self):
+        for name, wrong_name in (
+            ('Квадратна клема акумулятора 120 A red', 'Квадратна клема акумулятора 150 A red'),
+            ('Герметичний корпус 100x80x20 mm', 'Герметичний корпус 100x80x40 mm'),
+            ('Precision controller ZXQ-500', 'Precision controller ZXQ-700'),
+            ('Industrial blue connector 120A', 'Industrial white connector 120A'),
+        ):
+            with self.subTest(name=name):
+                product = self._product(wrong_name, 'OCR-WRONG')
+                job = self._job([name])
+                candidate = self.matcher._score_product_strict(job.line_ids, product, self.vendor)
+                self.assertLess(candidate['score'], ProductMatcher.CANDIDATE_THRESHOLD)
+
+    def test_included_tax_second_document(self):
+        self.env['account.tax'].create({
+            'name': 'OCR included purchase VAT 20%', 'amount': 20,
+            'type_tax_use': 'purchase', 'price_include': True,
+        })
+        names = ['підвищувальний перетворювач напруги 12V/24V to 48V 10A 480W DC DC',
+                 'понижувальний перетворювач напруги 48V 60V 72V to 24V 20A 480W DC DC']
+        products = [self._product(name, 'OCR-CONVERTER-%s' % i) for i, name in enumerate(names)]
+        rows = []
+        for i, (name, qty, price, total) in enumerate(zip(
+            names, [270, 470], [1549.90, 1475.01], [418473., 693254.70],
+        ), start=1):
+            rows.append({
+                'supplier_product_name': name, 'description': name,
+                'supplier_product_code': '2611720/%s' % i,
+                'quantity': qty, 'price_tax_mode': 'included',
+                'price_unit_with_tax': price, 'line_total_with_tax': total,
+                'tax_rate': 20, 'source_columns': 'Ціна з ПДВ; Сума з ПДВ',
+            })
+        job = self._job(names, response_values={
+            'price_tax_mode': 'included', 'lines': rows,
+            'total_amount': 1111727.70, 'tax_amount': 185287.95,
+            'untaxed_amount': 926439.75,
+        })
+        self._assert_products(job, products)
+        job.action_apply()
+        self.assertEqual(len(job.move_id.invoice_line_ids), 2)
+        self.assertAlmostEqual(job.move_id.amount_total, 1111727.70, places=2)
