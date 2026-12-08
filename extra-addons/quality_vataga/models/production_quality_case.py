@@ -122,6 +122,46 @@ class ProductionQualityCase(models.Model):
             raise UserError(_('Пов’язане сповіщення про підтверджений FAIL ще не створено.'))
         return {'type': 'ir.actions.act_window', 'res_model': 'quality.alert', 'res_id': alert.id, 'view_mode': 'form'}
 
+    def _quality_quarantine_disposal_action(self):
+        """Navigate to the approved process; never create or execute a stock disposal."""
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        if self.quality_production_case_enabled and self.quality_production_case_ids:
+            # A completed decision remains the destination, not a new disposal
+            # form over the already released or finally disposed units.
+            return self.action_open_production_quality_case()
+        quarantine = self._quality_quarantine_location()
+        if not quarantine or self.state != 'done':
+            return False
+        receipts = self.move_finished_ids.filtered(lambda move: (
+            move.state == 'done' and move.product_id == self.product_id
+            and move.location_dest_id == quarantine and move.quantity > 0))
+        lots = receipts.move_line_ids.filtered(lambda line: line.quantity > 0).lot_id
+        if not receipts or not self.env['stock.quant'].search_count([
+                ('company_id', '=', self.company_id.id), ('product_id', '=', self.product_id.id),
+                ('location_id', '=', quarantine.id), ('lot_id', 'in', lots.ids or [False]),
+                ('quantity', '>', 0)], limit=1):
+            return False
+        checks = self._quality_matrix_checks().filtered(lambda check: check.quality_state == 'fail')
+        alerts = self.env['quality.alert'].search([
+            ('check_id', 'in', checks.ids), ('company_id', '=', self.company_id.id),
+            ('incoming_hold_id', '=', False)])
+        if not alerts:
+            return self.action_open_quarantine_checks()
+        action = {'type': 'ir.actions.act_window', 'name': _('Обробка браку в карантині'),
+                  'res_model': 'quality.alert', 'view_mode': 'tree,form',
+                  'domain': [('id', 'in', alerts.ids)]}
+        if len(alerts) == 1:
+            action.update(res_id=alerts.id, view_mode='form')
+        return action
+
+    def button_scrap(self):
+        return self._quality_quarantine_disposal_action() or super().button_scrap()
+
+    def button_unbuild(self):
+        return self._quality_quarantine_disposal_action() or super().button_unbuild()
+
 
 class ProductionCaseCheck(models.Model):
     _inherit = 'quality.check'

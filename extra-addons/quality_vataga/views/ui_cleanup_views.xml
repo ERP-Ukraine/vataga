@@ -10,10 +10,10 @@
             <xpath expr="//field[@name='quality_partial_release_enabled']" position="attributes"><attribute name="invisible">1</attribute></xpath>
             <xpath expr="//field[@name='quality_production_case_enabled']" position="attributes"><attribute name="invisible">1</attribute></xpath>
             <xpath expr="//header/button[@name='button_scrap']" position="attributes">
-                <attribute name="invisible" add="quality_production_case_enabled and quality_quarantine_status == 'fail'" separator=" or "/>
+                <attribute name="help">Для виробів у карантині відкриває сповіщення про якість і погоджене рішення щодо браку.</attribute>
             </xpath>
             <xpath expr="//header/button[@name='button_unbuild']" position="attributes">
-                <attribute name="invisible" add="quality_production_case_enabled and quality_quarantine_status == 'fail'" separator=" or "/>
+                <attribute name="help">Для виробів у карантині відкриває сповіщення про якість. Розбирання виконується лише за передбаченим маршрутом.</attribute>
             </xpath>
             <xpath expr="//header/button[@name='button_unplan']" position="attributes"><attribute name="invisible" add="state == 'done'" separator=" or "/></xpath>
             <xpath expr="//field[@name='lot_producing_id']" position="attributes"><attribute name="readonly" add="quality_partial_release_enabled and state in ('done', 'cancel')" separator=" or "/></xpath>
@@ -50,6 +50,9 @@
         <field name="name">quality.alert.source.user.interface</field><field name="model">quality.alert</field>
         <field name="inherit_id" ref="quality_control.quality_alert_view_form"/><field name="priority">1000</field>
         <field name="arch" type="xml">
+            <xpath expr="//field[@name='stage_id']" position="attributes"><attribute name="invisible" add="production_case_mo_id and production_route != 'board'" separator=" or "/></xpath>
+            <xpath expr="//field[@name='team_id']" position="attributes"><attribute name="help">Звичайна невідповідність залишається у команді ВТК. Для додаткового аналізу оберіть команду техради та дію «Передати на аналіз техраді».</attribute></xpath>
+            <xpath expr="//field[@name='action_corrective']" position="attributes"><attribute name="help">Результати аналізу техради. Якщо першопричину не встановлено, для остаточного рішення потрібні цей аналіз, обґрунтування та всі колективні погодження.</attribute><attribute name="readonly" add="production_case_mo_id and production_route == 'board' and (not production_case_can_prepare or (quality_mrb_request_id and not is_board_analysis_stage))" separator=" or "/></xpath>
             <xpath expr="//field[@name='product_tmpl_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
             <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
             <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>

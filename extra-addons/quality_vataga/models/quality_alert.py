@@ -108,7 +108,9 @@ class QualityAlert(models.Model):
         prepared = []
         execution = self.env.ref('quality_vataga.quality_alert_stage_board_execution', False)
         approval = self.env.ref('quality_vataga.quality_alert_stage_board_approval', False)
-        missing = [name for name in ('stage_id', 'check_id', 'description')
+        missing = [name for name in ('stage_id', 'check_id', 'description', 'product_id', 'company_id',
+                                    'lot_id', 'workcenter_id', 'team_id', 'production_id',
+                                    'workorder_id', 'picking_id', 'product_tmpl_id') if name in self._fields
                    if any(name not in vals for vals in vals_list)]
         defaults = self.default_get(missing) if missing else {}
         for vals in vals_list:
@@ -123,6 +125,7 @@ class QualityAlert(models.Model):
             check_id = values.get('check_id', defaults.get('check_id'))
             if check_id:
                 check = self.env['quality.check'].browse(check_id)
+                values = self._quality_complete_production_source(values, defaults, check)
                 if check.quality_state == 'fail':
                     failures = check._get_technical_board_failure_description()
                     values['quality_failure_snapshot'] = failures or False
@@ -133,6 +136,46 @@ class QualityAlert(models.Model):
                         values['description'] = Markup(description) + failures
             prepared.append(values)
         return super().create(prepared)
+
+    @api.model
+    def _quality_complete_production_source(self, values, defaults, check):
+        """Fill missing evidence links, without rewriting existing alerts or chosen sources."""
+        production = check.production_id
+        if not production or check.x_control_stage != 'in_process':
+            return values
+        product = check.product_id or production.product_id
+        if (product != production.product_id or check.company_id != production.company_id
+                or values.get('product_id', defaults.get('product_id', product.id)) not in (False, product.id)
+                or values.get('product_tmpl_id', defaults.get('product_tmpl_id', product.product_tmpl_id.id)) not in (False, product.product_tmpl_id.id)
+                or values.get('company_id', defaults.get('company_id', check.company_id.id)) not in (False, check.company_id.id)):
+            return values
+        workorder = check.workorder_id.filtered(lambda wo: wo.production_id == production)
+        # A work centre is evidence of the actual operation, never the first MO operation.
+        if not workorder and 'operation_id' in check.point_id._fields:
+            operation = check.point_id.operation_id
+            workorder = production.workorder_ids.filtered(lambda wo: operation and wo.operation_id == operation)
+        lot = check.automatic_sample_lot_id or check.lot_id
+        source = {'product_id': product.id, 'company_id': check.company_id.id,
+                  'team_id': check.team_id.id, 'production_id': production.id}
+        if check.picking_id and check.picking_id.company_id == production.company_id:
+            source['picking_id'] = check.picking_id.id
+        if lot and lot.product_id == product and lot.company_id == production.company_id:
+            source['lot_id'] = lot.id
+        if len(workorder) == 1:
+            source['workcenter_id'] = workorder.workcenter_id.id
+            source['workorder_id'] = workorder.id
+        if 'product_tmpl_id' in self._fields:
+            source['product_tmpl_id'] = product.product_tmpl_id.id
+        for name, value in source.items():
+            if name in self._fields and value and not values.get(name, defaults.get(name)):
+                values[name] = value
+        return values
+
+    @api.ondelete(at_uninstall=False)
+    def _keep_failed_production_alert(self):
+        if any(alert.check_id.production_id and alert.check_id.x_control_stage == 'in_process'
+               and (alert.quality_failure_snapshot or alert.check_id.quality_state == 'fail') for alert in self):
+            raise UserError(_('Сповіщення про виробничу невідповідність зберігається в реєстрі незалежно від рішення щодо виробу.'))
 
     def _lock_board_records(self):
         self.check_access_rights('write')

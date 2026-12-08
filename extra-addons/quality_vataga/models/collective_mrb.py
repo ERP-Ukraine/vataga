@@ -208,7 +208,7 @@ class QualityAlertMRB(models.Model):
     def _quality_mrb_snapshot(self):
         self.ensure_one()
         case = self.sudo()
-        return {'alert_id': case.id, 'company_id': case.company_id.id,
+        result = {'alert_id': case.id, 'company_id': case.company_id.id,
                 'product_id': case.product_id.id, 'lot_id': case.lot_id.id,
                 'check_id': case.check_id.id, 'production_id': case.check_id.production_id.id,
                 'decision_type': case.decision_type, 'decision_reason': case.decision_reason or '',
@@ -217,6 +217,13 @@ class QualityAlertMRB(models.Model):
                                   'good': row.good_qty, 'bad': row.bad_qty, 'inspector_id': row.inspector_id.id}
                                  for row in case.full_control_line_ids.sorted('id')],
                 'policy': self._quality_mrb_policy(), 'stock': self._prepare_board_quarantine_approval()}
+        request = case.quality_mrb_request_id
+        # Preserve pre-existing versions with a known cause. Every new C
+        # revision binds the native analysis text as well as the decision.
+        if case.production_case_mo_id and (not request or request.quality_mrb_invalidated_at
+                or 'action_corrective' in (request.quality_mrb_snapshot or {})):
+            result['action_corrective'] = case.action_corrective or ''
+        return result
 
     def _quality_mrb_requires_root_cause(self):
         """Final C decisions retain their gate; investigations specialize it."""
@@ -247,6 +254,9 @@ class QualityAlertMRB(models.Model):
             result += Markup('<p>%s: <strong>%s</strong></p>') % (_('Лише підтверджений залишок карантину, шт.'), quantity)
         if units:
             result += Markup('<p>%s: %s</p>') % (_('Фізичні вироби'), ', '.join(units.mapped('name')))
+        if snapshot.get('action_corrective'):
+            result += Markup('<p><strong>%s</strong></p>%s') % (
+                _('Результати аналізу / виправні дії'), Markup(snapshot['action_corrective']))
         return result
 
     def action_send_for_board_approval(self):
@@ -431,7 +441,9 @@ class ApprovalRequestMRB(models.Model):
                 or request.quality_mrb_snapshot != alert._quality_mrb_snapshot()):
             raise UserError(_('Ця версія MRB не відповідає чинному рішенню, складу або фактичному залишку.'))
         if alert._quality_mrb_requires_root_cause():
-            alert._require_production_root_cause()
+            alert._require_production_decision_basis()
+            if not alert.reason_id and 'action_corrective' not in request.quality_mrb_snapshot:
+                raise UserError(_('Для невстановленої першопричини надішліть нову версію MRB з результатами аналізу.'))
         expected = request.quality_mrb_snapshot['policy']['users']
         rows = request.approver_ids
         if (len(rows) != len(expected) or sorted(rows.user_id.ids) != expected

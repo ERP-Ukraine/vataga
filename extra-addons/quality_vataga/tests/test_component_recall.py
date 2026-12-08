@@ -434,7 +434,8 @@ class TestComponentRecall(TransactionCase):
         self.assertIn('Контроль:', alert.with_user(master).quality_component_evidence_text)
         self.assertEqual(alert.production_route, 'board')
         self.assertTrue(alert.with_user(master).production_case_can_prepare)
-        self.assertTrue(alert.with_user(master).production_case_can_escalate)
+        self.assertFalse(alert.with_user(master).production_case_can_escalate,
+                         'The case is already at the council; submit a new decision, not another analysis handoff')
         self.assertFalse(alert.with_user(master).production_case_can_confirm)
         self.assertFalse(alert.with_user(master).production_case_can_assign)
         self.assertFalse(alert.with_user(self.outsider).production_case_can_prepare)

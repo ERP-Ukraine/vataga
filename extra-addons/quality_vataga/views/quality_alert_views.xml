@@ -17,6 +17,10 @@
                 <field name="incoming_hold_id" invisible="1"/>
                 <field name="quality_mrb_required" invisible="1"/>
                 <group name="technical_board_action" invisible="incoming_hold_id">
+                    <div class="alert alert-info" colspan="2" invisible="not board_is_quarantine_case or production_case_mo_id">
+                        Рішення техради стосується всієї утриманої партії. Це виробниче замовлення створено без поштучного розподілу.
+                        Кероване розбирання та ремонт окремих виробів доступні для нових замовлень із відповідними налаштуваннями товару.
+                    </div>
                     <field name="is_board_analysis_stage" invisible="1"/>
                     <field name="is_board_approval_stage" invisible="1"/>
                     <field name="board_is_quarantine_case" invisible="1"/>

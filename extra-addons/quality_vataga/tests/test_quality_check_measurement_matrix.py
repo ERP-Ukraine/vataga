@@ -12,10 +12,193 @@ from odoo.tests import TransactionCase, tagged
 from ..models.quality_check import QualityCheck
 from ..models.quality_check_sample import AUTOMATIC_SAMPLE_INITIALIZATION
 from ..models.stock_quarantine import QUARANTINE_CONTEXT, QUARANTINE_OPERATION
+from ..models.collective_mrb import mrb_context
 
 
 @tagged('post_install', '-at_install')
 class TestQualityCheckMeasurementMatrix(TransactionCase):
+    def test_stage_c_analysis_handoff_unknown_cause_before_decision_then_board_prepares(self):
+        production, check, quarantine, stock = self._stage_c_order()
+        self._stage_c_results(check, 3)
+        alert = production.quality_production_case_ids
+        inspector = self._stage_c_user('analysis-inspector-%s' % production.id, ['quality.group_quality_user'])
+        coordinator = self._stage_c_user('analysis-coordinator-%s' % production.id, ['quality.group_quality_manager'])
+        board = self._stage_c_user('analysis-board-%s' % production.id,
+            ['quality_vataga.group_quality_board_approval', 'stock.group_stock_user', 'mrp.group_mrp_user'])
+        other = self._stage_c_user('analysis-other-%s' % production.id, ['quality_vataga.group_quality_board_approval'])
+        category = self.env['approval.category'].create({'name': 'UI93 analysis unanimous',
+            'company_id': production.company_id.id, 'approval_minimum': 2, 'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': user.id, 'required': True}) for user in board | other]})
+        team = self.env['quality.alert.team'].create({'name': 'UI93 technical board', 'quality_mrb_category_id': category.id})
+        alert.with_user(inspector).write({'team_id': team.id, 'decision_reason': 'Причину ще не встановлено; потрібен аналіз техради.'})
+        self.assertFalse(alert.reason_id)
+        self.assertFalse(alert.decision_type)
+        for _ in range(2):
+            alert.with_user(inspector).action_escalate_production_analysis()
+        self.assertEqual(alert.production_route, 'board')
+        self.assertEqual(len(alert.production_decision_ids.filtered(lambda event: event.event == 'escalated')), 1)
+        self.assertFalse(alert.quality_mrb_request_id)
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertFalse(alert.production_residual_operation_ids)
+        # Critical analysis can precede assigning an executor; no ordinary master is invented.
+        alert.with_user(coordinator).write({'approval_user_id': board.id, 'production_assignment_reason': 'Призначено учасника техради для рішення та виконання.'})
+        alert.with_user(board).write({'production_case_proposal': 'scrap', 'decision_reason': 'Документований висновок аналізу техради.'})
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            alert.with_user(other).write({'production_case_proposal': 'unbuild'})
+        alert.with_user(board).action_send_for_board_approval()
+        self.assertEqual(len(alert.quality_mrb_request_id.approver_ids), 2)
+        self.assertFalse(alert.is_approved)
+        self.assertEqual(check.quality_state, 'fail')
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=check.lot_id), 2)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(production.product_id, stock, lot_id=check.lot_id), 3)
+        original = alert.quality_mrb_request_id
+        with self.assertRaises(UserError), self.cr.savepoint():
+            original.with_user(board).action_approve()
+        self.env['quality.mrb.return'].with_user(coordinator).create({
+            'request_id': original.id, 'mode': 'revise', 'reason': 'Додати результати аналізу.'}).action_confirm()
+        for empty in ('', '<p><br></p>', '<p>&nbsp;</p>'):
+            alert.with_user(board).write({'action_corrective': empty})
+            with self.assertRaises(UserError):
+                alert._require_production_decision_basis()
+        analysis = '<p>Перевірено обладнання та протоколи. Причину не встановлено; безпечне рішення — списати лише 2 утримані вироби.</p>'
+        alert.with_user(board).write({'action_corrective': analysis})
+        alert.with_user(board).action_send_for_board_approval()
+        request = alert.quality_mrb_request_id
+        self.assertNotEqual(request, original)
+        self.assertTrue(original.quality_mrb_invalidated_at)
+        self.assertIn('action_corrective', request.quality_mrb_snapshot)
+        self.assertIn('Перевірено обладнання', request.reason)
+        request.with_user(board).action_approve()
+        self.assertFalse(alert.is_approved, 'One vote must not authorize execution')
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(board).write({'action_corrective': '<p>Змінено після першого голосу.</p>'})
+        voted = request
+        self.env['quality.mrb.return'].with_user(coordinator).create({
+            'request_id': voted.id, 'mode': 'revise', 'reason': 'Уточнено результати аналізу.'}).action_confirm()
+        alert.with_user(board).write({'action_corrective': analysis + '<p>Додатковий огляд завершено.</p>'})
+        alert.with_user(board).action_send_for_board_approval()
+        request = alert.quality_mrb_request_id
+        self.assertTrue(voted.quality_mrb_invalidated_at)
+        self.assertEqual(voted.approver_ids.filtered(lambda row: row.user_id == board).status, 'approved')
+        request.with_user(other).action_approve()
+        self.assertFalse(alert.is_approved, 'A previous revision vote must not be inherited')
+        request.with_user(board).action_approve()
+        self.assertTrue(alert.is_approved)
+        self.assertFalse(alert.reason_id, 'Unknown cause must not be replaced by a fictitious reason')
+        self.assertIn('Першопричину не встановлено', alert.production_current_decision_id.reason)
+        self.assertIn('Перевірено обладнання', alert.production_current_decision_id.reason)
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(board).write({'action_corrective': '<p>Змінено після погодження.</p>'})
+        self.assertEqual(check.quality_state, 'fail')
+        self.assertFalse(alert.production_residual_operation_ids)
+
+    def test_stage_c_analysis_handoff_requires_reason_and_configured_council(self):
+        production, check, quarantine, stock = self._stage_c_order()
+        self._stage_c_results(check, 3)
+        alert = production.quality_production_case_ids
+        inspector = self._stage_c_user('analysis-invalid-%s' % production.id, ['quality.group_quality_user'])
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(inspector).action_escalate_production_analysis()
+        alert.with_user(inspector).write({'decision_reason': 'Потрібен додатковий аналіз.'})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(inspector).action_escalate_production_analysis()
+        self.assertEqual(alert.production_route, 'unclassified')
+        self.assertFalse(alert.production_decision_ids)
+        self.assertFalse(alert.quality_mrb_request_id)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_stage_c_analysis_handoff_ordinary_still_requires_known_cause(self):
+        _production, check, _q, _s, alert, _coordinator, master, _executor = self._stage_c_ordinary()
+        alert.with_user(master).write({'reason_id': False,
+            'action_corrective': '<p>Аналіз сам по собі не замінює першопричину звичайного браку.</p>'})
+        with self.assertRaises(UserError), self.cr.savepoint():
+            alert.with_user(master).action_confirm_ordinary_production()
+        self.assertFalse(alert.production_current_decision_id)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_stage_c_analysis_handoff_preserves_known_cause_pre_upgrade_snapshot(self):
+        _p, _c, _q, _s, alert, coordinator, master, _executor = self._stage_c_ordinary()
+        board = self._stage_c_user('analysis-legacy-first', ['quality_vataga.group_quality_board_approval'])
+        other = self._stage_c_user('analysis-legacy-second', ['quality_vataga.group_quality_board_approval'])
+        category = self.env['approval.category'].create({'name': 'UI93 historical unanimous',
+            'company_id': alert.company_id.id, 'approval_minimum': 2, 'manager_approval': False, 'approver_sequence': False,
+            'approver_ids': [Command.create({'user_id': user.id, 'required': True}) for user in board | other]})
+        alert.team_id.write({'quality_mrb_category_id': category.id})
+        alert.with_user(coordinator).write({'approval_user_id': board.id})
+        alert.with_user(master).action_send_for_board_approval()
+        request = alert.quality_mrb_request_id
+        # Fixture emulates the persisted .92 snapshot shape, never changes a live document.
+        historical = dict(request.quality_mrb_snapshot)
+        historical.pop('action_corrective')
+        request.with_context(mrb_context(self.env)).write({'quality_mrb_snapshot': historical})
+        self.assertEqual(alert._quality_mrb_snapshot(), historical)
+        request.with_user(board).action_approve()
+        request.with_user(other).action_approve()
+        self.assertTrue(alert.is_approved)
+        self.assertIn('Першопричина:', alert.production_current_decision_id.reason)
+
+    def test_quarantine_ui_alert_fills_actual_lot_workcenter_and_product(self):
+        production, check, _q, _s = self._fail_held_production()
+        alert = self.env['quality.alert'].create({'check_id': check.id})
+        self.assertEqual(alert.product_id, production.product_id)
+        self.assertEqual(alert.lot_id, check.automatic_sample_lot_id)
+        self.assertEqual(alert.team_id, check.team_id)
+        if check.workorder_id:
+            self.assertEqual(alert.workcenter_id, check.workorder_id.workcenter_id)
+        self.assertEqual(alert.check_id, check)
+        self.assertFalse(alert.picking_id, 'Manufacturing must not invent a supplier receipt')
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_quarantine_ui_source_defaults_do_not_overwrite_chosen_or_conflicting_sources(self):
+        production, check, _q, _s = self._fail_held_production()
+        alerts = self.env['quality.alert']
+        other = production.product_id.copy({'name': 'Unrelated UI93 product'})
+        values = {'product_id': other.id}
+        self.assertEqual(alerts._quality_complete_production_source(dict(values), {}, check), values)
+        values = {'product_tmpl_id': other.product_tmpl_id.id}
+        self.assertEqual(alerts._quality_complete_production_source(dict(values), {}, check), values)
+        alternate = self.env['stock.lot'].create({'name': 'Explicit UI93 lot',
+            'product_id': production.product_id.id, 'company_id': production.company_id.id})
+        values = alerts._quality_complete_production_source({'lot_id': alternate.id}, {}, check)
+        self.assertEqual(values['lot_id'], alternate.id)
+
+    def test_quarantine_ui_both_native_buttons_open_legacy_alert_without_stock_changes(self):
+        production, check, quarantine, _stock = self._fail_held_production()
+        alert = self.env['quality.alert'].create({'check_id': check.id})
+        original = (production.move_finished_ids, check.quality_state, alert.write_date)
+        quantity = self.env['stock.quant']._get_available_quantity(production.product_id, quarantine, lot_id=alert.lot_id)
+        for button in (production.button_scrap, production.button_unbuild):
+            action = button()
+            self.assertEqual((action['res_model'], action['res_id']), ('quality.alert', alert.id))
+        self.assertEqual((production.move_finished_ids, check.quality_state, alert.write_date), original)
+        self.assertEqual(self.env['stock.quant']._get_available_quantity(
+            production.product_id, quarantine, lot_id=alert.lot_id), quantity)
+
+    def test_quarantine_ui_both_buttons_open_current_C_case_without_execution(self):
+        production, check, _q, _s, alert, _coordinator, _master, _executor = self._stage_c_ordinary()
+        decisions, operations = alert.production_decision_ids, alert.production_residual_operation_ids
+        for button in (production.button_scrap, production.button_unbuild):
+            action = button()
+            self.assertEqual((action['res_model'], action['res_id']), ('quality.alert', alert.id))
+        self.assertEqual((alert.production_decision_ids, alert.production_residual_operation_ids), (decisions, operations))
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_quarantine_ui_pending_without_alert_opens_checks_and_creates_no_alert(self):
+        production, check, _q, _s = self._create_quarantine_order()
+        production.button_mark_done()
+        before = self.env['quality.alert'].search_count([])
+        for button in (production.button_scrap, production.button_unbuild):
+            self.assertEqual(button()['res_model'], 'quality.check')
+        self.assertEqual(self.env['quality.alert'].search_count([]), before)
+        self.assertEqual(check.quality_state, 'none')
+
+    def test_quarantine_ui_native_buttons_outside_quarantine_are_preserved(self):
+        production, check, _q, _s = self._create_quarantine_order()
+        production.button_mark_done()
+        self._pass_quarantine_check(check)
+        self.assertEqual(production.button_scrap()['res_model'], 'stock.scrap')
+        self.assertEqual(production.button_unbuild()['res_model'], 'mrp.unbuild')
+
     def test_unit_full_pass_native_picking_has_details_and_all_physical_IDs(self):
         production, units, quarantine, stock = self._unit_released_order(quantity=5)
         moves = production.quality_disposition_ids.release_move_ids
@@ -3260,6 +3443,8 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         alert.with_user(executor).action_execute_ordinary_production()
         self.assertEqual(alert.production_residual_operation_ids, operation)
         self.assertEqual((check.quality_state, production.quality_disposition_ids.snapshot), ('fail', snapshot))
+        for button in (production.button_scrap, production.button_unbuild):
+            self.assertEqual(button()['res_id'], alert.id, 'Completed cases open their history, never a second disposal')
 
     def test_stage_c_authority_dual_role_master_cannot_execute_own_case(self):
         _production, _check, _q, _s, alert, coordinator, master, executor = self._stage_c_ordinary()

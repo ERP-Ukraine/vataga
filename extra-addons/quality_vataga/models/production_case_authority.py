@@ -1,6 +1,7 @@
 """C-1 B: explicit assignments, separate ordinary actors, unchanged critical board."""
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.tools import html2plaintext
 
 from .quality_alert import APPROVAL_GROUP
 from .production_residual_stock import case_context, case_internal
@@ -131,6 +132,9 @@ class ProductionCaseAuthority(models.Model):
             raise AccessError(_('Немає доступу до виробничого випадку цієї компанії.'))
         if kind == 'coordinator':
             allowed = user.has_group(COORDINATOR)
+        elif kind == 'inspector':
+            allowed = user.has_group('quality.group_quality_user') or (
+                user.has_group(MASTER) and case.production_master_id == user)
         elif kind == 'master':
             allowed = user.has_group(MASTER) and case.production_master_id == user
         elif kind == 'executor':
@@ -177,11 +181,15 @@ class ProductionCaseAuthority(models.Model):
     def _authority_event(self, event, reason, *, scope=False, supersedes=False):
         case = self.sudo()
         if event == 'confirmed':
-            cause = self._require_production_root_cause()
+            cause = self._require_production_decision_basis()
             # Reuse the existing immutable event text. Renaming a standard
             # Root Cause later must not rewrite the reason for this decision.
-            reason = _('%(reason)s\nПершопричина: %(cause)s [ID %(cause_id)s].',
-                       reason=reason, cause=cause.display_name, cause_id=cause.id)
+            if cause:
+                reason = _('%(reason)s\nПершопричина: %(cause)s [ID %(cause_id)s].',
+                           reason=reason, cause=cause.display_name, cause_id=cause.id)
+            else:
+                reason = _('%(reason)s\nПершопричину не встановлено.\nРезультати аналізу: %(analysis)s',
+                           reason=reason, analysis=html2plaintext(case.action_corrective).strip())
         return self.env['quality.production.case.decision'].sudo().with_context(case_context(self.env)).create({
             'alert_id': self.id, 'disposition_id': case.production_disposition_id.id,
             'event': event, 'route': case.production_route, 'decision_type': case.decision_type,
@@ -196,6 +204,18 @@ class ProductionCaseAuthority(models.Model):
         if not cause or ('active' in cause._fields and not cause.active):
             raise UserError(_('Визначте першопричину перед підтвердженням рішення щодо виробничого браку.'))
         return cause
+
+    def _require_production_decision_basis(self):
+        """Ordinary defects require a cause; MRB may document an unknown cause."""
+        self.ensure_one()
+        case = self.sudo()
+        if case.production_route != 'board' or case.reason_id:
+            return self._require_production_root_cause()
+        if (not html2plaintext(case.action_corrective or '').strip()
+                or not (case.decision_reason or '').strip()):
+            raise UserError(_('Визначте першопричину або задокументуйте результати аналізу '
+                              'у «Виправних діях» та обґрунтування рішення техради.'))
+        return case.reason_id
 
     def action_confirm_ordinary_production(self):
         self._authority_lock('master')
@@ -256,17 +276,42 @@ class ProductionCaseAuthority(models.Model):
     def action_send_for_board_approval(self):
         if not self._case_production():
             return super().action_send_for_board_approval()
-        self._authority_lock('master')
+        kind = 'master'
+        if self.production_route == 'board':
+            kind = 'coordinator' if self.env.user.has_group(COORDINATOR) else (
+                'master' if self.env.user.has_group(MASTER) and self.production_master_id == self.env.user else 'board')
+        self._authority_lock(kind)
         case = self.sudo()
         if case.production_current_decision_id:
             raise UserError(_('Звичайний маршрут не можна підмінити дією техради.'))
         if not (case.decision_reason or '').strip():
             raise UserError(_('Вкажіть причину передачі критичного випадку техраді.'))
-        self._authority_assignments()
+        if case.production_route != 'board':
+            self._authority_assignments()
         case.with_context(case_context(self.env)).write({'production_route': 'board'})
         result = super().action_send_for_board_approval()
         self._authority_event('escalated', case.decision_reason, scope=case.production_residual_approval)
         return result
+
+    def action_escalate_production_analysis(self):
+        """Hand off analysis, independently of a stock decision or a known root cause."""
+        self._authority_lock('inspector')
+        case = self.sudo()
+        if case.production_current_decision_id or case.is_approved or case.production_residual_operation_ids or case.production_d_requested_at:
+            raise UserError(_('Оброблений випадок не можна повторно передати на аналіз.'))
+        if not case.is_board_analysis_stage:
+            raise UserError(_('Передача на аналіз доступна до погодження рішення.'))
+        if case.production_route == 'board':
+            return True
+        if not (case.decision_reason or '').strip():
+            raise UserError(_('Вкажіть причину передачі на аналіз техраді.'))
+        category = case.team_id.quality_mrb_category_id
+        if not category or not category.active or category.approval_type or category.company_id != case.company_id:
+            raise UserError(_('Оберіть у полі «Команда» технічну раду з налаштованим колективним MRB.'))
+        case.with_context(case_context(self.env)).write({'production_route': 'board'})
+        self._authority_event('escalated', case.decision_reason)
+        self._authority_note(_('Передано на аналіз команді %(team)s. Первинні результати QC збережено; складське рішення ще не погоджене.', team=case.team_id.display_name))
+        return True
 
     def action_approve_technical_board(self):
         if not self._case_production():
@@ -275,7 +320,7 @@ class ProductionCaseAuthority(models.Model):
         if self.sudo().production_route != 'board':
             raise UserError(_('Техрада затверджує лише явно переданий критичний випадок.'))
         if not self.sudo().is_approved:
-            self._require_production_root_cause()
+            self._require_production_decision_basis()
         result = super().action_approve_technical_board()
         if not self.sudo().production_current_decision_id:
             decision = self._authority_event('confirmed', self.decision_reason, scope=self.production_residual_approval)
@@ -311,10 +356,14 @@ class ProductionCaseAuthority(models.Model):
             # mirrors existing write permissions without reopening assignments.
             case.production_case_can_prepare = bool(open_case and not case.production_current_decision_id
                 and not case.is_approved and case.is_board_analysis_stage
-                and (master or self.env.user.has_group(COORDINATOR)))
-            case.production_case_can_assign = draft and self.env.user.has_group(COORDINATOR)
+                and (master or self.env.user.has_group(COORDINATOR) or (
+                    self.env.user.has_group(APPROVAL_GROUP) and case.approval_user_id == self.env.user
+                    and case.production_route == 'board')))
+            case.production_case_can_assign = bool(open_case and not case.production_current_decision_id
+                and not case.is_approved and case.is_board_analysis_stage and self.env.user.has_group(COORDINATOR))
             case.production_case_can_escalate = bool(open_case and not case.production_current_decision_id
-                and master and case.is_board_analysis_stage and not case.is_approved)
+                and case.production_route != 'board' and (master or self.env.user.has_group('quality.group_quality_user'))
+                and case.is_board_analysis_stage and not case.is_approved)
             case.production_case_can_revoke = open_case and case.production_route == 'ordinary' and bool(case.production_current_decision_id) and self.env.user.has_group(COORDINATOR)
 
     @api.depends_context('uid')
@@ -368,13 +417,24 @@ class ProductionCaseAuthority(models.Model):
                 cases._lock_board_records()
                 cases.check_access_rule('write')
             for case in self.filtered('production_case_mo_id'):
+                if 'action_corrective' in vals and case.production_route == 'board':
+                    case._lock_board_records()
+                    if case.production_current_decision_id or case.is_approved:
+                        raise UserError(_('Результати аналізу підтвердженого рішення незмінні.'))
+                    request = case.sudo().quality_mrb_request_id
+                    if request and not request.quality_mrb_invalidated_at:
+                        raise UserError(_('Спершу поверніть невиконане рішення MRB на доопрацювання.'))
+                    if not self.env.user.has_group(COORDINATOR):
+                        kind = 'master' if (self.env.user.has_group(MASTER)
+                            and case.production_master_id == self.env.user) else 'board'
+                        case._authority_lock(kind)
                 if 'reason_id' in vals:
                     if ((case.production_current_decision_id or case.is_approved)
                             and case.reason_id.id != (vals['reason_id'] or False)):
                         raise UserError(_('Першопричину підтвердженого рішення не можна змінювати.'))
                 if ASSIGNMENTS & vals.keys():
                     case._authority_lock('coordinator')
-                    if (case.production_current_decision_id or case.production_route == 'board'
+                    if (case.production_current_decision_id or (case.production_route == 'board' and {'production_master_id', 'production_executor_id'} & vals.keys())
                             or case.is_approved or case.production_residual_operation_ids or case.production_d_requested_at):
                         raise UserError(_('Спершу відкличте невиконане звичайне рішення; критичний маршрут незмінний.'))
                     if not (vals.get('production_assignment_reason', case.production_assignment_reason) or '').strip():
@@ -385,13 +445,19 @@ class ProductionCaseAuthority(models.Model):
                     if case.production_current_decision_id:
                         raise UserError(_('Підтверджене рішення незмінне.'))
                     if not self.env.user.has_group(COORDINATOR):
-                        case._authority_lock('master')
+                        kind = 'master'
+                        if case.production_route == 'board' and not (self.env.user.has_group(MASTER) and case.production_master_id == self.env.user):
+                            kind = 'board'
+                        elif case.production_route != 'board' and not {'decision_type', 'production_case_proposal'} & vals.keys():
+                            kind = 'inspector'
+                        case._authority_lock(kind)
                 if 'picking_id' in vals and case.picking_id.id != (vals['picking_id'] or False):
                     raise AccessError(_('Виробничий випадок не можна підмінити складським надходженням.'))
         result = super().write(vals)
         if not case_internal(self.env) and ASSIGNMENTS & vals.keys():
             for case in self.filtered('production_case_mo_id'):
-                case._authority_assignments()
+                if case.production_route != 'board':
+                    case._authority_assignments()
                 approver = case.sudo().approval_user_id
                 if approver and (not approver.active or approver.share or not approver.has_group(APPROVAL_GROUP)
                                  or case.company_id not in approver.company_ids):

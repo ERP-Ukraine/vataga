@@ -71,17 +71,17 @@
                         <field name="production_case_disposed_qty"/>
                     </group>
                     <group string="Призначення відповідальних">
-                        <field name="production_master_id" readonly="not production_case_can_assign"
+                        <field name="production_master_id" readonly="production_route == 'board' or not production_case_can_assign"
                                domain="[('active', '=', True), ('share', '=', False), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
-                        <field name="production_executor_id" readonly="not production_case_can_assign" invisible="production_route == 'board'"
+                        <field name="production_executor_id" readonly="production_route == 'board' or not production_case_can_assign" invisible="production_route == 'board'"
                                domain="[('active', '=', True), ('share', '=', False), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
                         <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
                     </group>
-                    <group string="Рішення майстра / передача критичного випадку">
-                        <div class="text-muted" colspan="2">Визначте першопричину перед підтвердженням рішення. Розпочати розслідування або передати випадок техраді можна до її визначення.</div>
+                    <group string="Рішення щодо браку / аналіз техради">
+                        <div class="text-muted" colspan="2">Інспектор фіксує першопричину. Для звичайного рішення вона обов’язкова. Якщо потрібен додатковий аналіз, оберіть команду техради, вкажіть підставу передачі та передайте випадок на аналіз без складського виконання.</div>
                         <field name="production_case_proposal" readonly="not production_case_ready or not production_case_can_prepare"/>
                         <field name="decision_reason" string="Підстава пропозиції / передачі техраді"
-                               readonly="not production_case_can_prepare"/>
+                               readonly="not production_case_can_prepare and not production_case_can_escalate"/>
                         <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}" invisible="production_route != 'board' and not approval_user_id"/>
                     </group>
                     <group>
@@ -102,8 +102,10 @@
                     <button name="action_revoke_ordinary_production" type="object" string="Відкликати невиконане рішення"
                             confirm="Відкликати рішення? Для виконання знадобиться нове підтвердження майстра."
                             invisible="not production_case_can_revoke"/>
-                    <button name="action_send_for_board_approval" type="object" string="Передати критичний випадок техраді"
-                            class="oe_highlight" invisible="(not production_case_ready and decision_type != 'component_control') or not production_case_can_escalate or not is_board_analysis_stage or is_approved"/>
+                    <button name="action_escalate_production_analysis" type="object" string="Передати на аналіз техраді"
+                            class="oe_highlight" invisible="not production_case_can_escalate"/>
+                    <button name="action_send_for_board_approval" type="object" string="Надіслати рішення на колективне погодження"
+                            class="oe_highlight" invisible="production_route != 'board' or (not production_case_ready and decision_type != 'component_control') or not production_case_can_prepare or not is_board_analysis_stage or is_approved"/>
                     <button name="action_approve_technical_board" type="object" string="Затвердити рішення техради"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             invisible="quality_mrb_required or production_route != 'board' or not production_case_ready or not is_board_approval_stage or is_approved or approval_user_id != uid"/>
