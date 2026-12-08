@@ -1,10 +1,13 @@
 """Database regressions: mocked recognition, real parser/search/matcher/apply."""
+import base64
+import json
 import logging
 from unittest.mock import patch
 
 import requests
 
 from odoo import Command
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
@@ -311,3 +314,92 @@ class TestMultilineMatching(AccountTestInvoicingCommon):
         job.action_apply()
         self.assertEqual(len(job.move_id.invoice_line_ids), 2)
         self.assertAlmostEqual(job.move_id.amount_total, 1111727.70, places=2)
+
+    def _diagnostic_attempt(self, job):
+        move = job.move_id
+        response = job.raw_response_json
+        job._unlink_temporary_job()
+        self.env['ir.attachment'].create({
+            'name': 'diagnostic.pdf', 'mimetype': 'application/pdf',
+            'datas': base64.b64encode(b'%PDF-test'),
+            'res_model': 'account.move', 'res_id': move.id,
+        })
+        with patch.object(GeminiClient, 'recognize', return_value=response):
+            action = move.action_create_gemini_digitization_job()
+        self.assertFalse(self.env['account.gemini.digitization.job'].search([('move_id', '=', move.id)]))
+        return move, action, json.loads(move.gemini_last_diagnostic) if move.gemini_last_diagnostic else None
+
+    def test_diagnostic_survives_ambiguous_job_cleanup(self):
+        move, action, report = self._diagnostic_attempt(self._job(['Квадратна клема акумулятора 120 А']))
+        self.assertEqual(report['gemini_line_count'], 1)
+        self.assertEqual(report['normalized_line_count'], 1)
+        self.assertEqual(report['outcome'], 'nothing_applied')
+        row = report['rows'][0]
+        self.assertEqual(row['match_status'], 'ambiguous')
+        self.assertEqual(row['quantity'], 2000)
+        self.assertEqual(row['price_unit'], 106.66)
+        self.assertEqual(row['tax_rate'], 20)
+        self.assertEqual(row['validation'], {'quantity': 'pass', 'price': 'pass', 'tax': 'not_checked'})
+        self.assertEqual(row['apply']['stage'], 'candidate_validation')
+        self.assertIn('confidently matched', row['apply']['reason'])
+        self.assertTrue(row['candidates'])
+        for candidate in row['candidates']:
+            self.assertIn('id', candidate)
+            self.assertIn('score', candidate)
+            self.assertIn('method', candidate)
+        self.assertFalse(move.invoice_line_ids)
+
+    def test_diagnostic_records_tax_rejection(self):
+        job = self._job([RED])
+        response = dict(job.raw_response_json)
+        response['lines'][0]['price_tax_mode'] = 'included'
+        response['lines'][0]['price_unit_with_tax'] = 127.992
+        response['price_tax_mode'] = 'included'
+        job.raw_response_json = response
+        move, action, report = self._diagnostic_attempt(job)
+        row = report['rows'][0]
+        self.assertEqual(row['match_status'], 'matched')
+        self.assertEqual(row['selected_product_id'], self.red.id)
+        self.assertEqual(row['apply']['stage'], 'tax_selection')
+        self.assertEqual(row['validation']['tax'], 'fail')
+        self.assertFalse(move.invoice_line_ids)
+
+    def test_diagnostic_records_partial_apply(self):
+        move, action, report = self._diagnostic_attempt(self._job([RED, 'Unrecognizable widget unknown']))
+        self.assertEqual(report['outcome'], 'partial_applied')
+        self.assertEqual(len(report['rows']), 2)
+        self.assertEqual(report['rows'][0]['apply']['stage'], 'ready')
+        self.assertEqual(report['rows'][0]['validation']['tax'], 'pass')
+        self.assertEqual(report['rows'][1]['apply']['result'], 'rejected')
+        self.assertEqual(len(move.invoice_line_ids), 1)
+
+    def test_success_clears_old_diagnostic_without_chatter(self):
+        job = self._job([RED, BLACK])
+        job.move_id.gemini_last_diagnostic = 'old failure'
+        move, action, report = self._diagnostic_attempt(job)
+        self.assertFalse(report)
+        self.assertFalse(move.gemini_last_diagnostic)
+        self.assertFalse(move.message_ids.filtered(lambda m: 'Gemini OCR —' in str(m.body)))
+        self.assertEqual(len(move.invoice_line_ids), 2)
+
+    def test_diagnostic_excludes_transport_data_and_personal_details(self):
+        self.env['ir.config_parameter'].sudo().set_param('account_gemini_digitization.gemini_api_key', 'test-secret-key')
+        job = self._job(['Unknown item test-secret-key test@example.com Bearer private-token'])
+        response = dict(job.raw_response_json)
+        response.update({'prompt': 'private-prompt', 'pdf': 'private-pdf', 'vendor_email': 'private@example.com'})
+        job.raw_response_json = response
+        move, action, report = self._diagnostic_attempt(job)
+        value = move.gemini_last_diagnostic
+        for private in ('test-secret-key', 'test@example.com', 'private-token', 'private-prompt', 'private-pdf', 'private@example.com'):
+            self.assertNotIn(private, value)
+
+    def test_diagnostic_field_is_restricted(self):
+        user = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'OCR accounting user', 'login': 'ocr-accounting-test',
+            'groups_id': [Command.set(self.env.ref('account.group_account_invoice').ids)],
+        })
+        move = self._job([RED]).move_id
+        self.assertTrue(move.with_user(user).read(['name']))
+        self.assertNotIn('gemini_last_diagnostic', move.with_user(user).fields_get(['gemini_last_diagnostic']))
+        with self.assertRaises(AccessError):
+            move.with_user(user).read(['gemini_last_diagnostic'])

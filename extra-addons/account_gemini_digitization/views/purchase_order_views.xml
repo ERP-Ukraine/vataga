@@ -20,6 +20,12 @@
             <xpath expr="//div[hasclass('oe_chatter')]/field[@name='message_ids']" position="attributes">
                 <attribute name="options">{'post_refresh': 'always'}</attribute>
             </xpath>
+            <xpath expr="//sheet/notebook" position="inside">
+                <page string="Gemini OCR diagnostics" name="gemini_diagnostics"
+                      groups="account.group_account_manager,base.group_system">
+                    <field name="gemini_last_diagnostic" readonly="1" nolabel="1"/>
+                </page>
+            </xpath>
         </field>
     </record>
 </odoo>

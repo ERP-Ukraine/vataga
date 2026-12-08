@@ -8,6 +8,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..services.gemini_client import DiagnosticState
+from ..services.attempt_diagnostics import capture_rows, render_report
 
 from ..services import (
     DigitizationApplyService,
@@ -236,6 +237,10 @@ class AccountGeminiDigitizationJob(models.Model):
                 self.write({
                     'raw_request_json': client.sanitize_diagnostics(client.last_request_payload),
                 })
+                client.diagnostic['gemini_line_count'] = (
+                    len(response['lines']) if isinstance(response, dict)
+                    and isinstance(response.get('lines'), list) else None
+                )
                 client.diagnostic_stage = 'response_parse'
                 client.diagnostic['stage'] = 'parse'
                 ResponseParser(self.env).apply_to_job(
@@ -243,6 +248,7 @@ class AccountGeminiDigitizationJob(models.Model):
                     response,
                     raw_response=client.sanitize_diagnostics(client.last_raw_response),
                 )
+                capture_rows(self)
                 client.diagnostic_stage = 'matching'
                 client.diagnostic['stage'] = 'matching'
                 self._run_product_matching()
@@ -268,6 +274,7 @@ class AccountGeminiDigitizationJob(models.Model):
             _logger.error('Gemini automatic digitization failed for job %s.', self.id)
             message = _('Не вдалося завершити оцифрування. Дані до документа не застосовано.')
             self._post_failure_diagnostic(diagnostic)
+            self._persist_attempt_diagnostic(diagnostic, 'error')
             return {
                 'status': 'error',
                 'message': message,
@@ -278,6 +285,7 @@ class AccountGeminiDigitizationJob(models.Model):
         if self.state != 'review':
             message = self._get_automatic_manual_review_message()
             self._post_automatic_pipeline_message(message)
+            self._persist_attempt_diagnostic(diagnostic, 'manual_review')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -290,6 +298,7 @@ class AccountGeminiDigitizationJob(models.Model):
             self._set_automatic_review_message(blocker)
             message = self._get_automatic_manual_review_message(blocker)
             self._post_automatic_pipeline_message(message)
+            self._persist_attempt_diagnostic(diagnostic, 'manual_review')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -308,6 +317,7 @@ class AccountGeminiDigitizationJob(models.Model):
             message = _('Не вдалося безпечно застосувати результат. Зміни скасовано.')
             self._set_automatic_review_message(message)
             self._post_failure_diagnostic(diagnostic)
+            self._persist_attempt_diagnostic(diagnostic, 'error')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -329,12 +339,29 @@ class AccountGeminiDigitizationJob(models.Model):
         if isinstance(apply_result, dict):
             notification_type = apply_result.get('gemini_notification_type', notification_type)
             status = apply_result.get('gemini_status', status)
+        self._persist_attempt_diagnostic(diagnostic, status)
         return {
             'status': status,
             'message': message,
             'notification_type': notification_type,
             'sticky': False,
         }
+
+    def _persist_attempt_diagnostic(self, diagnostic, outcome):
+        document = self._get_automatic_pipeline_chatter_document()
+        if not document:
+            return
+        # Source access was checked before processing. Only the protected field
+        # is written with sudo; source document/company read rules still apply.
+        if outcome == 'applied':
+            document.sudo().write({'gemini_last_diagnostic': False})
+            return
+        key = self.env['ir.config_parameter'].sudo().get_param(
+            'account_gemini_digitization.gemini_api_key')
+        document.sudo().write({'gemini_last_diagnostic': render_report(
+            diagnostic, outcome, self.res_id or document.id,
+            self.attachment_id.id, secrets=[key],
+        )})
 
     def action_run_matching(self):
         self.ensure_one()

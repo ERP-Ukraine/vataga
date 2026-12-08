@@ -18,6 +18,11 @@ SUPPORTED_DIGITIZATION_MIMETYPES = (
 class PurchaseOrder(models.Model):
     _inherit = 'purchase.order'
 
+    gemini_last_diagnostic = fields.Text(
+        string='Gemini OCR diagnostics', readonly=True, copy=False,
+        groups='account.group_account_manager,base.group_system',
+    )
+
     gemini_has_attachment = fields.Boolean(
         compute='_compute_gemini_has_attachment',
         compute_sudo=True,

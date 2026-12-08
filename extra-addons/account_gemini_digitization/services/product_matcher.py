@@ -5,6 +5,7 @@ import re
 from odoo import _
 
 from .supplier_code import SupplierArticleNormalizer, TechnicalCodeNormalizer
+from .attempt_diagnostics import capture_match, capture_search
 
 
 _logger = logging.getLogger(__name__)
@@ -257,6 +258,7 @@ class ProductMatcher:
         for line in job.line_ids:
             try:
                 products = self._find_full_bill_products(line, partner)
+                capture_search(line, products)
                 name_token_frequencies = self._product_name_token_frequencies(products)
                 candidates = [
                     self._score_product(
@@ -1034,6 +1036,7 @@ class ProductMatcher:
                 'Не знайдено відповідний товарний рядок документа.'
             )
         line.write(values)
+        capture_match(line, candidates)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
             self._log_name_model_match(line, candidates, values['match_status'])
@@ -2963,6 +2966,7 @@ class ProductMatcher:
             visible_candidates,
         )
         line.write(values)
+        capture_match(line, candidates)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
             self._log_name_model_match(line, candidates, values['match_status'])
@@ -3041,6 +3045,7 @@ class ProductMatcher:
         forced_status=False,
         assignment_reason=False,
     ):
+        all_candidates = candidates
         candidates = self._sorted_scored_candidates(candidates)
         visible_candidates = self._visible_candidates(candidates)
         best = candidates[0] if candidates else False
@@ -3091,6 +3096,7 @@ class ProductMatcher:
             visible_candidates,
         )
         line.write(values)
+        capture_match(line, all_candidates, reason=assignment_reason)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
         if values['match_status'] == 'not_found':
@@ -3225,6 +3231,7 @@ class ProductMatcher:
             'match_summary': _('Error: product matching failed.'),
             'match_note': _('Matching error: %s') % error,
         })
+        capture_match(line, [])
 
     def _mark_job_lines_error(self, job, message):
         for line in job.line_ids:
