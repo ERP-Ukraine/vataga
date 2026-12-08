@@ -1179,7 +1179,82 @@ class ProductMatcher:
 
         for history_line in self._find_historical_move_lines(line, partner):
             self._append_unique(products, getattr(history_line, 'product_id', False))
+        for product in self._find_vendor_characteristic_products(line, partner):
+            self._append_unique(products, product)
         return products
+
+    def _find_vendor_characteristic_products(self, line, partner):
+        if not partner:
+            return []
+        text = ' '.join(self._line_plain_names(line)).lower()
+        ratings = self._identity_measurements(text)
+        if not ratings:
+            return []
+        # Database ilike must use original Unicode words. The fuzzy scoring
+        # normalizer transliterates lookalikes; its tokens are not SQL aliases.
+        words = list(dict.fromkeys(re.findall(r'[^\W\d_]{4,}', text, flags=re.U)))
+        anchors = [word for word in words if not self._identity_colors(word)][:8]
+        numbers = sorted({value for values in ratings.values() for value in values})
+        products = []
+        vendor = self._commercial_partner(partner)
+        for word in anchors:
+            for number in numbers[:3]:
+                domain = [
+                    ('active', '=', True), ('purchase_ok', '=', True),
+                    ('seller_ids.partner_id', '=', vendor.id),
+                    '|', '|',
+                    ('name', 'ilike', word),
+                    ('name', 'ilike', word.capitalize()),
+                    ('name', 'ilike', word.upper()),
+                    ('name', 'ilike', '%g' % number),
+                ]
+                # Do not truncate this narrow vendor/type/rating family: all
+                # siblings must participate in the confidence-gap decision.
+                for product in self.env['product.product'].search(domain):
+                    self._append_unique(products, product)
+        return products
+
+    def _score_vendor_name_characteristics(self, line, product, partner):
+        if not partner or not self._product_sellers(product, partner):
+            return 0.0
+        line_text = ' '.join(self._line_plain_names(line)).lower()
+        product_text = re.sub(r'\[[^\]]+\]', ' ', ' '.join(self._product_name_model_values(product))).lower()
+        colors = self._identity_colors(line_text)
+        if not colors or colors != self._identity_colors(product_text):
+            return 0.0
+        ratings = self._identity_measurements(line_text)
+        product_ratings = self._identity_measurements(product_text)
+        if not ratings or any(values != product_ratings.get(unit) for unit, values in ratings.items()):
+            return 0.0
+        line_type = self._primary_name_type(line_text)
+        if not line_type or line_type != self._primary_name_type(product_text):
+            return 0.0
+        if self._product_identity_conflicts(line, product) or self._internal_product_penalty(line, product):
+            return 0.0
+        # Independent conjunction: same product type, explicit color, all OCR
+        # physical ratings and a vendor relationship. Text similarity alone
+        # cannot enable this path; equally specified siblings remain ambiguous.
+        return 0.92
+
+    def _primary_name_type(self, text):
+        # Use a product-type noun, not a shared adjective/material or a later
+        # accessory (a terminal with a cover is not a standalone cover).
+        aliases = {
+            'клема': 'terminal', 'terminal': 'terminal',
+            'connector': 'connector', 'конектор': 'connector',
+            'розетка': 'socket', 'socket': 'socket',
+            'корпус': 'housing', 'коробка': 'housing', 'housing': 'housing', 'box': 'housing',
+            'кришка': 'cover', 'cover': 'cover',
+            'кабель': 'cable', 'cable': 'cable',
+            'camera': 'camera', 'адаптер': 'adapter', 'adapter': 'adapter',
+            'модуль': 'module', 'module': 'module', 'плата': 'board', 'board': 'board',
+            'перетворювач': 'converter', 'converter': 'converter',
+            'boost_converter': 'boost_converter', 'buck_converter': 'buck_converter',
+        }
+        for token in self._extract_name_model_tokens(text):
+            if token in aliases:
+                return aliases[token]
+        return False
 
     def _score_move_line(self, line, move_line, partner, name_token_frequencies=False):
         product = move_line.product_id
@@ -1406,6 +1481,12 @@ class ProductMatcher:
                 method,
                 notes,
             )
+
+        characteristic_score = self._score_vendor_name_characteristics(line, product, partner)
+        if characteristic_score > score:
+            score = characteristic_score
+            method = 'vendor_name_characteristics'
+            notes.append('Vendor, product type, explicit color and physical ratings agree.')
 
         technical_score, technical_method, technical_notes, technical_details = (
             self._score_technical_product_match(line, product, partner)

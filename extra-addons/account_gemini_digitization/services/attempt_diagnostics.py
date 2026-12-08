@@ -84,9 +84,10 @@ def capture_match(line, candidates, reason=False):
         'match_score': _number(line.match_score), 'match_method': _text(line.match_method),
         'assignment_reason': _text(reason),
         'candidate_count': len(candidates), 'candidates_truncated': len(candidates) > MAX_CANDIDATES,
+        'candidate_ids': [c['product'].id for c in ranked[:1000] if c.get('product')],
+        'candidate_ids_truncated': len(candidates) > 1000,
         'candidates': [{
             'id': c['product'].id, 'code': _text(c['product'].default_code),
-            'name': _text(c['product'].display_name),
             'score': _number(c.get('score')), 'method': _text(c.get('method')),
             'base_score': _number(c.get('base_score')),
             'similarity_score': _number(c.get('similarity_score')),

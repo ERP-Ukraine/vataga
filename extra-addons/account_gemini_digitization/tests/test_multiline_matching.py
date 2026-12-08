@@ -329,6 +329,83 @@ class TestMultilineMatching(AccountTestInvoicingCommon):
         self.assertFalse(self.env['account.gemini.digitization.job'].search([('move_id', '=', move.id)]))
         return move, action, json.loads(move.gemini_last_diagnostic) if move.gemini_last_diagnostic else None
 
+    def _use_real_catalog_names(self):
+        self.red.name = 'Клема червона 120А + кришка RHT-FM6-EB-3037-120A-C-R'
+        self.black.name = 'Клема чорна 120А + кришка RHT-FM6-EB-3037-120A-C-B'
+        self.bundle.name = 'Корпусна прохідна клема з кришкою CF 120 А (червона та чорна)'
+
+    def test_real_catalog_discovery(self):
+        self._use_real_catalog_names()
+        job = self._job([RED, BLACK])
+        for line, product in zip(job.line_ids, (self.red, self.black)):
+            self.assertIn(product, self.matcher._find_full_bill_products(line, self.vendor))
+
+    def test_real_catalog_scores_and_apply(self):
+        self._use_real_catalog_names()
+        job = self._job([RED, BLACK])
+        self._assert_products(job, [self.red, self.black])
+        for line, product in zip(job.line_ids, (self.red, self.black)):
+            candidate = self.matcher._score_product_strict(line, product, self.vendor)
+            self.assertGreaterEqual(candidate['score'], ProductMatcher.MATCHED_THRESHOLD)
+        job.action_apply()
+        self.assertEqual(len(job.move_id.invoice_line_ids), 2)
+        self.assertAlmostEqual(job.move_id.amount_total, 511968, places=2)
+
+    def test_real_catalog_reverse_and_duplicates(self):
+        self._use_real_catalog_names()
+        job = self._job([BLACK, RED, RED])
+        self._assert_products(job, [self.black, self.red, self.red])
+        job.action_apply()
+        self.assertEqual(len(job.move_id.invoice_line_ids), 3)
+
+    def test_real_catalog_same_color_models_remain_ambiguous(self):
+        self._use_real_catalog_names()
+        sibling = self._product('Клема червона 120А + кришка OTHER-MODEL-50', 'OCR-SIBLING')
+        self.env['product.supplierinfo'].create({
+            'partner_id': self.vendor.id, 'product_tmpl_id': sibling.product_tmpl_id.id,
+            'product_id': sibling.id,
+        })
+        job = self._job([RED])
+        self.assertEqual(job.line_ids.match_status, 'ambiguous')
+        self.assertFalse(job.line_ids.matched_product_id)
+
+    def test_real_catalog_missing_color_not_guessed(self):
+        self._use_real_catalog_names()
+        job = self._job(['Квадратна клема акумулятора 120 А'])
+        self.assertNotEqual(job.line_ids.match_status, 'matched')
+
+    def test_real_catalog_does_not_depend_on_history(self):
+        self._use_real_catalog_names()
+        with patch.object(ProductMatcher, '_find_historical_name_move_lines', return_value=[]), \
+                patch.object(ProductMatcher, '_find_historical_move_lines', return_value=[]):
+            self._assert_products(self._job([RED, BLACK]), [self.red, self.black])
+
+    def test_real_catalog_type_and_vendor_are_required(self):
+        self._use_real_catalog_names()
+        job = self._job([RED])
+        line = job.line_ids
+        self.assertEqual(self.matcher._score_vendor_name_characteristics(line, self.red, False), 0)
+        wrong = self._product('Корпус квадратна червона 120 А для акумулятора', 'OCR-WRONG-TYPE')
+        self.env['product.supplierinfo'].create({
+            'partner_id': self.vendor.id, 'product_tmpl_id': wrong.product_tmpl_id.id,
+            'product_id': wrong.id,
+        })
+        self.assertEqual(self.matcher._score_vendor_name_characteristics(line, wrong, self.vendor), 0)
+        wrong.name = 'Клема червона 120А модифікований виріб'
+        self.assertEqual(self.matcher._score_vendor_name_characteristics(line, wrong, self.vendor), 0)
+        line.supplier_product_name = 'Кришка червона 120 А'
+        line.description = line.supplier_product_name
+        self.assertEqual(self.matcher._score_vendor_name_characteristics(line, self.red, self.vendor), 0)
+
+    def test_real_catalog_headers_do_not_choose_services(self):
+        self._use_real_catalog_names()
+        self._product('Послуги ремонту', 'OCR-SERVICE')
+        self._product('Кріплення акумулятора для FPV', 'OCR-HOLDER')
+        job = self._job([RED, BLACK])
+        job.line_ids.write({'source_columns': 'Товари (роботи, послуги); Кількість; Ціна без ПДВ; Сума без ПДВ'})
+        self.matcher.match_job(job)
+        self._assert_products(job, [self.red, self.black])
+
     def test_diagnostic_survives_ambiguous_job_cleanup(self):
         move, action, report = self._diagnostic_attempt(self._job(['Квадратна клема акумулятора 120 А']))
         self.assertEqual(report['gemini_line_count'], 1)
@@ -347,6 +424,7 @@ class TestMultilineMatching(AccountTestInvoicingCommon):
             self.assertIn('id', candidate)
             self.assertIn('score', candidate)
             self.assertIn('method', candidate)
+            self.assertNotIn('name', candidate)
         self.assertFalse(move.invoice_line_ids)
 
     def test_diagnostic_records_tax_rejection(self):
