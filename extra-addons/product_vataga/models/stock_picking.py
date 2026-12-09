@@ -1,9 +1,79 @@
-from odoo import _, models
+from odoo import Command, _, models
 from odoo.exceptions import UserError
 
 
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
+
+    def _vataga_check_copy_source(self, picking_code):
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        if self.picking_type_code != picking_code:
+            if picking_code == 'incoming':
+                raise UserError(_(
+                    'Оберіть надходження для копіювання як внутрішнє переміщення.'
+                ))
+            raise UserError(_(
+                'Оберіть внутрішнє переміщення для дублювання з фактичною кількістю.'
+            ))
+
+    def _vataga_open_copy(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'stock.picking',
+            'view_mode': 'form',
+            'res_id': self.id,
+            'target': 'current',
+            # Do not keep receipt menu defaults when opening an internal transfer.
+            'context': {
+                key: value for key, value in self.env.context.items()
+                if not key.startswith('default_')
+                and key not in ('active_id', 'active_ids', 'active_model',
+                                'restricted_picking_type_code')
+            },
+        }
+
+    def action_copy_as_internal_transfer(self):
+        self._vataga_check_copy_source('incoming')
+        context = self._vataga_open_copy()['context']
+        Picking = self.env['stock.picking'].with_context(
+            context, restricted_picking_type_code='internal',
+        )
+        # Use Odoo's normal internal-transfer defaults, not the receipt header.
+        defaults = Picking.default_get(['picking_type_id'])
+        if not defaults.get('picking_type_id'):
+            raise UserError(_('Налаштуйте доступний тип внутрішнього переміщення.'))
+        picking = Picking.create({'picking_type_id': defaults['picking_type_id']})
+        self.env['stock.move'].with_context(context).create([
+            {
+                'name': move.product_id.display_name,
+                'product_id': move.product_id.id,
+                'product_uom': move.product_uom.id,
+                'product_uom_qty': move.product_uom_qty,
+                'picking_id': picking.id,
+                'company_id': picking.company_id.id,
+                'location_id': picking.location_id.id,
+                'location_dest_id': picking.location_dest_id.id,
+            }
+            for move in self.move_ids
+        ])
+        return picking._vataga_open_copy()
+
+    def action_duplicate_with_actual_quantity(self):
+        self._vataga_check_copy_source('internal')
+        # Keep native copy_data hooks and copy=False semantics on every move.
+        # quantity already sums all detailed lines in the move's UoM without
+        # rounding each individual line (including zero-demand Zebra lines).
+        moves = [Command.create(move.copy_data({
+            'product_uom_qty': move.quantity,
+            'move_line_ids': [],
+            # Odoo otherwise autoconfirms copies of additional operations.
+            'additional': False,
+        })[0]) for move in self.move_ids]
+        picking = self.copy({'move_ids': moves, 'move_line_ids': []})
+        return picking._vataga_open_copy()
 
     def _check_internal_move_locations(self):
         for picking in self.filtered(

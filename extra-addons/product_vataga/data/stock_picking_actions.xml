@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_copy_as_internal_transfer" model="ir.actions.server">
+        <field name="name">Копіювати як внутрішнє переміщення</field>
+        <field name="model_id" ref="stock.model_stock_picking"/>
+        <!-- Presented by the picking form controller beside native Duplicate. -->
+        <field name="binding_model_id" eval="False"/>
+        <field name="binding_view_types">form</field>
+        <field name="groups_id" eval="[(4, ref('stock.group_stock_user'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = record.action_copy_as_internal_transfer()</field>
+    </record>
+    <record id="action_duplicate_with_actual_quantity" model="ir.actions.server">
+        <field name="name">Дублювати з фактичною кількістю</field>
+        <field name="model_id" ref="stock.model_stock_picking"/>
+        <field name="binding_model_id" eval="False"/>
+        <field name="binding_view_types">form</field>
+        <field name="groups_id" eval="[(4, ref('stock.group_stock_user'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = record.action_duplicate_with_actual_quantity()</field>
+    </record>
+</odoo>
