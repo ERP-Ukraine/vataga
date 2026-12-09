@@ -1,6 +1,6 @@
 {
     'name': 'Product and transaction labels',
-    'version': '1.20',
+    'version': '1.21',
     'category': 'Inventory',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -27,6 +27,7 @@
     ],
     'assets': {
         'web.assets_backend': [
+            'product_vataga/static/src/views/picking_copy_actions.js',
             'product_vataga/static/src/chatter/product_chatter.js',
             'product_vataga/static/src/chatter/product_chatter.xml',
         ],

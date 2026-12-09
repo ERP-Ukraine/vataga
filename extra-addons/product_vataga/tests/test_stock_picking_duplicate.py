@@ -261,12 +261,14 @@ class TestStockPickingDuplicate(TransactionCase):
             source.move_ids.write({'state': 'cancel'})
             self._assert_clean(self._duplicate(source, incoming=incoming))
 
-    def test_ukrainian_actions_bound_to_form(self):
+    def test_ukrainian_actions_use_form_controller_instead_of_bindings(self):
         for name, label in [
             ('action_copy_as_internal_transfer', 'Копіювати як внутрішнє переміщення'),
             ('action_duplicate_with_actual_quantity', 'Дублювати з фактичною кількістю'),
         ]:
             action = self.env.ref('product_vataga.' + name)
             self.assertEqual(action.name, label)
-            self.assertEqual(action.binding_model_id.model, 'stock.picking')
+            self.assertFalse(action.binding_model_id)
+            self.assertEqual(action.model_id.model, 'stock.picking')
+            self.assertIn(self.env.ref('stock.group_stock_user'), action.groups_id)
             self.assertEqual(action.binding_view_types, 'form')
