@@ -31,7 +31,12 @@ patch(FormController.prototype, {
             this.model.root.data.picking_type_code === code;
         const execute = async (method) => {
             const action = await this.orm.call("stock.picking", method, [[this.model.root.resId]]);
-            return this.actionService.doAction(action);
+            // /web/action/run normally supplies views for these server actions;
+            // direct ORM results need the same form-view descriptor.
+            return this.actionService.doAction({
+                ...action,
+                views: action.views || [[false, "form"]],
+            });
         };
         return {
             ...items,

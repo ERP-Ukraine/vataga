@@ -1,6 +1,6 @@
 {
     'name': 'Product and transaction labels',
-    'version': '1.21',
+    'version': '1.22',
     'category': 'Inventory',
     'author': 'Vataga',
     'license': 'LGPL-3',
