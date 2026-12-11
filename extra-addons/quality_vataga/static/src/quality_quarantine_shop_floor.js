@@ -49,7 +49,8 @@ patch(MrpDisplayRecord.prototype, {
             record: production,
             reload: this.env.reload.bind(this),
             title: _t("Register Production: %s", production.data.product_id[1]),
-            qtyToProduce: this.record.qty_remaining ?? production.data.qty_producing,
+            qtyToProduce: this.record.qty_remaining
+                ?? (production.data.qty_producing || production.data.product_qty),
             onRegistered: async () => {
                 const current = this.env.model.root.records.find((r) => r.resId === production.resId);
                 if (current && !current.data.quality_shop_floor_registration_required) {

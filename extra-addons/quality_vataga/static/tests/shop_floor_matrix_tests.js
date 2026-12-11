@@ -99,4 +99,21 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         await calls[0][2].onRegistered();
         assert.strictEqual(calls.length, 1, "no pre_record, do_finish or stock method");
     });
+
+    QUnit.test("an unstarted MO proposes its plan while an entered fact and WO remainder take priority", (assert) => {
+        const { instance, calls, production } = card();
+        instance.record = {};
+        production.data.qty_producing = 0;
+        production.data.product_qty = 3;
+        instance.registerQualityProduction();
+        assert.strictEqual(calls[0][2].qtyToProduce, 3, "initial MO quantity is not zero");
+        calls[0][3].onClose();
+        production.data.qty_producing = 2;
+        instance.registerQualityProduction();
+        assert.strictEqual(calls[1][2].qtyToProduce, 2, "existing partial fact is retained");
+        calls[1][3].onClose();
+        instance.record.qty_remaining = 1;
+        instance.registerQualityProduction();
+        assert.strictEqual(calls[2][2].qtyToProduce, 1, "native WO remainder takes priority");
+    });
 });
