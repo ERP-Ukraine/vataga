@@ -1,7 +1,7 @@
 {
     'name': 'Параметри якості обладнання Vataga',
     'summary': 'Параметри обладнання та налаштування контролю якості',
-    'version': '17.0.2.93',
+    'version': '17.0.2.94',
     'category': 'Manufacturing/Quality',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -48,6 +48,7 @@
         'views/production_case_repair_views.xml',
         'views/final_scrap_shortage_views.xml',
         'views/ui_cleanup_views.xml',
+        'views/shop_floor_quality_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -56,6 +57,8 @@
             'quality_vataga/static/src/components/measurement_matrix/measurement_matrix.xml',
             'quality_vataga/static/src/components/measurement_matrix/measurement_matrix.scss',
             'quality_vataga/static/src/quality_quarantine_shop_floor.js',
+            'quality_vataga/static/src/quality_quarantine_shop_floor.xml',
+            'quality_vataga/static/src/shop_floor_state.js',
             'quality_vataga/static/src/shop_floor_my_workorders.js',
             'quality_vataga/static/src/shop_floor_my_workorders.xml',
         ],
@@ -64,6 +67,7 @@
             'quality_vataga/static/tests/measurement_matrix_tests.js',
             'quality_vataga/static/tests/shop_floor_workorder_validation_tests.js',
             'quality_vataga/static/tests/shop_floor_my_workorders_tests.js',
+            'quality_vataga/static/tests/shop_floor_matrix_tests.js',
         ],
     },
     'post_init_hook': 'post_init_hook',

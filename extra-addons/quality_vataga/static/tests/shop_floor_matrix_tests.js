@@ -1,0 +1,102 @@
+/** @odoo-module **/
+
+import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
+import { QualityOutputRegistrationDialog } from "@quality_vataga/quality_quarantine_shop_floor";
+
+QUnit.module("quality_vataga Shop Floor matrix entry", () => {
+    function card() {
+        const instance = Object.create(MrpDisplayRecord.prototype);
+        const calls = [];
+        const checks = [
+            { resId: 71, data: { name: "QC71", production_id: [31], measurement_matrix_required: true, x_control_stage: "in_process" } },
+            { resId: 72, data: { name: "QC72", production_id: [31], measurement_matrix_required: true, x_control_stage: "in_process" } },
+            { resId: 73, data: { production_id: [32], measurement_matrix_required: true, x_control_stage: "in_process" } },
+            { resId: 74, data: { production_id: [31], measurement_matrix_required: false, x_control_stage: "in_process" } },
+            { resId: 75, data: { production_id: [31], measurement_matrix_required: true, x_control_stage: "incoming" } },
+        ];
+        const production = { resId: 31, data: { product_id: [2, "Cable"], qty_producing: 3, workorder_ids: { records: [] } } };
+        Object.assign(instance, {
+            props: { record: { resId: 17, data: { check_ids: { records: checks } } }, production },
+            record: { qty_remaining: 3 },
+            env: { model: { root: { records: [production] } },
+                services: { action: { async doAction(action, options) { calls.push(["action", action, options]); } } },
+                async reload(record) { calls.push(["reload", record.resId]); },
+            },
+            model: { orm: { async call(model, method, args) {
+                calls.push([model, method, args]);
+                return { type: "ir.actions.act_window", res_model: "quality.check", res_id: args[0][0], target: "new", views: [[99, "form"]] };
+            } } },
+            dialog: { add(Dialog, props, options) { calls.push(["dialog", Dialog, props, options]); } },
+        });
+        return { instance, calls, production };
+    }
+
+    QUnit.test("only this MO's in-process matrix checks become entry points", (assert) => {
+        const { instance } = card();
+        assert.deepEqual(instance.qualityMatrixChecks.map((c) => c.resId), [71, 72]);
+        instance.props.record.data.check_ids = undefined;
+        assert.deepEqual(instance.qualityMatrixChecks, [], "ordinary card has no added matrix actions");
+    });
+
+    QUnit.test("open the selected existing QC in a modal and reload its parent on close", async (assert) => {
+        const { instance, calls } = card();
+        await instance.openQualityMatrix(72);
+        assert.deepEqual(calls[0], ["quality.check", "action_open_shop_floor_matrix", [[72]]]);
+        assert.strictEqual(calls[1][1].target, "new");
+        assert.strictEqual(calls[1][1].res_id, 72);
+        await calls[1][2].onClose();
+        assert.deepEqual(calls[2], ["reload", 31]);
+        assert.strictEqual(calls.length, 3, "opening and returning do not finish a WO or post inventory");
+    });
+
+    QUnit.test("unknown or foreign QC id never triggers an action", async (assert) => {
+        const { instance, calls } = card();
+        await instance.openQualityMatrix(73);
+        await instance.openQualityMatrix(999);
+        assert.deepEqual(calls, []);
+    });
+
+    QUnit.test("double-click coalesces one matrix action; failure permits retry", async (assert) => {
+        const { instance, calls } = card();
+        let resolve;
+        instance.model.orm.call = () => new Promise((r) => { resolve = r; calls.push(["rpc"]); });
+        const first = instance.openQualityMatrix(71);
+        const second = instance.openQualityMatrix(71);
+        assert.strictEqual(calls.length, 1);
+        resolve({ target: "new" });
+        await Promise.all([first, second]);
+        assert.strictEqual(calls.filter((c) => c[0] === "action").length, 1);
+        instance.model.orm.call = async () => { throw Error("Access denied"); };
+        await assert.rejects(instance.openQualityMatrix(71), /Access denied/);
+        assert.strictEqual(instance.qualityMatrixOpening, null);
+    });
+
+    QUnit.test("matrix requests reuse standard registration first; cancellation never finishes or opens QC", async (assert) => {
+        const { instance, calls, production } = card();
+        production.data.quality_shop_floor_registration_required = true;
+        await instance.openQualityMatrix(71);
+        await instance.openQualityMatrix(71);
+        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(calls[0][1], QualityOutputRegistrationDialog);
+        assert.strictEqual(calls[0][2].qtyToProduce, 3);
+        calls[0][3].onClose();
+        assert.strictEqual(instance.qualityRegistrationDialogOpen, false);
+        assert.strictEqual(calls.length, 1, "cancel only closes the dialog");
+        await instance.openQualityMatrix(71);
+        assert.strictEqual(calls.length, 2);
+        await calls[1][2].onRegistered();
+        assert.strictEqual(calls.length, 2, "an unconfirmed quantity cannot open a matrix");
+        production.data.quality_shop_floor_registration_required = false;
+        await calls[1][2].onRegistered();
+        assert.deepEqual(calls[2], ["quality.check", "action_open_shop_floor_matrix", [[71]]]);
+        assert.strictEqual(calls.length, 4);
+    });
+
+    QUnit.test("explicit quantity/lot registration uses the same dialog but never queues validation", async (assert) => {
+        const { instance, calls, production } = card();
+        instance.registerQualityProduction();
+        production.data.quality_shop_floor_registration_required = false;
+        await calls[0][2].onRegistered();
+        assert.strictEqual(calls.length, 1, "no pre_record, do_finish or stock method");
+    });
+});

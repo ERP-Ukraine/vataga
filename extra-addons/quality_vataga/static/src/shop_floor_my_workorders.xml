@@ -1,10 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <t t-inherit="mrp_workorder.MrpDisplayAction" t-inherit-mode="extension">
+        <xpath expr="//WithSearch" position="attributes">
+            <attribute name="t-props">qualityWithSearchProps</attribute>
+        </xpath>
+    </t>
     <t t-inherit="mrp_workorder.MrpDisplay" t-inherit-mode="extension">
         <xpath expr="//ControlPanelButtons" position="attributes">
-            <attribute name="productionCount">shopFloorProductionCount</attribute>
-            <attribute name="workorders">shopFloorWorkcenterCards</attribute>
-            <attribute name="relevantCount">shopFloorRelevantCount</attribute>
+            <attribute name="qualityCounts">qualityShopFloorCounts</attribute>
+        </xpath>
+        <xpath expr="//t[@t-if='!relevantRecords.length']" position="attributes">
+            <attribute name="t-if">!relevantRecords.length and !qualityPageLoading</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('o_mrp_display_records')]" position="inside">
+            <div t-if="qualityPageLoading" class="text-muted p-4" role="status">
+                <i class="fa fa-spinner fa-spin me-2"/>Завантаження операцій…
+            </div>
         </xpath>
     </t>
 </templates>

@@ -110,7 +110,7 @@ class MrpProduction(models.Model):
                     or (production.product_tracking == 'lot' and not production.lot_producing_id)
                 )
                 and any(
-                    not check.workorder_id and check.quality_state == 'none'
+                    check.quality_state == 'none'
                     for check in production._quality_matrix_checks()
                 )
             )

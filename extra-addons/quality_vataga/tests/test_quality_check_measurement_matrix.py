@@ -5316,3 +5316,87 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                 'sample_id': sample.id,
                 'column_id': value.column_id.id,
             })
+
+
+    def test_shop_floor_operation_matrix_requires_explicit_full_fact_registration(self):
+        production = self._create_lot_matrix_production(planned_quantity=3)
+        first, control = production.workorder_ids.sorted('sequence')
+        point = self._create_visual_only_point('Shop Floor direct operation matrix')
+        point.x_control_stage = 'in_process'
+        check = self._create_check_for_point(point, production_id=production.id, workorder_id=control.id)
+        lot = self.env['stock.lot'].create({
+            'name': 'SHOP-FLOOR-DIRECT-FACT', 'product_id': production.product_id.id,
+            'company_id': production.company_id.id,
+        })
+        first.button_start(bypass=True)
+        production.write({'qty_producing': 3, 'lot_producing_id': lot.id})
+        self.assertTrue(production.quality_shop_floor_registration_required)
+        self.assertFalse(check.get_measurement_matrix_data()['samples'])
+        production.set_qty_producing()
+        self.assertFalse(production.quality_shop_floor_registration_required)
+        self.assertEqual(len(check.get_measurement_matrix_data()['samples']), 3)
+        self.assertEqual(check.automatic_sample_lot_id, lot)
+        self.assertNotEqual(production.state, 'done')
+        self.assertEqual(production.qty_produced, 0)
+        self.assertFalse((production.move_raw_ids | production.move_finished_ids).filtered(lambda move: move.state == 'done'))
+
+    def test_shop_floor_popup_reuses_existing_matrix_and_preserves_stock(self):
+        from lxml import etree
+        production = self._create_lot_matrix_production(planned_quantity=3)
+        first, control = production.workorder_ids.sorted('sequence')
+        point = self._create_visual_only_point('Popup keeps existing QC')
+        point.x_control_stage = 'in_process'
+        check = self._create_check_for_point(point, production_id=production.id, workorder_id=control.id)
+        lot = self.env['stock.lot'].create({
+            'name': 'SHOP-FLOOR-POPUP', 'product_id': production.product_id.id,
+            'company_id': production.company_id.id,
+        })
+        first.button_start(bypass=True)
+        production.write({'qty_producing': 2, 'lot_producing_id': lot.id})
+        production.set_qty_producing()
+        before = check.get_measurement_matrix_data()['samples']
+        before_moves = (production.move_raw_ids | production.move_finished_ids).read(['state', 'quantity'])
+        for _ in range(2):
+            action = check.action_open_shop_floor_matrix()
+            self.assertEqual(action['res_id'], check.id)
+            self.assertEqual(action['target'], 'new')
+            self.assertEqual(action['res_model'], 'quality.check')
+            view = self.env.ref('quality_vataga.quality_check_shop_floor_matrix_form')
+            self.assertEqual(action['views'], [(view.id, 'form')])
+            arch = etree.fromstring(view.get_combined_arch())
+            self.assertTrue(arch.xpath("//page[@name='quality_vataga_measurements'][@autofocus='autofocus']//field[@widget='quality_measurement_matrix']"))
+            self.assertTrue(arch.xpath("//button[@name='action_scan_production_unit']"), 'Identity extension remains in the same form')
+        self.assertEqual(check.get_measurement_matrix_data()['samples'], before)
+        self.assertEqual(len(before), 2)
+        self.assertEqual((production.move_raw_ids | production.move_finished_ids).read(['state', 'quantity']), before_moves)
+        self.assertEqual(production.qty_produced, 0)
+        self.assertNotEqual(production.state, 'done')
+
+    def test_shop_floor_popup_rejects_nonproduction_check(self):
+        point = self._create_visual_only_point('Not a production matrix')
+        check = self._create_check_for_point(point)
+        with self.assertRaises(UserError):
+            check.action_open_shop_floor_matrix()
+
+    def test_shop_floor_no_matrix_keeps_native_registration_and_production(self):
+        production = self._create_lot_matrix_production(planned_quantity=1)
+        lot = self.env['stock.lot'].create({
+            'name': 'SHOP-FLOOR-NORMAL-MO', 'product_id': production.product_id.id,
+            'company_id': production.company_id.id,
+        })
+        production.workorder_ids[:1].button_start(bypass=True)
+        production.write({'qty_producing': 1, 'lot_producing_id': lot.id})
+        self.assertFalse(production._quality_matrix_checks())
+        self.assertFalse(production.quality_shop_floor_registration_required)
+        production.set_qty_producing()
+        self.assertFalse(production.quality_registered_quantity)
+        self.assertFalse(production.quality_registered_lot_id)
+        production.with_context(skip_backorder=True).button_mark_done()
+        self.assertEqual(production.state, 'done')
+        self.assertEqual(production.qty_produced, 1)
+
+    def test_shop_floor_deferred_flag_invalidates_when_production_is_cancelled(self):
+        production, check, _quarantine, _stock = self._create_quarantine_order()
+        self.assertTrue(check.quality_quarantine_deferred)
+        production.action_cancel()
+        self.assertFalse(check.quality_quarantine_deferred)

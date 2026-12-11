@@ -427,6 +427,9 @@ class QualityCheck(models.Model):
     @api.depends(
         'x_control_stage', 'measurement_matrix_required', 'test_type_id', 'quality_state',
         'production_id.picking_type_id.quality_quarantine_location_id', 'workorder_id',
+        'production_id.state', 'production_id.product_id', 'production_id.product_id.type',
+        'production_id.company_id', 'production_id.product_uom_id.category_id',
+        'workorder_id.production_id', 'product_id', 'company_id', 'picking_id', 'component_id', 'move_line_id',
     )
     def _compute_quality_quarantine_deferred(self):
         for check in self:

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- A primary variant resolves the SAME full QC inheritance tree (including
+         identity, permissions and audit extensions). Only the initial page differs.
+         High priority keeps it from becoming the default backend QC form. -->
+    <record id="quality_check_shop_floor_matrix_form" model="ir.ui.view">
+        <field name="name">quality.check.shop.floor.matrix.form</field>
+        <field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_control.quality_check_view_form"/>
+        <field name="mode">primary</field>
+        <field name="priority">2000</field>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='quality_vataga_measurements']" position="attributes">
+                <attribute name="autofocus">autofocus</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>

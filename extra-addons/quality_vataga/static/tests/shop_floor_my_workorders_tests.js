@@ -1,101 +1,249 @@
 /** @odoo-module **/
 
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
-import { loadMyWorkorderPage } from "@quality_vataga/shop_floor_my_workorders";
+import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action";
+import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
+import { Domain } from "@web/core/domain";
+import { browser } from "@web/core/browser/browser";
+import { getShopFloorScope, workorderDomain, loadWorkorderPage, loadShopFloorData }
+    from "@quality_vataga/shop_floor_my_workorders";
+import { readShopFloorState, saveShopFloorState, shopFloorStorageKey }
+    from "@quality_vataga/shop_floor_state";
 
-QUnit.module("quality_vataga Shop Floor My WO", () => {
-    QUnit.test("filters real WOs before paging and batches only the parents on that page", async (assert) => {
-        const context = { allowed_company_ids: [1] };
-        const moDomain = [["name", "ilike", "CAB/MO/"]];
-        const config = { offset: 40, limit: 40, domain: moDomain, context, currentCompanyId: 1 };
-        const model = {
-            orm: {
-                async webSearchRead(modelName, domain, kwargs) {
-                    assert.strictEqual(modelName, "mrp.workorder");
-                    assert.deepEqual(kwargs.context, { ...context, current_company_id: 1 });
-                    assert.strictEqual(kwargs.offset, 40);
-                    assert.strictEqual(kwargs.limit, 40);
-                    assert.ok(domain.some((leaf) => Array.isArray(leaf)
-                        && leaf[0] === "production_id" && leaf[1] === "any"
-                        && leaf[2][0][0] === "name"));
-                    assert.ok(domain.some((leaf) => Array.isArray(leaf)
-                        && leaf[0] === "employee_assigned_ids" && leaf[1] === "in" && leaf[2][0] === 220));
-                    assert.ok(domain.some((leaf) => Array.isArray(leaf)
-                        && leaf[0] === "state" && leaf[2][0] === "ready"));
-                    assert.ok(domain.some((leaf) => Array.isArray(leaf)
-                        && leaf[0] === "workcenter_id" && leaf[2][0] === 3));
-                    return {
-                        records: [{ id: 667, production_id: 16463 }, { id: 668, production_id: 16463 }],
-                        length: 42,
-                    };
-                },
-            },
-            async _loadRecords(parentConfig) {
-                assert.deepEqual(parentConfig.resIds, [16463]);
-                return [{ id: 16463 }];
-            },
-        };
-        const result = await loadMyWorkorderPage(model, config, {
-            employeeId: 220, sessionWorkorders: [201], states: ["ready"], workcenters: [3], key: "scope",
-        });
-        assert.deepEqual(result, { records: [{ id: 16463 }], length: 42 });
-        assert.deepEqual(config.myWorkorderPage, { key: "scope", ids: [667, 668] });
-        assert.deepEqual(config.domain, moDomain);
-    });
-
-    QUnit.test("an empty later page returns to the first page", async (assert) => {
-        const config = { domain: [], offset: 40, limit: 40 };
-        const offsets = [];
-        const model = {
-            orm: {
-                async webSearchRead(_name, _domain, { offset }) {
-                    offsets.push(offset);
-                    return { records: [], length: 0 };
-                },
-            },
-        };
-        assert.deepEqual(await loadMyWorkorderPage(model, config, {
-            employeeId: 220, sessionWorkorders: [], states: [], workcenters: null, key: "scope",
-        }), { records: [], length: 0 });
-        assert.deepEqual(offsets, [40, 0]);
-        assert.strictEqual(config.offset, 0);
-    });
-
-    QUnit.test("the active employee and the selected WO page control which cards render", (assert) => {
-        const wo = (resId, state, assigned) => ({
-            resId,
-            data: { state, employee_assigned_ids: { resIds: assigned } },
-        });
+QUnit.module("quality_vataga Shop Floor pages and counters", () => {
+    function scope(values = {}) {
+        return { employeeId: 7, sessionWorkorders: [249, 250], states: ["ready"],
+            workcenters: null, workcenter: -1, key: "scope", ...values };
+    }
+    function makeDisplay() {
         const display = Object.create(MrpDisplay.prototype);
         Object.assign(display, {
-            state: { activeWorkcenter: -1, workcenters: [] },
-            useEmployee: { employees: {
-                admin: { id: 220 },
-                connected: [
-                    { id: 220, workorder: [{ id: 4 }, { id: 5 }] },
-                    { id: 162, workorder: [] },
-                ],
-            } },
-            env: { searchModel: {
+            state: { activeWorkcenter: -1, workcenters: [{ id: 1 }, { id: 2 }], limit: 40 },
+            props: { domain: [], context: { allowed_company_ids: [1] } },
+            env: { localStorageName: "quality-test-db-user", services: { company: { activeCompanyIds: [1] } }, searchModel: {
                 state: { workorderFilters: [{ name: "ready", isActive: true }] },
-                searchItems: {},
-                query: [],
+                searchItems: {}, query: [], exportState: () => ({ query: [] }),
             } },
-            model: { root: {
-                config: {},
-                records: [{ data: { workorder_ids: { records: [
-                    wo(1, "ready", [220]), wo(2, "pending", [220]), wo(3, "ready", [220]),
-                    wo(4, "ready", []), wo(5, "ready", [162]),
-                ] } } }],
-            } },
+            useEmployee: { employees: { admin: { id: 7 }, connected: [{ id: 7, workorder: [{ id: 249 }] }] } },
+            model: { root: { config: {}, records: [], count: 0, offset: 0, limit: 40 } },
         });
-        display.model.root.config.myWorkorderPage = { key: display.myWorkorderScope.key, ids: [1, 2, 4, 5] };
-        assert.deepEqual(display.filteredWorkorders.map(({ resId }) => resId), [1, 4]);
-        display.useEmployee.employees.admin.id = 162;
+        return display;
+    }
+    function fixture() {
+        // Assignments are intentionally beyond the first forty parent MOs.
+        const productions = Array.from({ length: 65 }, (_, i) => ({ id: i + 1, name: `MO${i + 1}`, company_id: 1 }));
+        const rows = Array.from({ length: 250 }, (_, i) => ({ id: i + 1,
+            production_id: productions[Math.floor(i / 4)],
+            workcenter_id: i < 180 ? 1 : 2,
+            state: i === 247 ? "cancel" : "ready",
+            employee_assigned_ids: i >= 243 && i < 248 ? [7, 8] : i === 248 ? [8] : [],
+        }));
+        const calls = [];
+        function matches(row, domain) {
+            // Domain.contains handles ordinary operators. Resolve the relational
+            // `any` predicate against the parent fixture, as the ORM would.
+            const normalized = new Domain(domain).toList().map((leaf) => {
+                if (!Array.isArray(leaf)) return leaf;
+                if (leaf[1] === "any") return [Number(matches(row[leaf[0]], leaf[2])), "=", 1];
+                if (leaf[1] === "=" && leaf[2] === false && Array.isArray(row[leaf[0]])) {
+                    return [Number(row[leaf[0]].length === 0), "=", 1];
+                }
+                return leaf;
+            });
+            return new Domain(normalized).contains(row);
+        }
+        const context = { allowed_company_ids: [1] };
+        const model = {
+            initialLimit: 40,
+            orm: {
+                async webSearchRead(name, domain, kwargs) {
+                    calls.push({ name, method: "webSearchRead", domain, kwargs });
+                    const selected = rows.filter((row) => matches(row, domain));
+                    return { records: selected.slice(kwargs.offset, kwargs.offset + kwargs.limit)
+                        .map((row) => ({ id: row.id, production_id: row.production_id.id })), length: selected.length };
+                },
+                async readGroup(name, domain, fields, groupby, kwargs) {
+                    calls.push({ name, method: "readGroup", domain, kwargs });
+                    const grouped = {};
+                    rows.filter((row) => matches(row, domain)).forEach((row) => {
+                        grouped[row.workcenter_id] = (grouped[row.workcenter_id] || 0) + 1;
+                    });
+                    return Object.entries(grouped).map(([id, count]) => ({ workcenter_id: [Number(id), "Center"], __count: count }));
+                },
+                async searchCount(name, domain, kwargs) {
+                    calls.push({ name, method: "searchCount", domain, kwargs });
+                    return (name === "mrp.workorder" ? rows : productions).filter((row) => matches(row, domain)).length;
+                },
+            },
+            async _loadRecords(config) {
+                calls.push({ method: "parents", ids: config.resIds });
+                return config.resIds.map((id) => ({ id }));
+            },
+        };
+        return { model, rows, calls, config: { domain: [], context, currentCompanyId: 1, offset: 0, limit: 40 } };
+    }
+
+    QUnit.test("my WO domain keeps assignment and unassigned session rules; centers are not employee-scoped", (assert) => {
+        const config = { domain: [["company_id", "=", 1]] };
+        const mine = workorderDomain(config, scope(), { mine: true });
+        assert.ok(mine.some((leaf) => Array.isArray(leaf) && leaf[0] === "employee_assigned_ids"));
+        assert.ok(mine.some((leaf) => Array.isArray(leaf) && leaf[0] === "production_id" && leaf[1] === "any"));
+        const center = workorderDomain(config, scope({ workcenter: 2 }), { center: true });
+        assert.notOk(center.some((leaf) => Array.isArray(leaf) && leaf[0] === "employee_assigned_ids"));
+        assert.ok(center.some((leaf) => Array.isArray(leaf) && leaf[0] === "workcenter_id" && leaf[2] === 2));
+    });
+
+    QUnit.test("250 WOs: my assignments beyond MO page one, session fallback and unique parent batching", async (assert) => {
+        const { model, config, calls } = fixture();
+        const page = await loadWorkorderPage(model, config, scope());
+        assert.deepEqual(page.ids, [244, 245, 246, 247, 250], "cancelled excluded, foreign assignment in session excluded");
+        assert.strictEqual(page.length, 5);
+        assert.deepEqual(calls.find((c) => c.method === "parents").ids, [61, 62, 63]);
+        assert.strictEqual(calls.filter((c) => c.method === "parents").length, 1);
+        assert.deepEqual(calls[0].kwargs.context, { allowed_company_ids: [1], current_company_id: 1 });
+    });
+
+    QUnit.test("a center pages WOs, not forty parent MOs, and never leaks siblings", async (assert) => {
+        const { model, config } = fixture();
+        const result = await loadShopFloorData(model, config, scope({ workcenter: 2 }), () => { throw Error("MO paging must not run"); });
+        assert.strictEqual(result.length, 69);
+        assert.strictEqual(config.qualityShopFloorPage.ids.length, 40);
+        assert.strictEqual(config.qualityShopFloorPage.ids[0], 181);
+        const display = makeDisplay();
+        display.state.activeWorkcenter = 2;
+        const wo = (id, center) => ({ resId: id, data: { state: "ready", workcenter_id: [center], employee_assigned_ids: { resIds: [] } } });
+        display.model.root.records = [{ data: { workorder_ids: { records: [wo(180, 1), wo(181, 2), wo(221, 2)] } } }];
+        display.model.root.config.qualityShopFloorPage = { ...config.qualityShopFloorPage, key: display.shopFloorScope.key };
+        assert.deepEqual(display.filteredWorkorders.map((r) => r.resId), [181]);
+    });
+
+    QUnit.test("all inactive counts are complete and independent of current page", async (assert) => {
+        const { model, config } = fixture();
+        await loadShopFloorData(model, config, scope({ workcenter: 2 }), () => {});
+        assert.deepEqual(config.qualityShopFloorPage.counts, { centers: { 1: 180, 2: 69 }, productions: 65, mine: 5 });
+        config.offset = 40;
+        await loadShopFloorData(model, config, scope({ workcenter: 2 }), () => {});
+        assert.deepEqual(config.qualityShopFloorPage.counts, { centers: { 1: 180, 2: 69 }, productions: 65, mine: 5 });
+        assert.strictEqual(config.qualityShopFloorPage.ids.length, 29);
+    });
+
+    QUnit.test("empty late WO page returns to zero without parent RPC or reload loop", async (assert) => {
+        const { model, config, calls } = fixture();
+        config.offset = 999;
+        const result = await loadWorkorderPage(model, config, scope());
+        assert.strictEqual(config.offset, 0);
+        assert.strictEqual(result.length, 5);
+        assert.strictEqual(calls.filter((c) => c.method === "webSearchRead").length, 2);
+        assert.strictEqual(calls.filter((c) => c.method === "parents").length, 1);
+    });
+
+    QUnit.test("no employee yields no my WOs, while the center still has its operations", async (assert) => {
+        const { model, config, calls } = fixture();
+        assert.strictEqual((await loadWorkorderPage(model, config, scope({ employeeId: false }))).length, 0);
+        assert.notOk(calls.some((c) => c.method === "parents"));
+        assert.strictEqual((await loadWorkorderPage(model, config, scope({ employeeId: false, workcenter: 2 }))).length, 69);
+    });
+
+    QUnit.test("station, MO search and state filters apply to page and counters", async (assert) => {
+        const { model, config } = fixture();
+        config.domain = [["name", "=", "MO62"]];
+        await loadShopFloorData(model, config, scope({ workcenters: [2], workcenter: 2 }), () => {});
+        assert.strictEqual(config.qualityShopFloorPage.counts.productions, 1);
+        assert.strictEqual(config.qualityShopFloorPage.counts.centers[2], 3);
+        assert.strictEqual(config.qualityShopFloorPage.counts.mine, 3);
+        assert.deepEqual(config.qualityShopFloorPage.ids, [245, 246, 247]);
+        await loadShopFloorData(model, config, scope({ states: ["progress"], workcenter: 2 }), () => {});
+        assert.deepEqual(config.qualityShopFloorPage.counts.centers, {});
+        assert.strictEqual(config.qualityShopFloorPage.counts.mine, 0);
+    });
+
+    QUnit.test("WO to All MO restores native paging and explicitly clears WO ids on config commit", async (assert) => {
+        const { model, config } = fixture();
+        await loadShopFloorData(model, config, scope(), () => {});
+        const committed = { ...config };
+        const next = { ...committed };
+        let nativeCalls = 0;
+        const result = await loadShopFloorData(model, next, scope({ workcenter: 0 }), async () => {
+            nativeCalls++;
+            return { records: [{ id: 1 }], length: 65 };
+        });
+        Object.assign(committed, next); // Actual RelationalModel commit semantics.
+        assert.strictEqual(nativeCalls, 1);
+        assert.strictEqual(committed.qualityShopFloorPage.ids, null);
+        assert.strictEqual(result.length, 65);
+        assert.strictEqual(committed.qualityShopFloorPage.counts.productions, 65);
+    });
+
+    QUnit.test("stale scope never renders an old page; changing employee and search changes the key", (assert) => {
+        const display = makeDisplay();
+        const before = display.shopFloorScope.key;
+        display.model.root.config.qualityShopFloorPage = { key: before, ids: [1], counts: {} };
+        display.useEmployee.employees.admin.id = 8;
+        assert.notEqual(display.shopFloorScope.key, before);
         assert.deepEqual(display.filteredWorkorders, []);
-        display.model.root.config.myWorkorderPage = { key: display.myWorkorderScope.key, ids: [5] };
-        assert.deepEqual(display.filteredWorkorders.map(({ resId }) => resId), [5]);
-        display.state.activeWorkcenter = 3;
-        assert.deepEqual(display.filteredWorkorders.map(({ resId }) => resId), [1, 3, 4, 5]);
+        assert.deepEqual(display.productions, []);
+        assert.strictEqual(display.qualityPageLoading, true);
+        assert.deepEqual(display.qualityShopFloorCounts, { pending: true });
+        const second = display.shopFloorScope.key;
+        display.props.domain = [["name", "=", "MO1"]];
+        assert.notEqual(display.shopFloorScope.key, second);
+    });
+
+    QUnit.test("counter DOM inputs do not count only loaded cards or show false zero while changing scope", (assert) => {
+        const panel = Object.create(ControlPanelButtons.prototype);
+        panel.props = { workcenters: [{ id: 1, display_name: "C1" }, { id: 2, display_name: "C2" }],
+            productionCount: 1, workorders: [], adminWorkorders: [], relevantCount: 0, activeWorkcenter: 2,
+            qualityCounts: { centers: { 1: 180, 2: 69 }, productions: 65, mine: 5 } };
+        assert.deepEqual(panel.workcenterButtons.map(([, b]) => b.count), [65, 5, 180, 69]);
+        panel.props.qualityCounts = { pending: true };
+        assert.deepEqual(panel.workcenterButtons.map(([, b]) => b.count), ["…", "…", "…", "…"]);
+    });
+
+    QUnit.test("refresh state is separated by database/user/action/company; no employee is logged in from storage", (assert) => {
+        const display = makeDisplay();
+        const key = shopFloorStorageKey(display.env);
+        try {
+            display.model.root.offset = 40;
+            saveShopFloorState(display);
+            assert.strictEqual(readShopFloorState(display.env).workcenter, -1);
+            assert.strictEqual(readShopFloorState(display.env).offset, 40);
+            assert.notOk("employeeId" in readShopFloorState(display.env));
+            display.env.services.company.activeCompanyIds = [2];
+            assert.strictEqual(readShopFloorState(display.env), null);
+            display.env.services.company.activeCompanyIds = [1];
+            browser.sessionStorage.setItem(key, "{bad");
+            assert.strictEqual(readShopFloorState(display.env), null);
+        } finally {
+            browser.sessionStorage.removeItem(key);
+        }
+    });
+
+    QUnit.test("an ordinary MO view with no selected center remains the native MO mode", (assert) => {
+        const display = makeDisplay();
+        display.state.activeWorkcenter = false;
+        assert.strictEqual(getShopFloorScope(display).workcenter, 0);
+        display.group_mrp_routings = false;
+        assert.strictEqual(display.qualityPageLoading, false);
+        assert.strictEqual(display.qualityShopFloorCounts, undefined, "native counters are retained outside WO mode");
+    });
+
+    QUnit.test("refresh reuses the native WithSearch state; an explicit dashboard center takes priority", (assert) => {
+        const display = makeDisplay();
+        const key = shopFloorStorageKey(display.env);
+        display.env.searchModel.exportState = () => ({ query: [{ searchItemId: 12 }], searchItems: [[12, { name: "MO filter" }]] });
+        try {
+            saveShopFloorState(display);
+            const action = Object.create(MrpDisplayAction.prototype);
+            Object.assign(action, { env: display.env, props: { action: { context: {} } },
+                withSearchProps: { context: { allowed_company_ids: [1] }, searchModelArgs: {} } });
+            const restored = action.qualityWithSearchProps;
+            assert.deepEqual(JSON.parse(restored.globalState.searchModel), display.env.searchModel.exportState());
+            assert.deepEqual(restored.searchModelArgs.qualitySavedStates, ["ready"]);
+            assert.deepEqual(restored.context, { allowed_company_ids: [1] });
+            action.props.action.context.workcenter_id = 2;
+            assert.strictEqual(action.qualityWithSearchProps, action.withSearchProps);
+        } finally {
+            browser.sessionStorage.removeItem(key);
+        }
     });
 });

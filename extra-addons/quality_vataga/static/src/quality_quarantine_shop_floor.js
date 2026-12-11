@@ -7,7 +7,7 @@ import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 
-class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
+export class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
     static props = { ...MrpRegisterProductionDialog.props, onRegistered: Function };
 
     async doActionAndClose(action, saveModel = true, reloadChecks = false) {
@@ -25,12 +25,64 @@ patch(MrpDisplayAction.prototype, {
         return {
             ...fields,
             "mrp.production": [...fields["mrp.production"], "quality_shop_floor_registration_required"],
-            "quality.check": [...fields["quality.check"], "quality_quarantine_deferred"],
+            "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage"],
         };
     },
 });
 
 patch(MrpDisplayRecord.prototype, {
+    get qualityMatrixChecks() {
+        const checks = this.props.record.data.check_ids?.records || [];
+        return checks.filter(({ data }) => data.measurement_matrix_required
+            && data.x_control_stage === "in_process"
+            && data.production_id?.[0] === this.props.production.resId);
+    },
+
+    registerQualityProduction(onRegistered = async () => {}) {
+        if (this.qualityRegistrationDialogOpen) {
+            return;
+        }
+        this.qualityRegistrationDialogOpen = true;
+        const production = this.props.production;
+        this.dialog.add(QualityOutputRegistrationDialog, {
+            body: "",
+            record: production,
+            reload: this.env.reload.bind(this),
+            title: _t("Register Production: %s", production.data.product_id[1]),
+            qtyToProduce: this.record.qty_remaining ?? production.data.qty_producing,
+            onRegistered: async () => {
+                const current = this.env.model.root.records.find((r) => r.resId === production.resId);
+                if (current && !current.data.quality_shop_floor_registration_required) {
+                    await onRegistered(current);
+                }
+            },
+        }, { onClose: () => { this.qualityRegistrationDialogOpen = false; } });
+    },
+
+    async openQualityMatrix(checkId) {
+        if (!this.qualityMatrixChecks.some((check) => check.resId === checkId)) {
+            return;
+        }
+        if (this.props.production.data.quality_shop_floor_registration_required) {
+            return this.registerQualityProduction(() => this.openQualityMatrix(checkId));
+        }
+        if (this.qualityMatrixOpening) {
+            return this.qualityMatrixOpening;
+        }
+        const production = this.props.production;
+        this.qualityMatrixOpening = (async () => {
+            const action = await this.model.orm.call("quality.check", "action_open_shop_floor_matrix", [[checkId]]);
+            return this.env.services.action.doAction(action, {
+                onClose: () => this.env.reload(production),
+            });
+        })();
+        try {
+            return await this.qualityMatrixOpening;
+        } finally {
+            this.qualityMatrixOpening = null;
+        }
+    },
+
     generateSerialNumber() {
         if (this.props.production.data.quality_shop_floor_registration_required) {
             return this.registerProduction();
@@ -42,29 +94,13 @@ patch(MrpDisplayRecord.prototype, {
         const production = this.props.production;
         if (this.resModel === "mrp.workorder" && this.record.is_last_unfinished_wo
             && production.data.quality_shop_floor_registration_required) {
-            if (!this.qualityRegistrationDialogOpen) {
-                this.qualityRegistrationDialogOpen = true;
-                this.dialog.add(QualityOutputRegistrationDialog, {
-                    body: "",
-                    record: production,
-                    reload: this.env.reload.bind(this),
-                    title: _t("Register Production: %s", production.data.product_id[1]),
-                    qtyToProduce: this.record.qty_remaining,
-                    onRegistered: async () => {
-                        // Reload can replace the records backing the rendered card.
-                        await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-                        const currentProduction = this.env.model.root.records.find(
-                            (record) => record.resId === production.resId
-                        );
-                        if (currentProduction && !currentProduction.data.quality_shop_floor_registration_required) {
-                            const currentWorkorder = currentProduction.data.workorder_ids.records.find(
-                                (record) => record.resId === this.props.record.resId
-                            );
-                            await currentWorkorder?.component?.validate();
-                        }
-                    },
-                }, { onClose: () => { this.qualityRegistrationDialogOpen = false; } });
-            }
+            this.registerQualityProduction(async (currentProduction) => {
+                await new Promise((resolve) => browser.requestAnimationFrame(resolve));
+                const currentWorkorder = currentProduction.data.workorder_ids.records.find(
+                    (record) => record.resId === this.props.record.resId
+                );
+                await currentWorkorder?.component?.validate();
+            });
             return;
         }
         return super.validate();

@@ -1,177 +1,245 @@
 /** @odoo-module **/
 
-import { useEffect } from "@odoo/owl";
+import { useEffect, useSubEnv, onWillDestroy } from "@odoo/owl";
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
+import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { Domain } from "@web/core/domain";
+import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
+import { readShopFloorState, saveShopFloorState } from "@quality_vataga/shop_floor_state";
 
-export async function loadMyWorkorderPage(model, config, scope) {
-    const { employeeId, sessionWorkorders, states, workcenters, key } = scope;
-    config.myWorkorderPage = { key, ids: [] };
-    config.countLimit = Number.MAX_SAFE_INTEGER;
-    if (!employeeId) {
-        config.offset = 0;
-        return { records: [], length: 0 };
-    }
+export function getShopFloorScope(display) {
+    const { employees } = display.useEmployee;
+    const employeeId = employees.admin.id || false;
+    const employee = employees.connected.find(({ id }) => id === employeeId);
+    const sessionWorkorders = (employee?.workorder || []).map(({ id }) => id).sort((a, b) => a - b);
+    const search = display.env.searchModel;
+    const states = search.state.workorderFilters.filter((f) => f.isActive && f.name !== "cancel")
+        .map((f) => f.name);
+    const station = Object.values(search.searchItems).find((s) => s.name === "shop_floor_this_station");
+    const workcenters = station && search.query.some((q) => q.searchItemId === station.id)
+        ? display.state.workcenters.map(({ id }) => id) : null;
+    const workcenter = Number(display.state.activeWorkcenter) || 0;
+    return {
+        employeeId, sessionWorkorders, states, workcenters, workcenter,
+        key: JSON.stringify([workcenter, employeeId, sessionWorkorders, states, workcenters,
+            display.props.domain, display.props.context]),
+    };
+}
 
-    const domain = Domain.and([
+export function workorderDomain(config, scope, { mine = false, center = false } = {}) {
+    const parts = [
         [["production_id", "any", config.domain]],
-        [["state", states.length ? "in" : "!=", states.length ? states : "cancel"]],
-        Domain.or([
-            [["employee_assigned_ids", "in", [employeeId]]],
-            [["employee_assigned_ids", "=", false], ["id", "in", sessionWorkorders]],
-        ]),
-        workcenters ? [["workcenter_id", "in", workcenters]] : [],
-    ]).toList();
-    const limit = config.limit || model.initialLimit;
+        [["state", scope.states.length ? "in" : "!=", scope.states.length ? scope.states : "cancel"]],
+        scope.workcenters ? [["workcenter_id", "in", scope.workcenters]] : [],
+    ];
+    if (mine) {
+        // Preserve the existing assignment rule, including its unassigned
+        // session fallback. Centers do NOT gain an employee filter.
+        parts.push(scope.employeeId ? Domain.or([
+            [["employee_assigned_ids", "in", [scope.employeeId]]],
+            [["employee_assigned_ids", "=", false], ["id", "in", scope.sessionWorkorders]],
+        ]) : [["id", "=", false]]);
+    }
+    if (center) {
+        parts.push([["workcenter_id", "=", scope.workcenter]]);
+    }
+    return Domain.and(parts).toList();
+}
+
+export async function loadWorkorderPage(model, config, scope) {
     const context = { ...config.context, current_company_id: config.currentCompanyId };
-    const searchPage = (offset) => model.orm.webSearchRead("mrp.workorder", domain, {
-        specification: { production_id: {} },
-        order: "date_start, id",
-        offset,
-        limit,
-        context,
+    const domain = workorderDomain(config, scope, {
+        mine: scope.workcenter === -1, center: scope.workcenter > 0,
+    });
+    const limit = config.limit || model.initialLimit;
+    const search = (offset) => model.orm.webSearchRead("mrp.workorder", domain, {
+        specification: { production_id: {} }, order: "date_start, id", offset, limit, context,
     });
     config.offset ||= 0;
     config.limit = limit;
-    let page = await searchPage(config.offset);
+    config.countLimit = Number.MAX_SAFE_INTEGER;
+    let page = await search(config.offset);
     if (config.offset && !page.records.length) {
         config.offset = 0;
-        page = await searchPage(0);
+        page = await search(0);
     }
-    if (!page.records.length) {
-        return { records: [], length: 0 };
-    }
-
-    // Shop Floor cards need the native MO graph (checks, moves and sibling WOs).
-    // Fetch only the distinct parents of the current WO page in one batch.
-    const productionIds = [...new Set(page.records.map((row) => row.production_id))];
-    const records = await model._loadRecords({ ...config, resIds: productionIds, context });
-    config.myWorkorderPage.ids = page.records.map((row) => row.id);
-    return { records, length: page.length };
+    const ids = page.records.map(({ id }) => id);
+    // The native cards still receive the complete MO graph. Only the WO page
+    // is selected first, so sibling operations cannot leak into this page.
+    const productionIds = [...new Set(page.records.map(({ production_id }) => production_id))];
+    const records = productionIds.length
+        ? await model._loadRecords({ ...config, resIds: productionIds, context }) : [];
+    return { records, length: page.length, ids };
 }
+
+export async function loadShopFloorData(model, config, scope, nativeLoad) {
+    const context = { ...config.context, current_company_id: config.currentCompanyId };
+    config.countLimit = Number.MAX_SAFE_INTEGER;
+    const isMO = scope.workcenter === 0;
+    const isMine = scope.workcenter === -1;
+    const [page, groups, moCount, myCount] = await Promise.all([
+        isMO ? nativeLoad(config) : loadWorkorderPage(model, config, scope),
+        model.orm.readGroup("mrp.workorder", workorderDomain(config, scope),
+            ["workcenter_id"], ["workcenter_id"], { lazy: false, context }),
+        isMO ? null : model.orm.searchCount("mrp.production", config.domain, { context }),
+        isMine ? null : model.orm.searchCount("mrp.workorder",
+            workorderDomain(config, scope, { mine: true }), { context }),
+    ]);
+    const centers = Object.fromEntries(groups.filter((g) => g.workcenter_id)
+        .map((g) => [g.workcenter_id[0], g.__count]));
+    // _updateConfig commits by Object.assign. A fresh value (not delete on its
+    // temporary copy) is necessary when moving from WO paging back to MO.
+    config.qualityShopFloorPage = {
+        key: scope.key, ids: isMO ? null : page.ids,
+        counts: { centers, productions: isMO ? page.length : moCount, mine: isMine ? page.length : myCount },
+    };
+    return { records: page.records, length: page.length };
+}
+
+ControlPanelButtons.props = { ...ControlPanelButtons.props, qualityCounts: { type: Object, optional: true } };
+patch(ControlPanelButtons.prototype, {
+    get workcenterButtons() {
+        const buttons = super.workcenterButtons;
+        const counts = this.props.qualityCounts;
+        if (!counts) {
+            return buttons;
+        }
+        return buttons.map(([id, button]) => [id, {
+            ...button,
+            count: counts.error ? "—" : counts.pending ? "…" : id === "0" ? counts.productions
+                : id === "-1" ? counts.mine : counts.centers[id] || 0,
+        }]);
+    },
+});
 
 patch(MrpDisplay.prototype, {
     setup() {
         super.setup();
+        const saved = !this.props.context.workcenter_id && readShopFloorState(this.env);
+        if (saved && (saved.workcenter === 0 || saved.workcenter === -1
+            || this.state.workcenters.some(({ id }) => id === saved.workcenter))) {
+            this.state.activeWorkcenter = saved.workcenter;
+            this.state.activeResModel = saved.workcenter ? "mrp.workorder" : "mrp.production";
+            if (Number.isInteger(saved.limit) && saved.limit > 0 && saved.limit <= 200) {
+                this.state.limit = saved.limit;
+                this.model.config.limit = saved.limit;
+            }
+            if (Number.isInteger(saved.offset) && saved.offset >= 0) {
+                this.state.offset = saved.offset;
+                this.model.config.offset = saved.offset;
+            }
+        }
         const display = this;
+        let alive = true;
+        onWillDestroy(() => { alive = false; });
+        // Wait for the native session owner before the first page/counts.
+        // Reuse the same initial login request when native onWillStart calls it.
+        const getEmployees = this.useEmployee.getConnectedEmployees;
+        const employeeReady = getEmployees(true);
+        // useModel and the native group initialization run concurrently in
+        // onWillStart. Resolve the cached group check before choosing WO paging.
+        const routingReady = this.userService.hasGroup("mrp.group_mrp_routings");
+        this.useEmployee.getConnectedEmployees = (login = false) => login
+            ? employeeReady : employeeReady.then(() => getEmployees());
         patch(this.model, {
             async _loadData(config) {
-                if (config.isRoot && !config.isMonoRecord) {
-                    const scope = display.myWorkorderScope;
-                    if (scope) {
-                        return loadMyWorkorderPage(this, config, scope);
+                if (config.isRoot && !config.isMonoRecord && !config.resIds && !config.groupBy?.length
+                    && display.group_mrp_routings !== false) {
+                    await employeeReady;
+                    if (!await routingReady) {
+                        return super._loadData(config);
                     }
-                    if (config.myWorkorderPage) {
-                        delete config.myWorkorderPage;
-                        config.countLimit = this.initialCountLimit;
-                    }
+                    const scope = display.shopFloorScope;
+                    const data = await loadShopFloorData(this, config, scope, (c) => super._loadData(c));
+                    // A view switch can happen during RPC. Model.load has KeepLast,
+                    // root.load uses the native mutex; neither applies stale page
+                    // metadata to a different scope in the rendering getter.
+                    return data;
                 }
                 return super._loadData(config);
             },
         });
-
-        let wasMyWorkorders = false;
-        let ordinaryOffset = 0;
-        let ordinaryLimit = this.state.limit;
-        useEffect((scopeKey) => {
-            if (!scopeKey && !wasMyWorkorders) {
-                return;
+        let pendingReload;
+        this.reloadShopFloorPage = () => {
+            if (!pendingReload) {
+                pendingReload = this.model.root.load({ offset: this.state.offset, limit: this.state.limit })
+                    .finally(() => { pendingReload = null; });
             }
-            const root = this.model.root;
-            if (scopeKey && !wasMyWorkorders) {
-                ordinaryOffset = root.offset;
-                ordinaryLimit = root.limit;
-                this.ordinaryShopFloorCards = {
-                    productionCount: this.productions.length,
-                    workorders: this.workorders,
-                };
-            }
-            wasMyWorkorders = Boolean(scopeKey);
-            this.state.offset = scopeKey ? 0 : ordinaryOffset;
-            this.state.limit = ordinaryLimit;
-            this.invalidateRecordIdsCache();
-            root.load({ offset: this.state.offset, limit: this.state.limit });
-        }, () => [this.myWorkorderScope?.key]);
-
-        useEffect((page, offset, needsReload) => {
-            if (page?.key !== this.myWorkorderScope?.key || !page) {
-                return;
-            }
-            this.state.offset = offset;
-            // A card can finish and reload its parent without reloading the page.
-            if (needsReload) {
-                this.model.root.load({ offset, limit: this.state.limit });
-            }
-        }, () => {
-            const root = this.model.root;
-            const page = root?.config.myWorkorderPage;
-            return [page, root?.offset, Boolean(page && this.filteredWorkorders.length < page.ids.length)];
+            return pendingReload;
+        };
+        const nativeReload = this.env.reload;
+        useSubEnv({
+            reload: async (record = false) => {
+                await nativeReload(record);
+                if (record && alive) {
+                    // A native parent-only refresh does not update server WO
+                    // pagination or nonactive counts. Rebuild that page once.
+                    await this.reloadShopFloorPage();
+                }
+            },
         });
+        useEffect(() => {
+            const root = this.model.root;
+            if (!root || root.config.groupBy?.length || this.group_mrp_routings === false) {
+                return;
+            }
+            if (root.config.qualityShopFloorPage?.key !== this.shopFloorScope.key) {
+                this.state.offset = 0;
+                this.state.qualityLoadError = false;
+                this.invalidateRecordIdsCache();
+                this.reloadShopFloorPage().catch(() => {
+                    if (alive) {
+                        this.state.qualityLoadError = true;
+                        this.notification.add(_t("Не вдалося оновити операції. Натисніть «Оновити», щоб повторити."), { type: "danger" });
+                    }
+                });
+            } else {
+                this.state.qualityLoadError = false;
+            }
+        }, () => [this.shopFloorScope.key, this.model.root?.config.qualityShopFloorPage?.key]);
+        useEffect(() => {
+            if (this.model.root && !this.qualityPageLoading) {
+                this.state.offset = this.model.root.offset;
+                saveShopFloorState(this);
+            }
+        }, () => [this.shopFloorScope.key, this.model.root?.config.qualityShopFloorPage?.key,
+            this.model.root?.offset, this.model.root?.limit,
+            JSON.stringify(this.env.searchModel.exportState())]);
     },
 
-    get myWorkorderScope() {
-        if (this.state.activeWorkcenter !== -1) {
-            return null;
+    get shopFloorScope() {
+        return getShopFloorScope(this);
+    },
+
+    get qualityPageLoading() {
+        return this.group_mrp_routings !== false && !this.state.qualityLoadError && !this.model.root?.config.groupBy?.length
+            && this.model.root?.config.qualityShopFloorPage?.key !== this.shopFloorScope.key;
+    },
+
+    get qualityShopFloorCounts() {
+        if (this.group_mrp_routings === false || this.model.root?.config.groupBy?.length) {
+            return undefined;
         }
-        const { employees } = this.useEmployee;
-        const employeeId = employees.admin.id || false;
-        const activeEmployee = employees.connected.find((employee) => employee.id === employeeId);
-        const sessionWorkorders = (activeEmployee?.workorder || []).map(({ id }) => id).sort((a, b) => a - b);
-        const search = this.env.searchModel;
-        const states = search.state.workorderFilters
-            .filter((filter) => filter.isActive && filter.name !== "cancel")
-            .map((filter) => filter.name);
-        const station = Object.values(search.searchItems)
-            .find((item) => item.name === "shop_floor_this_station");
-        const workcenters = station && search.query.some((item) => item.searchItemId === station.id)
-            ? this.state.workcenters.map(({ id }) => id)
-            : null;
-        return {
-            employeeId, sessionWorkorders, states, workcenters,
-            key: JSON.stringify([employeeId, sessionWorkorders, states, workcenters]),
-        };
+        const page = this.model.root?.config.qualityShopFloorPage;
+        return page?.key === this.shopFloorScope.key ? page.counts
+            : this.state.qualityLoadError ? { error: true } : { pending: true };
     },
 
     get filteredWorkorders() {
         const workorders = super.filteredWorkorders;
-        const scope = this.myWorkorderScope;
-        if (!scope) {
+        const page = this.model.root?.config.qualityShopFloorPage;
+        if (!page || this.model.root.config.groupBy?.length) {
             return workorders;
         }
-        const page = this.model.root?.config.myWorkorderPage;
-        return page?.key === scope.key
-            ? workorders.filter(({ resId, data }) => {
-                const assigned = data.employee_assigned_ids.resIds;
-                return page.ids.includes(resId) && data.state !== "cancel"
-                    && (!scope.workcenters || scope.workcenters.includes(data.workcenter_id[0]))
-                    && (assigned.includes(scope.employeeId)
-                        || (!assigned.length && scope.sessionWorkorders.includes(resId)));
-            })
-            : [];
-    },
-
-    get shopFloorProductionCount() {
-        return this.myWorkorderScope && this.ordinaryShopFloorCards
-            ? this.ordinaryShopFloorCards.productionCount : this.productions.length;
-    },
-
-    get shopFloorWorkcenterCards() {
-        if (!this.myWorkorderScope || !this.ordinaryShopFloorCards) {
-            return this.filteredWorkorders;
+        if (page.key !== this.shopFloorScope.key) {
+            return [];
         }
-        const { states } = this.myWorkorderScope;
-        return this.ordinaryShopFloorCards.workorders.filter(({ data }) =>
-            !states.length || states.includes(data.state)
-        );
+        return page.ids === null ? workorders : workorders.filter(({ resId }) => page.ids.includes(resId));
     },
 
-    get shopFloorRelevantCount() {
-        const scope = this.myWorkorderScope;
-        if (!scope) {
-            return this.relevantRecords.length;
-        }
-        const root = this.model.root;
-        return root?.config.myWorkorderPage?.key === scope.key ? root.count : 0;
+    get productions() {
+        const page = this.model.root?.config.qualityShopFloorPage;
+        return page && page.key !== this.shopFloorScope.key ? [] : super.productions;
     },
 });

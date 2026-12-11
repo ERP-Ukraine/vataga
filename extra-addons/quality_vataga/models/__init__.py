@@ -13,6 +13,7 @@ from . import quality_alert_full_control_line
 from . import quality_check_alert_description
 from . import stock_quarantine
 from . import mrp_quality_quarantine
+from . import shop_floor_quality
 from . import quality_alert_quarantine
 from . import incoming_hold
 from . import incoming_stock
