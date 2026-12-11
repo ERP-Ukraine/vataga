@@ -8,7 +8,7 @@ import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 import { readShopFloorState, saveShopFloorState } from "@quality_vataga/shop_floor_state";
 
-export function getShopFloorScope(display) {
+export function getShopFloorScope(display, domain = display.props.domain) {
     const { employees } = display.useEmployee;
     const employeeId = employees.admin.id || false;
     const employee = employees.connected.find(({ id }) => id === employeeId);
@@ -23,7 +23,36 @@ export function getShopFloorScope(display) {
     return {
         employeeId, sessionWorkorders, states, workcenters, workcenter,
         key: JSON.stringify([workcenter, employeeId, sessionWorkorders, states, workcenters,
-            display.props.domain, display.props.context]),
+            domain, display.props.context]),
+    };
+}
+
+export function createShopFloorReloader(display, isAlive = () => true) {
+    let pending;
+    return () => {
+        if (!pending) {
+            pending = (async () => {
+                while (isAlive()) {
+                    const root = display.model.root;
+                    await root.load({ domain: display.props.domain,
+                        offset: display.state.offset, limit: display.state.limit });
+                    if (!isAlive() || display.group_mrp_routings === false
+                        || display.model.root.config.groupBy?.length) {
+                        break;
+                    }
+                    // useModel replaces the root on a search change. A refresh
+                    // already in flight belongs to its old root, and cannot
+                    // satisfy a coalesced request for the new root or scope.
+                    if (display.model.root === root
+                        && root.config.qualityShopFloorPage?.key === display.shopFloorScope.key) {
+                        break;
+                    }
+                    display.state.offset = 0;
+                    display.invalidateRecordIdsCache();
+                }
+            })().finally(() => { pending = null; });
+        }
+        return pending;
     };
 }
 
@@ -150,7 +179,9 @@ patch(MrpDisplay.prototype, {
                     if (!await routingReady) {
                         return super._loadData(config);
                     }
-                    const scope = display.shopFloorScope;
+                    // During useModel.onWillUpdateProps, props still describe
+                    // the old search; config already contains the next domain.
+                    const scope = getShopFloorScope(display, config.domain);
                     const data = await loadShopFloorData(this, config, scope, (c) => super._loadData(c));
                     // A view switch can happen during RPC. Model.load has KeepLast,
                     // root.load uses the native mutex; neither applies stale page
@@ -160,14 +191,7 @@ patch(MrpDisplay.prototype, {
                 return super._loadData(config);
             },
         });
-        let pendingReload;
-        this.reloadShopFloorPage = () => {
-            if (!pendingReload) {
-                pendingReload = this.model.root.load({ offset: this.state.offset, limit: this.state.limit })
-                    .finally(() => { pendingReload = null; });
-            }
-            return pendingReload;
-        };
+        this.reloadShopFloorPage = createShopFloorReloader(this, () => alive);
         const nativeReload = this.env.reload;
         useSubEnv({
             reload: async (record = false) => {

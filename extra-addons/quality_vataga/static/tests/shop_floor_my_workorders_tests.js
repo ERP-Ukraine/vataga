@@ -5,7 +5,7 @@ import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action"
 import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { Domain } from "@web/core/domain";
 import { browser } from "@web/core/browser/browser";
-import { getShopFloorScope, workorderDomain, loadWorkorderPage, loadShopFloorData }
+import { getShopFloorScope, createShopFloorReloader, workorderDomain, loadWorkorderPage, loadShopFloorData }
     from "@quality_vataga/shop_floor_my_workorders";
 import { readShopFloorState, saveShopFloorState, shopFloorStorageKey }
     from "@quality_vataga/shop_floor_state";
@@ -18,6 +18,7 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
     function makeDisplay() {
         const display = Object.create(MrpDisplay.prototype);
         Object.assign(display, {
+            recordCacheIds: [],
             state: { activeWorkcenter: -1, workcenters: [{ id: 1 }, { id: 2 }], limit: 40 },
             props: { domain: [], context: { allowed_company_ids: [1] } },
             env: { localStorageName: "quality-test-db-user", services: { company: { activeCompanyIds: [1] } }, searchModel: {
@@ -216,6 +217,37 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         } finally {
             browser.sessionStorage.removeItem(key);
         }
+    });
+
+    QUnit.test("coalesced refresh drains a replacement native root instead of losing its pending search", async (assert) => {
+        const display = makeDisplay();
+        let release;
+        const olderResponse = new Promise((resolve) => { release = resolve; });
+        const oldRoot = display.model.root;
+        oldRoot.load = async () => { await olderResponse; };
+        const reload = createShopFloorReloader(display);
+        const first = reload();
+        let calls = 0;
+        display.props.domain = [["name", "=", "MO2"]];
+        display.model.root = { config: {}, async load(params) {
+            calls++;
+            assert.deepEqual(params.domain, display.props.domain, "latest domain is forwarded to native root.load");
+            this.config.qualityShopFloorPage = { key: display.shopFloorScope.key };
+        } };
+        assert.strictEqual(reload(), first, "one coordinator owns the in-flight requests");
+        release();
+        await first;
+        assert.strictEqual(calls, 1, "replacement root is loaded once after the old response");
+        assert.strictEqual(display.model.root.config.qualityShopFloorPage.key, display.shopFloorScope.key);
+    });
+
+    QUnit.test("a pending native props update stamps metadata with the actual requested search domain", (assert) => {
+        const display = makeDisplay();
+        const nextDomain = [["name", "=", "MO2"]];
+        const actual = getShopFloorScope(display, nextDomain);
+        assert.notEqual(actual.key, display.shopFloorScope.key, "old props cannot label the next search result");
+        display.props.domain = nextDomain;
+        assert.strictEqual(actual.key, display.shopFloorScope.key, "metadata matches once native props commit");
     });
 
     QUnit.test("an ordinary MO view with no selected center remains the native MO mode", (assert) => {
