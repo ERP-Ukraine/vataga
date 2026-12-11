@@ -42,6 +42,29 @@ class MrpProduction(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        if {'qty_producing', 'lot_producing_id'} & vals.keys():
+            for production in self.filtered(
+                lambda mo: mo.state not in ('done', 'cancel')
+                and mo.product_tracking != 'serial',
+            ):
+                quantity = vals.get('qty_producing', production.qty_producing)
+                lot_id = vals.get('lot_producing_id', production.lot_producing_id.id) or False
+                if (
+                    not float_compare(quantity, production.qty_producing,
+                                      precision_rounding=production.product_uom_id.rounding)
+                    and lot_id == (production.lot_producing_id.id or False)
+                ):
+                    continue
+                checks = production.sudo()._quality_matrix_checks()
+                if checks:
+                    # Serialize against matrix initialization; never resize or
+                    # relabel an existing automatic sample snapshot.
+                    checks._lock_measurement_checks()
+                    if checks.filtered('automatic_sample_count'):
+                        raise UserError(_(
+                            'Матрицю вже сформовано для підтвердженої кількості та партії. '
+                            'Змінювати фактичну кількість або партію цього випуску не можна.',
+                        ))
         if {'quality_registered_quantity', 'quality_registered_lot_id'} & vals.keys():
             raise UserError(_(
                 'Кількість і партію підтверджують через «Зареєструвати виробництво».',

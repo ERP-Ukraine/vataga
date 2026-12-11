@@ -5354,6 +5354,34 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             lambda move: move.state == 'done',
         ))
 
+    def test_shop_floor_automatic_matrix_freezes_quantity_and_lot_scope(self):
+        production = self._create_lot_matrix_production(planned_quantity=3)
+        first, control = production.workorder_ids.sorted('sequence')
+        point = self._create_visual_only_point('Immutable confirmed output scope')
+        point.x_control_stage = 'in_process'
+        check = self._create_check_for_point(point, production_id=production.id, workorder_id=control.id)
+        lot, other_lot = self.env['stock.lot'].create([
+            {'name': name, 'product_id': production.product_id.id, 'company_id': production.company_id.id}
+            for name in ['IMMUTABLE-FACT', 'OTHER-FACT']
+        ])
+        first.button_start(bypass=True)
+        production.write({'qty_producing': 3, 'lot_producing_id': lot.id})
+        production.set_qty_producing()
+        before = check.get_measurement_matrix_data()['samples']
+        check.update_measurement_visual_result(before[0]['id'], 'yes')
+        with self.cr.savepoint(), self.assertRaises(UserError):
+            production.qty_producing = 2
+        with self.cr.savepoint(), self.assertRaises(UserError):
+            production.lot_producing_id = other_lot
+        production.set_qty_producing()
+        self.assertEqual(production.qty_producing, 3)
+        self.assertEqual(production.lot_producing_id, lot)
+        self.assertEqual(check.sample_ids.ids, [sample['id'] for sample in before])
+        self.assertEqual(check.sample_ids[0].visual_result, 'yes')
+        self.assertFalse((production.move_raw_ids | production.move_finished_ids).filtered(
+            lambda move: move.state == 'done',
+        ))
+
     def test_shop_floor_operation_matrix_requires_explicit_full_fact_registration(self):
         production = self._create_lot_matrix_production(planned_quantity=3)
         first, control = production.workorder_ids.sorted('sequence')
