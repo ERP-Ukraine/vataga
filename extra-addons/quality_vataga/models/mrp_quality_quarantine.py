@@ -141,7 +141,9 @@ class MrpProduction(models.Model):
     def _quality_required_points(self, checks):
         self.ensure_one()
         if self.state == 'done' or self.quality_quarantine_point_ids:
-            return self.quality_quarantine_point_ids
+            return self.quality_quarantine_point_ids.filtered(
+                lambda point: point.test_type_id.technical_name != 'register_production',
+            )
         points = self.workorder_ids.quality_point_ids
         points |= self.env['quality.point'].search([
             ('operation_id', '=', False),
@@ -152,10 +154,14 @@ class MrpProduction(models.Model):
             '|', ('product_category_ids', '=', False),
             ('product_category_ids', 'parent_of', self.product_id.categ_id.id),
         ])
-        return points.filtered(
+        # Native registration remains mandatory in the work-order workflow,
+        # but supplies the fact rather than a matrix-based quality verdict.
+        return (points.filtered(
             lambda point: point.x_control_stage == 'in_process'
             and ('measure_frequency_type' not in point._fields or point.measure_frequency_type == 'all'),
-        ) | checks.point_id
+        ) | checks.point_id).filtered(
+            lambda point: point.test_type_id.technical_name != 'register_production',
+        )
 
     def _quality_quarantine_location(self):
         self.ensure_one()

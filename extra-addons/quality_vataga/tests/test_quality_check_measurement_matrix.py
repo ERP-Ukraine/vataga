@@ -5354,6 +5354,23 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             lambda move: move.state == 'done',
         ))
 
+    def test_native_registration_is_not_a_required_matrix_verdict(self):
+        production, check, _quarantine, _stock = self._create_quarantine_order()
+        register_type = self.env['quality.point.test_type'].search([
+            ('technical_name', '=', 'register_production'),
+        ], limit=1)
+        self.assertTrue(register_type)
+        point = self._create_visual_only_point('Native registration is a fact, not a verdict')
+        point.write({
+            'x_control_stage': 'in_process', 'test_type_id': register_type.id,
+            'company_id': production.company_id.id,
+            'product_ids': [Command.set(production.product_id.ids)],
+            'picking_type_ids': [Command.set(production.picking_type_id.ids)],
+        })
+        checks = production._quality_matrix_checks()
+        self.assertIn(check.point_id, production._quality_required_points(checks))
+        self.assertNotIn(point, production._quality_required_points(checks))
+
     def test_shop_floor_automatic_matrix_freezes_quantity_and_lot_scope(self):
         production = self._create_lot_matrix_production(planned_quantity=3)
         first, control = production.workorder_ids.sorted('sequence')
