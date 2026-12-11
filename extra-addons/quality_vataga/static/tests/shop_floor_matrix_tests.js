@@ -102,7 +102,8 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
 
     QUnit.test("an unstarted MO proposes its plan while an entered fact and WO remainder take priority", (assert) => {
         const { instance, calls, production } = card();
-        instance.record = {};
+        instance.resModel = "mrp.production";
+        instance.record = { qty_remaining: 0 };
         production.data.qty_producing = 0;
         production.data.product_qty = 3;
         instance.registerQualityProduction();
@@ -112,6 +113,7 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         instance.registerQualityProduction();
         assert.strictEqual(calls[1][2].qtyToProduce, 2, "existing partial fact is retained");
         calls[1][3].onClose();
+        instance.resModel = "mrp.workorder";
         instance.record.qty_remaining = 1;
         instance.registerQualityProduction();
         assert.strictEqual(calls[2][2].qtyToProduce, 1, "native WO remainder takes priority");

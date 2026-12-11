@@ -49,7 +49,7 @@ patch(MrpDisplayRecord.prototype, {
             record: production,
             reload: this.env.reload.bind(this),
             title: _t("Register Production: %s", production.data.product_id[1]),
-            qtyToProduce: this.record.qty_remaining
+            qtyToProduce: (this.resModel === "mrp.workorder" ? this.record.qty_remaining : undefined)
                 ?? (production.data.qty_producing || production.data.product_qty),
             onRegistered: async () => {
                 const current = this.env.model.root.records.find((r) => r.resId === production.resId);
