@@ -4,7 +4,6 @@ import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action"
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
 import { browser } from "@web/core/browser/browser";
-import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 
 export class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
@@ -44,20 +43,38 @@ patch(MrpDisplayRecord.prototype, {
         }
         this.qualityRegistrationDialogOpen = true;
         const production = this.props.production;
-        this.dialog.add(QualityOutputRegistrationDialog, {
-            body: "",
-            record: production,
-            reload: this.env.reload.bind(this),
-            title: _t("Register Production: %s", production.data.product_id[1]),
-            qtyToProduce: (this.resModel === "mrp.workorder" ? this.record.qty_remaining : undefined)
-                ?? (production.data.qty_producing || production.data.product_qty),
-            onRegistered: async () => {
-                const current = this.env.model.root.records.find((r) => r.resId === production.resId);
-                if (current && !current.data.quality_shop_floor_registration_required) {
-                    await onRegistered(current);
+        const nativeDialog = this.dialog;
+        const onConfirmed = async () => {
+            const current = this.env.model.root.records.find((r) => r.resId === production.resId);
+            if (current && !current.data.quality_shop_floor_registration_required) {
+                await onRegistered(current);
+            }
+        };
+        // The native method prepares qty_producing (the actual input field).
+        // qtyToProduce only controls the dialog's planned-quantity caption.
+        // Decorate this card's dialog call without modifying the shared service.
+        this.dialog = {
+            ...nativeDialog,
+            add: (Dialog, props, options = {}) => {
+                if (Dialog !== MrpRegisterProductionDialog) {
+                    return nativeDialog.add(Dialog, props, options);
                 }
+                return nativeDialog.add(QualityOutputRegistrationDialog,
+                    { ...props, onRegistered: onConfirmed },
+                    { ...options, onClose: (...args) => {
+                        this.qualityRegistrationDialogOpen = false;
+                        options.onClose?.(...args);
+                    } });
             },
-        }, { onClose: () => { this.qualityRegistrationDialogOpen = false; } });
+        };
+        try {
+            return this.registerProduction();
+        } catch (error) {
+            this.qualityRegistrationDialogOpen = false;
+            throw error;
+        } finally {
+            this.dialog = nativeDialog;
+        }
     },
 
     async openQualityMatrix(checkId) {

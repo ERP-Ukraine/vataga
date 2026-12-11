@@ -15,6 +15,8 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
             { resId: 75, data: { production_id: [31], measurement_matrix_required: true, x_control_stage: "incoming" } },
         ];
         const production = { resId: 31, data: { product_id: [2, "Cable"], qty_producing: 3, workorder_ids: { records: [] } } };
+        production.update = async (values) => { Object.assign(production.data, values); };
+        production.save = async () => {};
         Object.assign(instance, {
             props: { record: { resId: 17, data: { check_ids: { records: checks } } }, production },
             record: { qty_remaining: 3 },
@@ -107,11 +109,12 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         production.data.qty_producing = 0;
         production.data.product_qty = 3;
         instance.registerQualityProduction();
-        assert.strictEqual(calls[0][2].qtyToProduce, 3, "initial MO quantity is not zero");
+        assert.strictEqual(production.data.qty_producing, 3, "native registerProduction prepares the actual input field");
+        assert.strictEqual(calls[0][1], QualityOutputRegistrationDialog, "only the native dialog class is decorated");
         calls[0][3].onClose();
         production.data.qty_producing = 2;
         instance.registerQualityProduction();
-        assert.strictEqual(calls[1][2].qtyToProduce, 2, "existing partial fact is retained");
+        assert.strictEqual(production.data.qty_producing, 2, "existing partial fact is retained");
         calls[1][3].onClose();
         instance.resModel = "mrp.workorder";
         instance.record.qty_remaining = 1;

@@ -12,6 +12,8 @@ QUnit.module("quality_vataga Shop Floor work order validation", () => {
             data: { is_last_unfinished_wo: true },
         };
         const production = { resId: 31, data: { product_qty: 4 } };
+        production.update = async (values) => { Object.assign(production.data, values); };
+        production.save = async () => {};
         const calls = [];
         Object.defineProperties(card, {
             active: { value: false },
