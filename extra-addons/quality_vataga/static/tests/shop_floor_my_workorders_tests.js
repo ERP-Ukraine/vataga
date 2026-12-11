@@ -250,6 +250,17 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.strictEqual(actual.key, display.shopFloorScope.key, "metadata matches once native props commit");
     });
 
+    QUnit.test("cards use the current search root when native render cached the previous selection", (assert) => {
+        const display = makeDisplay();
+        display.state.activeWorkcenter = 0;
+        display.state.activeResModel = "mrp.production";
+        display._relevantRecords = [{ resId: 41 }];
+        display.model.root.records = [{ resId: 42 }];
+        display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: null };
+        assert.deepEqual(display.relevantRecords.map((record) => record.resId), [42],
+            "one counted MO must display its actual card rather than stale native demo placeholders");
+    });
+
     QUnit.test("an ordinary MO view with no selected center remains the native MO mode", (assert) => {
         const display = makeDisplay();
         display.state.activeWorkcenter = false;

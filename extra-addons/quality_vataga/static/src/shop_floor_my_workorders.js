@@ -266,4 +266,11 @@ patch(MrpDisplay.prototype, {
         const page = this.model.root?.config.qualityShopFloorPage;
         return page && page.key !== this.shopFloorScope.key ? [] : super.productions;
     },
+
+    get relevantRecords() {
+        // Native onWillRender can cache an empty selection while a new search
+        // root and its scope metadata are being committed. Resolve with the
+        // same native selector at read time; never duplicate its filter rules.
+        return this.defineRelevantRecords();
+    },
 });
