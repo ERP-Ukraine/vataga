@@ -465,6 +465,9 @@ class QualityCheck(models.Model):
             check.check_access_rule('write')
             if (
                 not check.point_id
+                # A native registration step supplies the quantity needed by
+                # the matrix. Requiring its own matrix creates a deadlock.
+                or check.test_type == 'register_production'
                 or check.measurement_matrix_required
                 or check.measurement_column_ids
                 or check.equipment_selection_ids

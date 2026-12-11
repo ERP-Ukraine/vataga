@@ -5318,6 +5318,42 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             })
 
 
+    def test_shop_floor_native_register_step_does_not_require_its_own_matrix(self):
+        register_type = self.env['quality.point.test_type'].search([
+            ('technical_name', '=', 'register_production'),
+        ], limit=1)
+        if not register_type:
+            self.skipTest('Shop Floor is not installed')
+        production = self._create_lot_matrix_production(planned_quantity=3)
+        first, control = production.workorder_ids.sorted('sequence')
+        point = self._create_visual_only_point('Native registration must not deadlock')
+        point.write({'x_control_stage': 'in_process', 'test_type_id': register_type.id})
+        registration = self._create_check_for_point(
+            point, production_id=production.id, workorder_id=first.id,
+        )
+        self.assertFalse(registration.measurement_matrix_required)
+        self.assertFalse(registration.sample_ids)
+        self.assertFalse(registration.quality_quarantine_deferred)
+        lot = self.env['stock.lot'].create({
+            'name': 'NATIVE-REGISTER-NO-MATRIX', 'product_id': production.product_id.id,
+            'company_id': production.company_id.id,
+        })
+        registration.write({'lot_id': lot.id, 'qty_done': 3})
+        registration.action_next()
+        self.assertEqual(registration.quality_state, 'pass')
+        matrix_point = self._create_visual_only_point('Matrix after native registration')
+        matrix_point.x_control_stage = 'in_process'
+        check = self._create_check_for_point(
+            matrix_point, production_id=production.id, workorder_id=control.id,
+        )
+        first.button_start(bypass=True)
+        production.write({'qty_producing': 3, 'lot_producing_id': lot.id})
+        self.assertEqual(len(check.get_measurement_matrix_data()['samples']), 3)
+        self.assertEqual(production.qty_produced, 0)
+        self.assertFalse((production.move_raw_ids | production.move_finished_ids).filtered(
+            lambda move: move.state == 'done',
+        ))
+
     def test_shop_floor_operation_matrix_requires_explicit_full_fact_registration(self):
         production = self._create_lot_matrix_production(planned_quantity=3)
         first, control = production.workorder_ids.sorted('sequence')
