@@ -109,7 +109,7 @@
                         <field name="decision_reason" string="Обґрунтування рішення техради" readonly="not production_case_can_prepare"/>
                         <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}"/>
                     </group>
-                    <group string="Наступна дія" colspan="2"><field name="production_next_action" readonly="1" nolabel="1"/></group>
+                    <group string="Наступна дія" colspan="2"><field name="production_next_action" readonly="1" nolabel="1" colspan="2"/></group>
                     <details colspan="2"><summary>Потрібен додатковий аналіз техради</summary>
                         <p>Передавайте складні випадки за потреби. Для звичайного виробничого браку достатньо рішення майстра та окремого виконавця.</p>
                         <p>Для передачі потрібні окрема причина та команда техради з налаштованим колективним погодженням. Передачу виконує інспектор ВТК або призначений майстер.</p>
