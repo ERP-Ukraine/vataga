@@ -8,7 +8,7 @@
     'depends': [
         'mrp',
     ],
-    'version': '1.4.2',
+    'version': '1.4.3',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],

@@ -35,13 +35,34 @@ patch(MrpDisplayAction.prototype, {
         const fields = super.fieldsStructure;
         return {
             ...fields,
-            "mrp.production": [...fields["mrp.production"], "quality_shop_floor_registration_required"],
+            "mrp.production": [...fields["mrp.production"], "quality_shop_floor_registration_required",
+                "quality_has_production_defect", "quality_shop_floor_can_print_labels"],
             "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage"],
         };
     },
 });
 
 patch(MrpDisplayRecord.prototype, {
+    async openQualityDefectDocument() {
+        if (this.qualityOpeningDefect) {
+            return this.qualityOpeningDefect;
+        }
+        this.qualityOpeningDefect = (async () => {
+            const action = await this.model.orm.call("mrp.production", "action_open_native_quality_document", [[this.props.production.resId]]);
+            return this.model.action.doAction(action, {
+                onClose: () => this.env.reload(this.props.production),
+            });
+        })().finally(() => { this.qualityOpeningDefect = null; });
+        return this.qualityOpeningDefect;
+    },
+
+    async printQualityLabels() {
+        const action = await this.model.orm.call("mrp.production", "action_print_quality_unit_labels", [[this.props.production.resId]]);
+        if (action) {
+            return this.model.action.doAction(action);
+        }
+    },
+
     get qualityMatrixChecks() {
         const checks = this.props.record.data.check_ids?.records || [];
         return checks.filter(({ data }) => data.measurement_matrix_required

@@ -30,6 +30,56 @@ def _ids(values):
     return result
 
 
+def plan_actual_component_recovery(sources, requested, selected_unit_ids, *, finished_quantity=None):
+    """Validate actual returns of selected outputs, without allocating other outputs.
+
+    Source limits and expected physical parents are supplied from posted native
+    consumption. Posting must additionally lock/check real previous Stock returns.
+    """
+    selected = _ids(selected_unit_ids)
+    if not selected and finished_quantity is None:
+        raise ValueError('missing_finished_identity')
+    if finished_quantity is not None:
+        _amount(finished_quantity, pieces=True)
+        if selected:
+            raise ValueError('mixed_identity_and_quantity_scope')
+    raw = {_id(row['id']): row for row in sources}
+    if len(raw) != len(sources):
+        raise ValueError('duplicate_source')
+    rows, seen, units = [], set(), set()
+    for row in requested:
+        key = _id(row['raw_line_id'])
+        if key not in raw or key in seen:
+            raise ValueError('foreign_or_duplicate_return')
+        seen.add(key)
+        amount = row['quantity']
+        if isinstance(amount, bool) or not isinstance(amount, (float, int)) or not isfinite(amount) or amount < 0:
+            raise ValueError('invalid_quantity')
+        if not amount:
+            continue
+        source = raw[key]
+        rounding = _amount(source['rounding'])
+        if (amount > _amount(source['quantity']) + 1e-9
+                or not isclose(amount / rounding, round(amount / rounding), abs_tol=1e-9)):
+            raise ValueError('excess_or_unrepresentable_return')
+        current = _ids(row.get('unit_ids', []))
+        expected = _ids(source.get('expected_unit_ids', []))
+        if (current != expected or current & units
+                or source.get('identified') and not isclose(
+                    amount, len(current) * _amount(source['unit_quantity']), abs_tol=1e-9)
+                or source.get('tracking') == 'serial' and not isclose(amount, source['unit_quantity'], abs_tol=1e-9)):
+            raise ValueError('unproven_component_identity')
+        units.update(current)
+        rows.append({'raw_line_id': key, 'quantity': amount, 'unit_ids': sorted(current)})
+    if not rows:
+        raise ValueError('missing_actual_returns')
+    plan = {'finished_unit_ids': sorted(selected), 'components': sorted(rows, key=lambda row: row['raw_line_id']),
+            'actual_return': True}
+    if finished_quantity is not None:
+        plan['finished_quantity'] = finished_quantity
+    return plan
+
+
 def explicit_unit_ids(commands, current=()):
     """Accept only relation selection; never execute nested identity mutations."""
     selected = _ids(list(current))

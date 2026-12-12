@@ -15,6 +15,14 @@
                     <i class="fa fa-table me-1"/>Показники
                     <t t-if="qualityMatrixChecks.length > 1"> — <t t-esc="check.data.title || check.data.name"/></t>
                 </button>
+                <button t-if="props.production.data.quality_has_production_defect" type="button"
+                        class="btn btn-outline-secondary" t-on-click="() => this.openQualityDefectDocument()">
+                    Сповіщення про якість / обробка браку
+                </button>
+                <button t-if="props.production.data.quality_shop_floor_can_print_labels" type="button"
+                        class="btn btn-outline-secondary" t-on-click="() => this.printQualityLabels()">
+                    Друк етикеток
+                </button>
             </div>
         </xpath>
     </t>

@@ -1,12 +1,13 @@
-"""Native case presentation and an explicitly confirmed responsibility proposal.
+"""Native case presentation and coordinator-configured responsibility profiles.
 
-Profiles are suggestions. All assignments still pass the existing coordinator,
+Profiles are authorized by a coordinator. All assignments retain the existing
 company, role and immutable decision checks; this module posts no stock.
 """
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .production_case_authority import MASTER, EXECUTOR, COORDINATOR
+from .production_residual_stock import case_context, case_internal
 
 
 def unique_production_center(operations):
@@ -19,7 +20,7 @@ class WorkcenterResponsibilityProfile(models.Model):
     _inherit = 'mrp.workcenter'
 
     quality_profile_master_id = fields.Many2one('res.users', string='Майстер виробничої ділянки', copy=False,
-        help='Пропозиція для координатора; не призначає відповідального автоматично.')
+        help='Повний однозначний профіль автоматично застосовується до нового виробничого випадку. Зміна чинного призначення потребує координатора та причини.')
     quality_profile_executor_id = fields.Many2one('res.users', string='Виконавець виробничої ділянки', copy=False)
     quality_inspection_center = fields.Boolean(string='Центр лише для контролю якості',
         help='Виключає цей центр із визначення виробничої ділянки. Установлюйте лише для окремого центру контролю, який не виконує виробництво.')
@@ -62,6 +63,38 @@ class ProductionCasePresentation(models.Model):
     production_next_action = fields.Text(string='Наступна дія', compute='_compute_case_presentation')
     production_confirm_ready = fields.Boolean(compute='_compute_case_presentation')
     production_analysis_reason = fields.Text(string='Причина передачі на аналіз техраді', copy=False)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        cases = super().create(vals_list)
+        for case in cases.filtered(lambda row: row.production_case_mo_id and not row.production_master_id
+                                    and not row.production_executor_id and row.production_route != 'board'):
+            center, available = case._production_profile_proposal()
+            if available and case.company_id in self.env.companies:
+                # A coordinator already authorized this exact profile on the
+                # workcenter. Automatic metadata assignment grants no user role.
+                reason = _('Початкове призначення за профілем ділянки «%s».', center.display_name)
+                case.sudo().with_context(case_context(self.env)).write({
+                    'production_master_id': center.quality_profile_master_id.id,
+                    'production_executor_id': center.quality_profile_executor_id.id,
+                    'production_assignment_reason': reason})
+                case._authority_assignments(require_executor=True)
+                case._authority_event('assigned', reason)
+        return cases
+
+    def write(self, vals):
+        if (not case_internal(self.env) and {'production_master_id', 'production_executor_id'} & vals.keys()
+                and not (vals.get('production_assignment_reason') or '').strip()):
+            initial = self.filtered(lambda case: case.production_case_mo_id
+                and not case.production_current_decision_id
+                and all(not case[key] or case[key].id == vals[key]
+                        for key in {'production_master_id', 'production_executor_id'} & vals.keys()))
+            remaining = self - initial
+            if initial:
+                result = super(ProductionCasePresentation, initial).write(dict(vals,
+                    production_assignment_reason=_('Початкове призначення відповідальних координатором.')))
+                return super(ProductionCasePresentation, remaining).write(vals) if remaining else result
+        return super().write(vals)
 
     @api.onchange('production_case_proposal')
     def _onchange_production_case_proposal(self):

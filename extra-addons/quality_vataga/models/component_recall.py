@@ -134,12 +134,14 @@ class ComponentRecallAlert(models.Model):
                 'res_model': 'quality.component.control', 'view_mode': 'form', 'target': 'new',
                 'context': {'default_alert_id': self.id}}
 
-    def _component_points(self, product, warehouse):
+    def _component_points(self, product, warehouse, *, required=True):
         points = self.env['quality.point'].sudo().search([
             ('company_id', '=', self.company_id.id), ('x_control_stage', '=', 'in_process'),
             ('picking_type_ids', 'in', warehouse.int_type_id.ids), ('operation_id', '=', False),
             '|', ('product_ids', '=', False), ('product_ids', 'in', product.ids),
             '|', ('product_category_ids', '=', False), ('product_category_ids', 'parent_of', product.categ_id.id)])
+        if not points and not required:
+            return points
         if not points or any(point.test_type_id.technical_name not in ('passfail', 'measure')
                              or not (point.visual_sample_control_required or point.control_parameter_line_ids)
                              for point in points):

@@ -69,7 +69,21 @@ def complete_residual_scrap(env, scopes, origin, *, alert_id=False):
         }
         if alert_id:
             values['quality_production_case_id'] = alert_id
-        scrap = env['stock.scrap'].with_context(case_context(env)).create(values)
+        # The standard form may already hold the draft for this approved source.
+        # Adopt it instead of creating a second scrap when the user validates it.
+        scrap = env['stock.scrap']
+        if alert_id:
+            decision = env['quality.alert'].browse(alert_id).sudo().production_current_decision_id
+            scrap = env['stock.scrap'].search([('quality_native_decision_id', '=', decision.id),
+                ('quality_native_source_id', '=', source.id)])
+        if scrap:
+            if len(scrap) != 1 or scrap.state != 'draft' or any(
+                    (scrap[key].id if scrap._fields[key].type == 'many2one' else scrap[key]) != value
+                    for key, value in values.items() if key != 'origin'):
+                raise UserError(_('Чернетка «Брак» не відповідає підтвердженому залишку.'))
+            scrap = scrap.with_context(case_context(env))
+        else:
+            scrap = env['stock.scrap'].with_context(case_context(env)).create(values)
         if (not scrap.scrap_location_id.active or not scrap.scrap_location_id.scrap_location
                 or scrap.scrap_location_id.usage != 'inventory'
                 or scrap.scrap_location_id.company_id not in (env['res.company'], source.company_id)):

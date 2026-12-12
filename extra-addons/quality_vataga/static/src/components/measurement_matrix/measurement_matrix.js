@@ -13,6 +13,7 @@ import { useRecordObserver } from "@web/model/relational_model/utils";
 export class QualityMeasurementMatrix extends Component {
     setup() {
         this.orm = useService("orm");
+        this.action = useService("action");
         this.notification = useService("notification");
         this.loadRequestId = 0;
         this.editRevision = 0;
@@ -21,6 +22,7 @@ export class QualityMeasurementMatrix extends Component {
         this.state = useState({
             loading: true,
             saving: false,
+            finishing: false,
             drafts: {},
             saveError: false,
             sampleCount: 1,
@@ -283,6 +285,30 @@ export class QualityMeasurementMatrix extends Component {
 
     retryChanges() {
         return this.drainChanges();
+    }
+
+    async completeControl() {
+        if (this.state.finishing) {
+            return;
+        }
+        this.state.finishing = true;
+        try {
+            await this.flushChanges();
+            if (!await this.props.record.save()) {
+                return;
+            }
+            const action = await this.orm.call("quality.check", "action_complete_measurement_matrix", [[this.checkId]]);
+            if (!this.destroyed) {
+                await this.props.record.load();
+                if (action && typeof action === "object" && action.type) {
+                    await this.action.doAction(action);
+                }
+            }
+        } finally {
+            if (!this.destroyed) {
+                this.state.finishing = false;
+            }
+        }
     }
 
     cellClass(cell) {

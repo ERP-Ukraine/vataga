@@ -34,6 +34,15 @@ def removed_sources(lines):
         ('quality_c_decision_id', '!=', False), ('state', '=', 'done'),
         ('move_ids.origin_returned_move_id', 'in', lines.move_id.ids)])
     for repair in repairs:
+        if repair.quality_native_parts:
+            for move in repair.move_ids.filtered(lambda part: part.repair_line_type in ('remove', 'recycle') and part.state == 'done'):
+                for actual in move.move_line_ids.filtered('quantity'):
+                    source = actual.quality_native_removed_source_id
+                    if source not in lines or source.move_id != move.origin_returned_move_id:
+                        raise UserError(_('Немає незмінного фактичного джерела знятої деталі ремонту.'))
+                    result[source.id] += actual.quantity_product_uom
+                    removed |= actual.quality_unit_ids
+            continue
         for index, row in replacement_rows(repair):
             if row['old_line_id'] not in lines.ids:
                 continue
@@ -55,7 +64,7 @@ def current_component_ids(children):
         repairs = children.env['repair.order'].sudo().search([
             ('quality_c_unit_id', '=', child.id), ('state', '=', 'done')], order='id')
         for repair in repairs:
-            current -= repair.move_ids.filtered(lambda part: part.repair_line_type == 'remove').move_line_ids.quality_unit_ids
+            current -= repair.move_ids.filtered(lambda part: part.repair_line_type in ('remove', 'recycle')).move_line_ids.quality_unit_ids
             current |= repair.move_ids.filtered(lambda part: part.repair_line_type == 'add').move_line_ids.quality_unit_ids
         result |= current
     return result
@@ -641,7 +650,7 @@ class ReplacementRepair(models.Model):
         with self.env.cr.savepoint():
             self._c_actor()
             self._replacement_lock()
-            if self.state != 'done' or not replacement_rows(self):
+            if self.state != 'done' or not (replacement_rows(self) or self.quality_native_parts):
                 raise UserError(_('Спочатку фактично завершіть погоджену заміну.'))
             target = self.with_context(unit_posting_context(self.with_context(
                 unit_allocation_context(self.with_context(repair_context(self.env)).env, quarantine=True)).env))

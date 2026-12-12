@@ -138,6 +138,35 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.strictEqual(calls.filter((c) => c.method === "parents").length, 1);
     });
 
+    QUnit.test("refresh keeps surviving card order without retaining removed operations", async (assert) => {
+        const { model, config, rows } = fixture();
+        config.qualityShopFloorPage = { key: "scope", ids: [250, 247, 244, 246, 245] };
+        const first = await loadWorkorderPage(model, config, scope());
+        assert.deepEqual(first.ids, [250, 247, 244, 246, 245]);
+        rows[246].state = "done";
+        const next = await loadWorkorderPage(model, config, scope());
+        assert.deepEqual(next.ids, [250, 244, 246, 245], "completed WO removed, other cards retain their positions");
+    });
+
+    QUnit.test("starting a second card preserves native displayed order across employee-session refresh", (assert) => {
+        const display = makeDisplay();
+        display.state.activeWorkcenter = 2;
+        display.state.activeResModel = "mrp.workorder";
+        display.env.searchModel.state.workorderFilters.push({ name: "progress", isActive: true });
+        const workorders = [181, 182].map((id) => ({ resId: id, data: {
+            state: "ready", date_start: id, workcenter_id: [2], employee_assigned_ids: { resIds: [] },
+        } }));
+        display.model.root.records = [{ resId: 1, data: { workorder_ids: { records: workorders } } }];
+        display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: [181, 182] };
+        assert.deepEqual(display.relevantRecords.map(({ resId }) => resId), [181, 182]);
+        workorders[1].data.state = "progress";
+        display.useEmployee.employees.connected[0].workorder.push({ id: 182 });
+        display.recordCacheIds = [];
+        display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: [182, 181] };
+        assert.deepEqual(display.relevantRecords.map(({ resId }) => resId), [181, 182],
+            "native progress sorting must not move the active card after its first render");
+    });
+
     QUnit.test("no employee yields no my WOs, while the center still has its operations", async (assert) => {
         const { model, config, calls } = fixture();
         assert.strictEqual((await loadWorkorderPage(model, config, scope({ employeeId: false }))).length, 0);
@@ -248,6 +277,14 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.notEqual(actual.key, display.shopFloorScope.key, "old props cannot label the next search result");
         display.props.domain = nextDomain;
         assert.strictEqual(actual.key, display.shopFloorScope.key, "metadata matches once native props commit");
+    });
+
+    QUnit.test("stable stale metadata fails once instead of issuing an unbounded request loop", async (assert) => {
+        const display = makeDisplay();
+        let calls = 0;
+        display.model.root.load = async () => { calls++; };
+        await assert.rejects(createShopFloorReloader(display)(), /stale scope metadata/);
+        assert.strictEqual(calls, 1);
     });
 
     QUnit.test("cards use the current search root when native render cached the previous selection", (assert) => {

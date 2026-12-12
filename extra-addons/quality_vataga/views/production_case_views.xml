@@ -143,11 +143,11 @@
                     <button name="action_approve_technical_board" type="object" string="Затвердити рішення техради"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             invisible="quality_mrb_required or production_route != 'board' or not production_case_ready or not is_board_approval_stage or is_approved or approval_user_id != uid"/>
-                    <button name="action_execute_board_quarantine" type="object" string="Підтвердити списання залишку"
+                    <button id="quality_execute_board_scrap" name="action_execute_board_quarantine" type="object" string="Підтвердити списання залишку"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             confirm="Списати весь підтверджений залишок з карантину?"
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'scrap'"/>
-                    <button name="action_execute_board_quarantine" type="object" string="Підтвердити заявку на розбирання"
+                    <button id="quality_execute_board_unbuild" name="action_execute_board_quarantine" type="object" string="Підтвердити заявку на розбирання"
                             class="oe_highlight" groups="quality_vataga.group_quality_board_approval"
                             confirm="Підтвердити заявку? Фактичне розбирання виконується окремо з карантину."
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'unbuild'"/>

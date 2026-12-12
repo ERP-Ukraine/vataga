@@ -22,6 +22,7 @@ export function getShopFloorScope(display, domain = display.props.domain) {
     const workcenter = Number(display.state.activeWorkcenter) || 0;
     return {
         employeeId, sessionWorkorders, states, workcenters, workcenter,
+        orderKey: JSON.stringify([workcenter, states, workcenters, domain, display.props.context]),
         key: JSON.stringify([workcenter, employeeId, sessionWorkorders, states, workcenters,
             domain, display.props.context]),
     };
@@ -34,6 +35,7 @@ export function createShopFloorReloader(display, isAlive = () => true) {
             pending = (async () => {
                 while (isAlive()) {
                     const root = display.model.root;
+                    const requestedKey = display.shopFloorScope.key;
                     await root.load({ domain: display.props.domain,
                         offset: display.state.offset, limit: display.state.limit });
                     if (!isAlive() || display.group_mrp_routings === false
@@ -46,6 +48,9 @@ export function createShopFloorReloader(display, isAlive = () => true) {
                     if (display.model.root === root
                         && root.config.qualityShopFloorPage?.key === display.shopFloorScope.key) {
                         break;
+                    }
+                    if (display.model.root === root && requestedKey === display.shopFloorScope.key) {
+                        throw new Error("Shop Floor refresh returned stale scope metadata");
                     }
                     display.state.offset = 0;
                     display.invalidateRecordIdsCache();
@@ -93,7 +98,14 @@ export async function loadWorkorderPage(model, config, scope) {
         config.offset = 0;
         page = await search(0);
     }
-    const ids = page.records.map(({ id }) => id);
+    const foundIds = page.records.map(({ id }) => id);
+    const previous = config.qualityShopFloorPage;
+    // Keep the position of cards that still belong to this page. Starting a
+    // timer changes date_start; it must not move every visible card again.
+    const orderKey = scope.orderKey || scope.key;
+    const oldIds = previous?.key === scope.key || previous?.orderKey === orderKey ? previous.ids || [] : [];
+    const ids = [...oldIds.filter((id) => foundIds.includes(id)),
+        ...foundIds.filter((id) => !oldIds.includes(id))];
     // The native cards still receive the complete MO graph. Only the WO page
     // is selected first, so sibling operations cannot leak into this page.
     const productionIds = [...new Set(page.records.map(({ production_id }) => production_id))];
@@ -120,7 +132,7 @@ export async function loadShopFloorData(model, config, scope, nativeLoad) {
     // _updateConfig commits by Object.assign. A fresh value (not delete on its
     // temporary copy) is necessary when moving from WO paging back to MO.
     config.qualityShopFloorPage = {
-        key: scope.key, ids: isMO ? null : page.ids,
+        key: scope.key, orderKey: scope.orderKey || scope.key, ids: isMO ? null : page.ids,
         counts: { centers, productions: isMO ? page.length : moCount, mine: isMine ? page.length : myCount },
     };
     return { records: page.records, length: page.length };
@@ -195,11 +207,12 @@ patch(MrpDisplay.prototype, {
         const nativeReload = this.env.reload;
         useSubEnv({
             reload: async (record = false) => {
-                await nativeReload(record);
                 if (record && alive) {
-                    // A native parent-only refresh does not update server WO
-                    // pagination or nonactive counts. Rebuild that page once.
+                    // A single page load already refreshes the complete MO graph
+                    // and counters. A preceding parent load doubled the work.
                     await this.reloadShopFloorPage();
+                } else {
+                    await nativeReload(record);
                 }
             },
         });
@@ -259,7 +272,11 @@ patch(MrpDisplay.prototype, {
         if (page.key !== this.shopFloorScope.key) {
             return [];
         }
-        return page.ids === null ? workorders : workorders.filter(({ resId }) => page.ids.includes(resId));
+        if (page.ids === null) {
+            return workorders;
+        }
+        const byId = new Map(workorders.map((record) => [record.resId, record]));
+        return page.ids.map((id) => byId.get(id)).filter(Boolean);
     },
 
     get productions() {
@@ -271,6 +288,17 @@ patch(MrpDisplay.prototype, {
         // Native onWillRender can cache an empty selection while a new search
         // root and its scope metadata are being committed. Resolve with the
         // same native selector at read time; never duplicate its filter rules.
-        return this.defineRelevantRecords();
+        const page = this.model.root?.config.qualityShopFloorPage;
+        const scope = this.shopFloorScope;
+        const stable = page?.key === scope.key && Array.isArray(page.ids);
+        const orderKey = scope.orderKey || scope.key;
+        if (stable && this.qualityCardOrder?.key === orderKey) {
+            this.recordCacheIds = this.qualityCardOrder.ids.filter((id) => page.ids.includes(id));
+        }
+        const records = this.defineRelevantRecords();
+        if (stable) {
+            this.qualityCardOrder = { key: orderKey, ids: records.map(({ resId }) => resId) };
+        }
+        return records;
     },
 });

@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="quality_native_case_form" model="ir.ui.view">
+        <field name="name">quality.alert.native.documents</field>
+        <field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.quality_disassembly_alert_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_execute_ordinary_production']" position="attributes">
+                <attribute name="string">Відкрити документ виконання</attribute>
+                <attribute name="confirm"/>
+            </xpath>
+            <xpath expr="//button[@name='action_prepare_quality_disassembly']" position="attributes">
+                <attribute name="string">Розбирання</attribute>
+            </xpath>
+            <xpath expr="//group[@name='quality_residual_plan']" position="attributes">
+                <attribute name="invisible">decision_type != 'unbuild' or not quality_disassembly_plan</attribute>
+            </xpath>
+            <xpath expr="//group[@name='quality_residual_plan']" position="inside">
+                <field name="quality_disassembly_plan" invisible="1"/>
+            </xpath>
+            <xpath expr="//button[@id='quality_execute_board_unbuild']" position="attributes">
+                <attribute name="name">action_prepare_quality_disassembly</attribute>
+                <attribute name="string">Розбирання</attribute>
+                <attribute name="confirm"/>
+            </xpath>
+            <xpath expr="//button[@id='quality_execute_board_scrap']" position="attributes">
+                <attribute name="name">action_open_native_scrap</attribute>
+                <attribute name="string">Брак</attribute>
+                <attribute name="confirm"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_actual_return_form" model="ir.ui.view">
+        <field name="name">mrp.unbuild.actual.return</field>
+        <field name="model">mrp.unbuild</field>
+        <field name="inherit_id" ref="quality_vataga.quality_disassembly_unbuild_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quality_cancel_reason']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='quality_unit_ids']" position="attributes">
+                <attribute name="invisible">not quality_return_requires_ids</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_cancel_quality_disassembly']" position="attributes">
+                <attribute name="name">action_open_quality_disassembly_cancel</attribute>
+                <attribute name="string">Скасувати розбирання</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_sort_disassembly_components']" position="attributes">
+                <attribute name="string">Розподілити компоненти</attribute>
+                <attribute name="confirm">Придатні компоненти будуть повернені на склад, непридатні — списані. Невизначені залишаться в карантині. Продовжити?</attribute>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <field name="quality_actual_return" invisible="1"/>
+                <field name="quality_return_requires_ids" invisible="1"/>
+                <group string="Фактичне повернення" invisible="not quality_actual_return">
+                    <p colspan="2" invisible="state != 'draft'">Кількість попередньо запропонована за фактичним загальним споживанням. Уточніть те, що реально повертається з обраного виробу. Розрахунок не є доказом його фізичного складу. Нуль — компонент не повертається.</p>
+                    <field name="quality_return_line_ids" nolabel="1" colspan="2" readonly="state != 'draft'">
+                        <tree editable="bottom" create="0" delete="0">
+                            <field name="raw_line_id" column_invisible="True"/>
+                            <field name="product_id"/><field name="lot_id"/>
+                            <field name="quantity"/><field name="uom_id"/>
+                        </tree>
+                    </field>
+                </group>
+                <group string="Сортування" invisible="not quality_actual_return or state != 'done'">
+                    <p colspan="2">Для звичайних компонентів зазначте придатну та непридатну кількість. Решта залишиться в карантині. Для компонентів з обов’язковим контролем розподіл визначається його результатами.</p>
+                    <field name="quality_actual_sort_line_ids" nolabel="1" colspan="2" readonly="False">
+                        <tree editable="bottom" create="0" delete="0">
+                            <field name="product_id" readonly="1"/><field name="lot_id" readonly="1"/>
+                            <field name="quality_unit_ids" widget="many2many_tags" readonly="1"/>
+                            <field name="quality_sort_remaining_qty" readonly="1"/>
+                            <field name="quality_sort_requires_check" readonly="1"/>
+                            <field name="quality_sort_good_qty" readonly="quality_sort_requires_check"/>
+                            <field name="quality_sort_bad_qty" readonly="quality_sort_requires_check"/>
+                            <field name="product_uom_id" readonly="1"/>
+                        </tree>
+                    </field>
+                    <field name="quality_actual_sort_picking_ids" readonly="1" widget="many2many_tags"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_unbuild_cancel_form" model="ir.ui.view">
+        <field name="name">mrp.unbuild.cancel.reason</field>
+        <field name="model">mrp.unbuild</field>
+        <field name="priority">2000</field>
+        <field name="arch" type="xml">
+            <form string="Скасувати непроведене розбирання">
+                <group><field name="quality_cancel_reason" required="1"/></group>
+                <footer><button name="action_cancel_quality_disassembly" type="object" string="Скасувати розбирання" class="btn-primary"/>
+                    <button special="cancel" string="Повернутися"/></footer>
+            </form>
+        </field>
+    </record>
+    <record id="quality_native_scrap_form" model="ir.ui.view">
+        <field name="name">stock.scrap.approved.production</field>
+        <field name="model">stock.scrap</field>
+        <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not quality_native_decision_id">
+                    <field name="quality_native_decision_id"/>
+                    <p>Проведення списує весь підтверджений майстром або техрадою залишок цього рішення. Для кількох партій використовуються пов’язані стандартні документи. Зміна обсягу потребує повернення невиконаного рішення на доопрацювання.</p>
+                </group>
+            </xpath>
+            <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='scrap_qty']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='location_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+        </field>
+    </record>
+    <record id="quality_native_production_form" model="ir.ui.view">
+        <field name="name">mrp.production.native.quality.documents</field>
+        <field name="model">mrp.production</field>
+        <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-wrench"
+                        string="Обробити брак" invisible="not quality_production_case_enabled"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_native_repair_alert_form" model="ir.ui.view">
+        <field name="name">quality.alert.native.repair.parts</field>
+        <field name="model">quality.alert</field>
+        <field name="inherit_id" ref="quality_vataga.production_case_repair_alert_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='quality_replacement_plan']" position="attributes">
+                <attribute name="invisible">decision_type != 'repair' or not quality_replacement_plan</attribute>
+            </xpath>
+            <xpath expr="//group[@name='quality_replacement_plan']" position="inside">
+                <field name="quality_replacement_plan" invisible="1"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_native_repair_parts_form" model="ir.ui.view">
+        <field name="name">repair.order.native.parts</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="quality_vataga.production_case_repair_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside"><field name="quality_native_parts" invisible="1"/></xpath>
+            <xpath expr="//field[@name='move_ids']" position="attributes">
+                <attribute name="readonly">quality_incoming_disposition_id or (quality_c_decision_id and not quality_native_parts) or state in ('done', 'cancel')</attribute>
+            </xpath>
+            <xpath expr="//field[@name='move_ids']/tree/field[@name='product_id']" position="after">
+                <field name="quality_native_source_line_id" optional="hide" readonly="state in ('done', 'cancel')"/>
+                <field name="quality_unit_tracking_required" column_invisible="True"/>
+                <button name="action_scan_stock_unit" type="object" icon="fa-barcode" string="Сканувати деталь"
+                        invisible="not quality_unit_tracking_required or state not in ('confirmed', 'assigned', 'partially_available')"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_actual_return_company_rule" model="ir.rule">
+        <field name="name">Actual return: assigned production participants</field>
+        <field name="model_id" ref="model_quality_unbuild_return_line"/>
+        <field name="domain_force">[('unbuild_id.company_id', 'in', company_ids)] if user.has_group('quality.group_quality_manager') else [('unbuild_id.company_id', 'in', company_ids), '|', '|', ('unbuild_id.quality_alert_id.production_executor_id', '=', user.id), ('unbuild_id.quality_alert_id.production_master_id', '=', user.id), ('unbuild_id.quality_alert_id.approval_user_id', '=', user.id)]</field>
+    </record>
+</odoo>

@@ -63,7 +63,7 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     unbuild.check_access_rights('write')
     unbuild.check_access_rule('write')
     production = unbuild.mo_id
-    from .production_disassembly_composition import composition_sources
+    from .production_disassembly_composition import composition_sources, requires_finished_ids
     from .production_component_replacement import current_component_ids, line_production
     stages, allowed_raw, _children = composition_sources(production)
     # Different continuation MOs may recover components from the SAME original
@@ -99,8 +99,11 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     piece = env.ref('uom.product_uom_unit')
     quantity = unbuild.product_uom_id._compute_quantity(unbuild.product_qty, piece, round=False)
     ids = recovery_plan.get('finished_unit_ids', [])
-    if (not ids or any(isinstance(key, bool) or not isinstance(key, int) or key <= 0 for key in ids)
-            or len(ids) != len(set(ids)) or quantity != len(ids)
+    identified = requires_finished_ids(production)
+    if ((identified and (not ids or quantity != len(ids)))
+            or (not identified and (ids or recovery_plan.get('finished_quantity') != quantity))
+            or any(isinstance(key, bool) or not isinstance(key, int) or key <= 0 for key in ids)
+            or len(ids) != len(set(ids))
             or not recovery_plan.get('components')):
         raise UserError(_('План розбирання потребує точних фізичних виробів та фактичного складу.'))
     finished_units = env['quality.production.unit'].sudo().browse(ids).exists()
@@ -115,6 +118,10 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     original_receipts = env['stock.move.line'].sudo()
     for item in finished_units:
         original_receipts |= item._receipt_line_for(production)
+    if not identified:
+        original_receipts = production.move_finished_ids.move_line_ids.filtered(lambda line:
+            line.state == 'done' and line.quantity > 0 and line.product_id == unbuild.product_id
+            and line.lot_id == unbuild.lot_id and line.company_id == unbuild.company_id)
     if (len(original_receipts.move_id) != 1 or any(line.state != 'done'
             or line.move_id.production_id != production or line.product_id != unbuild.product_id
             or line.lot_id != unbuild.lot_id for line in original_receipts)):
@@ -140,7 +147,8 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
         parents = env['quality.production.unit'].sudo().browse(row.get('unit_ids', [])).exists()
         parents._lock_stock_identity()
         if original.quality_unit_ids:
-            expected = current_component_ids(finished_units) & original.quality_unit_ids
+            expected = ((current_component_ids(finished_units) & original.quality_unit_ids)
+                        if identified else original.quality_unit_ids)
             if (not parents or set(parents.ids) != set(row.get('unit_ids', [])) or set(parents.ids) != set(expected.ids)
                     or parents - original.quality_unit_ids or any(
                         item.state != 'active' or item._current_stock_line() != original for item in parents)
@@ -181,10 +189,12 @@ def complete_exact_unbuild(unbuild, source, recovery_plan):
     finished_move._action_confirm(merge=False)
     finished_move.move_line_ids.unlink()
     finished_move = finished_move.with_context(context)
-    finished_move.write({'move_line_ids': [Command.create(dict(
-        document._prepare_finished_move_line_vals(finished_move),
-        quantity=1, product_uom_id=piece.id, quality_unit_ids=[Command.set(item.ids)], picked=True))
-        for item in finished_units], 'picked': True})
+    finished_values = [dict(document._prepare_finished_move_line_vals(finished_move),
+        quantity=1, product_uom_id=piece.id, quality_unit_ids=[Command.set(item.ids)], picked=True)
+        for item in finished_units] if identified else [dict(
+            document._prepare_finished_move_line_vals(finished_move),
+            quantity=piece._compute_quantity(quantity, finished_move.product_uom, round=False), picked=True)]
+    finished_move.write({'move_line_ids': [Command.create(values) for values in finished_values], 'picked': True})
     recovered = env['stock.move'].with_context(context)
     expected = []
     for row, original, parents in rows:

@@ -2,6 +2,11 @@
 <templates xml:space="preserve">
     <t t-name="quality_vataga.QualityMeasurementMatrix">
         <div class="o_quality_measurement_matrix w-100">
+            <div t-if="isEditable" class="d-flex align-items-center gap-3 mb-2">
+                <button type="button" class="btn btn-primary" t-on-click="completeControl"
+                        t-att-disabled="state.finishing or state.saving or state.loading">Завершити контроль</button>
+                <span class="text-muted">Збереження показників не завершує контроль. Результат визначається після заповнення всіх зразків.</span>
+            </div>
             <div t-if="state.saving" class="text-muted" role="status">Збереження показників…</div>
             <div t-if="state.saveError" class="alert alert-danger" role="alert">
                 <span t-esc="state.saveError"/>

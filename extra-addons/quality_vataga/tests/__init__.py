@@ -26,3 +26,5 @@ from . import test_component_replacement
 from . import test_final_shortage
 
 from . import test_incoming_parent_scope
+from . import test_actual_return_plan
+from . import test_native_defect_documents

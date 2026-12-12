@@ -133,7 +133,8 @@ class DisassemblyComponentInspection(models.Model):
         groups = []
         for (production_id, product_id, lot_id, source_id), ids in sorted(grouped.items()):
             product = self.env['product.product'].browse(product_id)
-            points = self.quality_alert_id._component_points(product, self.mo_id.picking_type_id.warehouse_id)
+            points = self.quality_alert_id._component_points(product, self.mo_id.picking_type_id.warehouse_id,
+                                                           required=not self.quality_actual_return)
             current = self.env['quality.check'].with_context(context).create([
                 {'production_id': production_id, 'product_id': product_id, 'lot_id': lot_id,
                  'company_id': self.company_id.id, 'point_id': point.id, 'team_id': point.team_id.id,

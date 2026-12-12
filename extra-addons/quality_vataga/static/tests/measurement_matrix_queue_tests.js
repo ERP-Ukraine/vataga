@@ -16,6 +16,55 @@ function fixture(call) {
 }
 
 QUnit.module("quality_vataga matrix pending input", () => {
+    QUnit.test("completion flushes local input and coalesces a double click", async (assert) => {
+        const events = [];
+        let release;
+        const reply = new Promise((resolve) => { release = resolve; });
+        const widget = fixture(async (_model, method) => { events.push(method); await reply; return true; });
+        widget.flushChanges = async () => { events.push("flush"); };
+        widget.props.record.save = async () => { events.push("save"); return true; };
+        widget.props.record.load = async () => { events.push("reload"); };
+        const first = widget.completeControl();
+        await Promise.resolve();
+        await Promise.resolve();
+        const second = widget.completeControl();
+        release();
+        await Promise.all([first, second]);
+        assert.deepEqual(events, ["flush", "save", "action_complete_measurement_matrix", "reload"]);
+        assert.notOk(widget.state.finishing);
+    });
+
+    QUnit.test("failed local input save never submits completion", async (assert) => {
+        let submissions = 0;
+        const widget = fixture(async () => { submissions++; });
+        widget.flushChanges = async () => { throw new Error("unsaved input"); };
+        await assert.rejects(widget.completeControl(), /unsaved input/);
+        assert.strictEqual(submissions, 0);
+        assert.notOk(widget.state.finishing);
+    });
+
+    QUnit.test("completion preserves a native follow-up action", async (assert) => {
+        const action = { type: "ir.actions.act_window", res_model: "quality.alert" };
+        const widget = fixture(async () => action);
+        widget.flushChanges = async () => {};
+        widget.props.record.save = async () => true;
+        widget.props.record.load = async () => {};
+        let opened;
+        widget.action = { doAction: async (value) => { opened = value; } };
+        await widget.completeControl();
+        assert.strictEqual(opened, action);
+    });
+
+    QUnit.test("closing a matrix during completion never reloads its destroyed record", async (assert) => {
+        const widget = fixture(async () => { widget.destroyed = true; return true; });
+        widget.flushChanges = async () => {};
+        widget.props.record.save = async () => true;
+        let reloads = 0;
+        widget.props.record.load = async () => { reloads++; };
+        await widget.completeControl();
+        assert.strictEqual(reloads, 0);
+    });
+
     QUnit.test("successive fields serialize and the native save barrier waits", async (assert) => {
         const calls = [], replies = [];
         const widget = fixture((model, method, args) => {

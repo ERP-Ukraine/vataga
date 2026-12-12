@@ -15,6 +15,12 @@ from .production_disassembly_stock import disassembly_context, disassembly_inter
 from .production_residual_stock import case_context
 
 
+def requires_finished_ids(production):
+    """Never downgrade an identity-enabled MO because its IDs are missing."""
+    production = production.sudo()
+    return bool(production.quality_unit_identity_enabled or production._quality_scope_units())
+
+
 def composition_sources(production):
     """Follow posted SAME-unit continuation, never names, ordinals or a BoM."""
     stages, pending = production, production

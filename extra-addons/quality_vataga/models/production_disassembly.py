@@ -11,7 +11,7 @@ from .production_unit_stock import prove_unit_quarantine
 
 
 DERIVED = {'quality_disposition_id', 'quality_source_line_ids', 'quality_disassembly_snapshot',
-           'quality_recovery_plan'}
+           'quality_recovery_plan', 'quality_actual_return'}
 SELECTION = {'quality_unit_ids', 'product_qty', 'lot_id'}
 BINDING = {'quality_alert_id', 'mo_id', 'bom_id', 'product_id', 'product_uom_id', 'location_id',
            'location_dest_id', 'company_id'}
@@ -415,8 +415,11 @@ class ManagedDisassembly(models.Model):
         case, source, ids = self._quality_disassembly_selection()
         self._quality_disassembly_prove_live(case, source)
         plan = self._quality_disassembly_components(case, ids)
-        if set(source.ids) != set(self.quality_source_line_ids.ids) or plan != self.quality_recovery_plan:
+        if (set(source.ids) != set(self.quality_source_line_ids.ids)
+                or not self.quality_actual_return and plan != self.quality_recovery_plan):
             raise UserError(_('Фізичний склад виробів змінився після підготовки документа D.'))
+        if self.quality_actual_return:
+            self.with_context(disassembly_context(self.env)).write({'quality_recovery_plan': plan})
         target = self.with_company(case.company_id)
         complete_exact_unbuild(target.with_context(disassembly_context(target.env)), source, plan)
         self.with_context(disassembly_context(self.env)).message_post(author_id=self.env.user.partner_id.id,
