@@ -89,16 +89,28 @@ class TestComponentReplacement(TransactionCase):
         empty = self.env['quality.component.replacement'].new({})
         self.assertFalse(empty.scope_unit_ids | empty.single_unit_id)
         self.assertFalse(empty.scope_line_ids)
-        wizard = self.env['quality.component.replacement'].with_context(default_alert_id=case.id).create({
-            'reason': 'AQC-C-TEST additional native replacement row'})
-        model = self.env['quality.component.replacement.line'].with_context(
-            default_wizard_id=wizard.id, default_unit_id=data['unit_id'])
-        row = model.new(model.default_get(['wizard_id', 'unit_id', 'old_line_id']))
+        wizard = self.env['quality.component.replacement'].with_context(default_alert_id=case.id).new({'alert_id': case.id})
+        row = self.env['quality.component.replacement.line'].new({
+            'wizard_id': wizard, 'unit_id': data['unit_id']})
         row._onchange_old_component()
         self.assertEqual(row.wizard_id, wizard)
         self.assertIn(self.env['stock.move.line'].browse(data['old_line_id']), row.available_old_line_ids)
         self.assertFalse(case.quality_replacement_plan)
         self.assertFalse(case.production_c_repair_ids)
+
+        # The native add-row RPC has context but no saved inverse parent yet.
+        extra = self.env['quality.component.replacement.line'].with_context(
+            default_alert_id=case.id).new({'unit_id': data['unit_id']})
+        old = self.env['stock.move.line'].browse(data['old_line_id'])
+        self.assertIn(old, extra.available_old_line_ids)
+        extra.old_line_id = old
+        extra._onchange_old_component()
+        self.assertEqual(extra.replacement_product_id, old.product_id)
+        self.assertTrue(extra.available_new_quant_ids)
+        unauthorized = self.env['quality.component.replacement.line'].with_user(
+            self.env.ref('base.public_user')).with_context(default_alert_id=case.id).new({'unit_id': data['unit_id']})
+        with self.assertRaises(AccessError):
+            unauthorized.available_old_line_ids
 
     def test_replacement_exact_ID_native_remove_add_reserve_scrap_PASS(self):
         fixture = self._replacement_fixture()

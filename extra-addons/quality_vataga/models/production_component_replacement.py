@@ -336,21 +336,32 @@ class ReplacementWizardLine(models.TransientModel):
     replacement_help = fields.Text(compute='_compute_replacement_choices')
 
     @api.depends('unit_id', 'wizard_id.scope_line_ids', 'old_line_id', 'replacement_product_id', 'new_quant_id')
+    @api.depends_context('default_alert_id')
     def _compute_replacement_choices(self):
         for row in self:
-            sources = row.wizard_id.scope_line_ids.filtered(lambda source: row.unit_id in line_children(source)) if row.unit_id else self.env['stock.move.line']
+            wizard = row.wizard_id
+            if not wizard.alert_id and self.env.context.get('default_alert_id'):
+                # The native add-row dialog does not send an unsaved parent.
+                # Resolve preview choices through the same scoped editor, with
+                # its normal authority checks. Persisted rows and confirmation
+                # still require their actual wizard and authoritative validator.
+                case = self.env['quality.alert'].browse(self.env.context['default_alert_id']).exists()
+                if case:
+                    case = case._replacement_editor()
+                    wizard = self.env['quality.component.replacement'].new({'alert_id': case.id})
+            sources = wizard.scope_line_ids.filtered(lambda source: row.unit_id in line_children(source)) if row.unit_id else self.env['stock.move.line']
             current = current_component_ids(row.unit_id)
             row.available_old_line_ids = sources.filtered(lambda source: not source.quality_unit_ids or bool(source.quality_unit_ids & current))
             row.available_old_unit_ids = row.old_line_id.quality_unit_ids & current
             row.available_new_quant_ids = self.env['stock.quant']
             row.available_new_unit_ids = self.env['quality.production.unit']
             row.replacement_help = _('Оберіть фактично спожитий компонент. Для звичайних матеріалів без індивідуальних ID належність конкретному виробу підтверджується причиною плану та наявними документами.')
-            if not row.replacement_product_id or not row.wizard_id.alert_id:
+            if not row.replacement_product_id or not wizard.alert_id:
                 continue
             if row.replacement_product_id.type != 'product':
                 row.replacement_help = _('Цей компонент є витратним матеріалом і не має складського залишку для підбору. Чинний маршрут заміни потребує складського товару; для іншого товару вкажіть обґрунтування аналога. Тип обліку початкового компонента не змінюється.')
                 continue
-            case = row.wizard_id.alert_id
+            case = wizard.alert_id
             try:
                 quants = self.env['stock.quant'].search([
                     ('company_id', '=', case.company_id.id), ('product_id', '=', row.replacement_product_id.id),
