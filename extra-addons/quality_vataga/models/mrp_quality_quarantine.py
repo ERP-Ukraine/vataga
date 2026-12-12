@@ -91,6 +91,11 @@ class MrpProduction(models.Model):
         return result
 
     def set_qty_producing(self):
+        for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')
+                and mo.product_tracking == 'lot' and mo.qty_producing > 0
+                and not mo.lot_producing_id):
+            if production.sudo()._quality_matrix_checks():
+                raise UserError(_('Вкажіть партію готового виробу перед підтвердженням виробництва.'))
         result = super().set_qty_producing()
         # The Shop Floor confirmation calls this public method after saving
         # the quantity and lot. A work order start only uses the private method.

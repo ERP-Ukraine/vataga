@@ -5,11 +5,23 @@ import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record"
 import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
 import { browser } from "@web/core/browser/browser";
 import { patch } from "@web/core/utils/patch";
+import { useService } from "@web/core/utils/hooks";
 
 export class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
     static props = { ...MrpRegisterProductionDialog.props, onRegistered: Function };
 
+    setup() {
+        super.setup();
+        this.qualityNotification = useService("notification");
+    }
+
     async doActionAndClose(action, saveModel = true, reloadChecks = false) {
+        if (saveModel && this.props.record.data.product_tracking === "lot"
+            && !this.props.record.data.lot_producing_id) {
+            this.state.disabled = false;
+            this.qualityNotification.add("Вкажіть партію готового виробу перед підтвердженням виробництва.", { type: "warning" });
+            return false;
+        }
         const { onRegistered } = this.props;
         await super.doActionAndClose(action, saveModel, reloadChecks);
         if (saveModel) {

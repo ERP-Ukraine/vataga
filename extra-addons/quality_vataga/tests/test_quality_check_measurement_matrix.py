@@ -5421,6 +5421,20 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual(production.qty_produced, 0)
         self.assertFalse((production.move_raw_ids | production.move_finished_ids).filtered(lambda move: move.state == 'done'))
 
+    def test_shop_floor_missing_batch_blocks_registration_without_posting(self):
+        production = self._create_lot_matrix_production(planned_quantity=3)
+        first, control = production.workorder_ids.sorted('sequence')
+        point = self._create_visual_only_point('Missing mandatory batch')
+        point.x_control_stage = 'in_process'
+        check = self._create_check_for_point(point, production_id=production.id, workorder_id=control.id)
+        first.button_start(bypass=True)
+        production.qty_producing = 3
+        with self.cr.savepoint(), self.assertRaisesRegex(UserError, 'Вкажіть партію'):
+            production.set_qty_producing()
+        self.assertFalse(production.quality_registered_quantity)
+        self.assertFalse(check.get_measurement_matrix_data()['samples'])
+        self.assertFalse((production.move_raw_ids | production.move_finished_ids).filtered(lambda move: move.state == 'done'))
+
     def test_shop_floor_popup_reuses_existing_matrix_and_preserves_stock(self):
         from lxml import etree
         production = self._create_lot_matrix_production(planned_quantity=3)
