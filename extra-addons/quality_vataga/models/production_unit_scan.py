@@ -20,15 +20,17 @@ class ProductionUnitScan(models.TransientModel):
     scanned_count = fields.Integer(compute='_compute_scan_progress')
     scan_total = fields.Integer(compute='_compute_scan_progress')
 
-    @api.depends('check_id', 'check_id.sample_ids.unit_id')
+    @api.depends('check_id', 'check_id.automatic_sample_count', 'check_id.sample_ids.unit_id')
     def _compute_scan_progress(self):
         for wizard in self:
-            units = self.env['quality.production.unit']._for_check(wizard.check_id) if wizard.check_id else self.env['quality.production.unit']
-            scanned = units & wizard.check_id.sample_ids.unit_id
+            # _for_check also serializes allocation by touching MO and lot.
+            # Presentation must only read bindings already validated by scan.
+            scanned = wizard.check_id.sample_ids.unit_id
+            total = wizard.check_id.automatic_sample_count if wizard.check_id else 0
             wizard.scanned_count = len(scanned)
-            wizard.scan_total = len(units)
-            wizard.scan_progress = (_('Усі вироби відскановано (%s). Контроль якості підтверджується окремо.', len(units))
-                if units and scanned == units else _('Відскановано %(count)s з %(total)s виробів', count=len(scanned), total=len(units))) if wizard.check_id else False
+            wizard.scan_total = total
+            wizard.scan_progress = (_('Усі вироби відскановано (%s). Контроль якості підтверджується окремо.', total)
+                if total and len(scanned) == total else _('Відскановано %(count)s з %(total)s виробів', count=len(scanned), total=total)) if wizard.check_id else False
 
     def action_finish_scanning(self):
         self.ensure_one()
