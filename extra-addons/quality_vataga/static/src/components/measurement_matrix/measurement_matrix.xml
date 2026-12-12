@@ -2,6 +2,11 @@
 <templates xml:space="preserve">
     <t t-name="quality_vataga.QualityMeasurementMatrix">
         <div class="o_quality_measurement_matrix w-100">
+            <div t-if="state.saving" class="text-muted" role="status">Збереження показників…</div>
+            <div t-if="state.saveError" class="alert alert-danger" role="alert">
+                <span t-esc="state.saveError"/>
+                <button type="button" class="btn btn-secondary ms-2" t-on-click="retryChanges" t-att-disabled="state.saving">Повторити збереження</button>
+            </div>
             <div t-if="state.loading" class="text-muted py-3">
                 Завантаження матриці…
             </div>
@@ -168,33 +173,33 @@
                             </th>
                             <td
                                 t-att-class="resultClass(
-                                    sample.visual_result === 'yes'
+                                    visualValue(sample) === 'yes'
                                         ? 'pass'
-                                        : sample.visual_result === 'no'
+                                        : visualValue(sample) === 'no'
                                             ? 'fail'
                                             : 'pending'
                                 )"
                             >
                                 <select
                                     class="form-select"
-                                    t-att-disabled="!isEditable or state.saving"
+                                    t-att-disabled="!isEditable"
                                     t-on-change="(ev) => this.updateVisualResult(sample.id, ev)"
                                 >
                                     <option
                                         value=""
-                                        t-att-selected="!sample.visual_result"
+                                        t-att-selected="!visualValue(sample)"
                                     >
                                         —
                                     </option>
                                     <option
                                         value="yes"
-                                        t-att-selected="sample.visual_result === 'yes'"
+                                        t-att-selected="visualValue(sample) === 'yes'"
                                     >
                                         Так
                                     </option>
                                     <option
                                         value="no"
-                                        t-att-selected="sample.visual_result === 'no'"
+                                        t-att-selected="visualValue(sample) === 'no'"
                                     >
                                         Ні
                                     </option>
@@ -212,31 +217,32 @@
                                     type="text"
                                     inputmode="decimal"
                                     class="form-control"
-                                    t-att-value="cell.numeric_input"
-                                    t-att-disabled="!isEditable or state.saving"
+                                    t-att-value="cellValue(cell, 'numeric_input')"
+                                    t-att-disabled="!isEditable"
+                                    t-on-input="(ev) => this.rememberValue(cell, 'numeric_input', ev)"
                                     t-on-change="(ev) => this.updateNumericValue(cell, ev)"
                                 />
                                 <select
                                     t-elif="cell.parameter_type === 'boolean'"
                                     class="form-select"
-                                    t-att-disabled="!isEditable or state.saving"
+                                    t-att-disabled="!isEditable"
                                     t-on-change="(ev) => this.updateBooleanValue(cell, ev)"
                                 >
                                     <option
                                         value=""
-                                        t-att-selected="!cell.boolean_value"
+                                        t-att-selected="!cellValue(cell, 'boolean_value')"
                                     >
                                         —
                                     </option>
                                     <option
                                         value="yes"
-                                        t-att-selected="cell.boolean_value === 'yes'"
+                                        t-att-selected="cellValue(cell, 'boolean_value') === 'yes'"
                                     >
                                         Так
                                     </option>
                                     <option
                                         value="no"
-                                        t-att-selected="cell.boolean_value === 'no'"
+                                        t-att-selected="cellValue(cell, 'boolean_value') === 'no'"
                                     >
                                         Ні
                                     </option>
@@ -246,30 +252,31 @@
                                         type="text"
                                         class="form-control"
                                         placeholder="Фактичне значення"
-                                        t-att-value="cell.string_value"
-                                    t-att-disabled="!isEditable or state.saving"
+                                        t-att-value="cellValue(cell, 'string_value')"
+                                    t-att-disabled="!isEditable"
+                                        t-on-input="(ev) => this.rememberValue(cell, 'string_value', ev)"
                                         t-on-change="(ev) => this.updateStringValue(cell, ev)"
                                     />
                                     <select
                                         class="form-select o_quality_measurement_manual_result"
-                                    t-att-disabled="!isEditable or state.saving"
+                                    t-att-disabled="!isEditable"
                                         t-on-change="(ev) => this.updateManualResult(cell, ev)"
                                     >
                                         <option
                                             value=""
-                                            t-att-selected="!cell.manual_result"
+                                            t-att-selected="!cellValue(cell, 'manual_result')"
                                         >
                                             —
                                         </option>
                                         <option
                                             value="pass"
-                                            t-att-selected="cell.manual_result === 'pass'"
+                                            t-att-selected="cellValue(cell, 'manual_result') === 'pass'"
                                         >
                                             PASS
                                         </option>
                                         <option
                                             value="fail"
-                                            t-att-selected="cell.manual_result === 'fail'"
+                                            t-att-selected="cellValue(cell, 'manual_result') === 'fail'"
                                         >
                                             FAIL
                                         </option>

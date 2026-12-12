@@ -2,10 +2,11 @@
 
 import {
     Component,
+    onWillDestroy,
     useState,
 } from "@odoo/owl";
 import { registry } from "@web/core/registry";
-import { useService } from "@web/core/utils/hooks";
+import { useBus, useService } from "@web/core/utils/hooks";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
 import { useRecordObserver } from "@web/model/relational_model/utils";
 
@@ -14,9 +15,14 @@ export class QualityMeasurementMatrix extends Component {
         this.orm = useService("orm");
         this.notification = useService("notification");
         this.loadRequestId = 0;
+        this.editRevision = 0;
+        this.pendingSave = null;
+        this.destroyed = false;
         this.state = useState({
             loading: true,
             saving: false,
+            drafts: {},
+            saveError: false,
             sampleCount: 1,
             addingSamples: false,
             removingSamples: false,
@@ -28,6 +34,12 @@ export class QualityMeasurementMatrix extends Component {
                 is_complete: false,
                 equipment_complete: false,
             },
+        });
+        onWillDestroy(() => { this.destroyed = true; });
+        // Native FormController saves before object buttons and before leaving.
+        // Join the same local-change barrier as standard Odoo input fields.
+        useBus(this.props.record.model.bus, "NEED_LOCAL_CHANGES", (ev) => {
+            ev.detail.proms.push(this.flushChanges());
         });
         // The normal form reloads its computed JSON field after closing a
         // scanner or completing QC, including when resId did not change.
@@ -46,18 +58,20 @@ export class QualityMeasurementMatrix extends Component {
 
     async load(checkId = this.checkId) {
         const requestId = ++this.loadRequestId;
+        const revision = this.editRevision;
         if (!checkId) {
             this.state.loading = false;
             return;
         }
-        this.state.loading = true;
+        this.state.loading = !this.state.data.samples?.length;
         try {
             const data = await this.orm.call(
                 "quality.check",
                 "get_measurement_matrix_data",
                 [[checkId]]
             );
-            if (requestId === this.loadRequestId) {
+            if (requestId === this.loadRequestId && revision === this.editRevision
+                && !this.state.saving && !Object.keys(this.state.drafts || {}).length) {
                 this.state.data = data;
             }
         } finally {
@@ -152,10 +166,8 @@ export class QualityMeasurementMatrix extends Component {
     }
 
     async updateNumericValue(cell, ev) {
-        await this.applyServerUpdate("update_measurement_value", [
-            cell.id,
-            { numeric_input: ev.target.value },
-        ]);
+        this.rememberValue(cell, "numeric_input", ev);
+        await this.drainChanges();
     }
 
     async updateBooleanValue(cell, ev) {
@@ -166,47 +178,111 @@ export class QualityMeasurementMatrix extends Component {
     }
 
     async updateStringValue(cell, ev) {
-        await this.applyServerUpdate("update_measurement_value", [
-            cell.id,
-            {
-                string_value: ev.target.value,
-                manual_result: cell.manual_result || false,
-            },
-        ]);
+        this.rememberValue(cell, "string_value", ev);
+        await this.drainChanges();
     }
 
     async updateManualResult(cell, ev) {
         await this.applyServerUpdate("update_measurement_value", [
             cell.id,
             {
-                string_value: cell.string_value || "",
+                string_value: this.cellValue(cell, "string_value") || "",
                 manual_result: ev.target.value || false,
             },
         ]);
     }
 
-    async applyServerUpdate(method, args) {
-        if (!this.checkId || !this.isEditable || this.state.saving) {
+    cellValue(cell, field) {
+        const draft = this.state.drafts[`value:${cell.id}`];
+        return draft && Object.hasOwn(draft.args[1], field) ? draft.args[1][field] : cell[field];
+    }
+
+    visualValue(sample) {
+        const draft = this.state.drafts[`visual:${sample.id}`];
+        return draft ? draft.args[1] : sample.visual_result;
+    }
+
+    rememberValue(cell, field, ev) {
+        if (!this.checkId || !this.isEditable) {
             return;
         }
-        const record = this.props.record;
-        this.state.saving = true;
-        try {
-            this.state.data = await this.orm.call(
-                "quality.check",
-                method,
-                [[this.checkId], ...args]
-            );
-        } finally {
-            try {
-                // Another tab may have completed the check before this update.
-                if (record === this.props.record && !(await record.isDirty())) {
-                    await record.load();
-                }
-            } finally {
-                this.state.saving = false;
-            }
+        const values = { [field]: ev.target.value };
+        if (field === "string_value") {
+            values.manual_result = this.cellValue(cell, "manual_result") || false;
         }
+        this.rememberChange("update_measurement_value", [cell.id, values]);
+    }
+
+    rememberChange(method, args) {
+        const key = `${method === "update_measurement_value" ? "value" : "visual"}:${args[0]}`;
+        this.state.drafts[key] = { method, args, revision: ++this.editRevision };
+        this.props.record.model?.bus?.trigger("FIELD_IS_DIRTY", true);
+    }
+
+    async applyServerUpdate(method, args) {
+        if (!this.checkId || !this.isEditable) {
+            return;
+        }
+        this.rememberChange(method, args);
+        return this.drainChanges();
+    }
+
+    drainChanges() {
+        if (this.pendingSave) {
+            return this.pendingSave;
+        }
+        this.pendingSave = this.saveChanges().finally(() => {
+            this.pendingSave = null;
+            if (!this.destroyed && !this.state.saveError && Object.keys(this.state.drafts).length) {
+                return this.drainChanges();
+            }
+        });
+        return this.pendingSave;
+    }
+
+    async saveChanges() {
+        const record = this.props.record;
+        const checkId = this.checkId;
+        ++this.loadRequestId; // An older read must never erase a newer edit.
+        this.state.saving = true;
+        this.state.saveError = false;
+        try {
+            while (!this.destroyed && Object.keys(this.state.drafts).length) {
+                if (record !== this.props.record || checkId !== this.checkId || !this.isEditable) {
+                    throw new Error("Перевірку вже змінено або завершено.");
+                }
+                const [key, draft] = Object.entries(this.state.drafts)[0];
+                const data = await this.orm.call("quality.check", draft.method, [[checkId], ...draft.args]);
+                if (record === this.props.record && !this.destroyed) {
+                    this.state.data = data;
+                    if (this.state.drafts[key]?.revision === draft.revision) {
+                        delete this.state.drafts[key];
+                    }
+                }
+            }
+            this.props.record.model?.bus?.trigger("FIELD_IS_DIRTY", false);
+            return true;
+        } catch {
+            // Retain every unsaved draft and block native completion until retry.
+            this.state.saveError = "Не вдалося зберегти показники. Введені значення залишено у формі. Повторіть збереження; перевірку ще не можна завершити.";
+            this.notification.add(this.state.saveError, { type: "danger" });
+            return false;
+        } finally {
+            this.state.saving = false;
+        }
+    }
+
+    async flushChanges() {
+        if (!Object.keys(this.state.drafts).length && !this.pendingSave) {
+            return;
+        }
+        if (!await this.drainChanges()) {
+            throw new Error(this.state.saveError);
+        }
+    }
+
+    retryChanges() {
+        return this.drainChanges();
     }
 
     cellClass(cell) {
