@@ -233,6 +233,13 @@ class ReplacementWizard(models.TransientModel):
     def _compute_scope(self):
         from .production_disassembly_composition import composition_sources
         for wizard in self:
+            # A native one2many onchange can visit a not-yet-bound parent.
+            # An empty draft has no stock scope; never resolve a case for it.
+            if not wizard.alert_id:
+                wizard.scope_unit_ids = False
+                wizard.scope_line_ids = False
+                wizard.single_unit_id = False
+                continue
             # An editable draft must be repairable when its old proposal has
             # become stale. Keep all base C stock proof, omit only this draft
             # replacement plan's additional validation.

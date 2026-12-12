@@ -84,6 +84,22 @@ class TestComponentReplacement(TransactionCase):
         self.assertFalse(case.quality_replacement_plan)
         self.assertFalse(case.production_c_repair_ids)
 
+    def test_new_replacement_row_keeps_parent_and_empty_draft_has_no_scope(self):
+        _values, case, _master, _executor, _spare, _quant, data = self._replacement_fixture()
+        empty = self.env['quality.component.replacement'].new({})
+        self.assertFalse(empty.scope_unit_ids | empty.single_unit_id)
+        self.assertFalse(empty.scope_line_ids)
+        wizard = self.env['quality.component.replacement'].with_context(default_alert_id=case.id).create({
+            'reason': 'AQC-C-TEST additional native replacement row'})
+        model = self.env['quality.component.replacement.line'].with_context(
+            default_wizard_id=wizard.id, default_unit_id=data['unit_id'])
+        row = model.new(model.default_get(['wizard_id', 'unit_id', 'old_line_id']))
+        row._onchange_old_component()
+        self.assertEqual(row.wizard_id, wizard)
+        self.assertIn(self.env['stock.move.line'].browse(data['old_line_id']), row.available_old_line_ids)
+        self.assertFalse(case.quality_replacement_plan)
+        self.assertFalse(case.production_c_repair_ids)
+
     def test_replacement_exact_ID_native_remove_add_reserve_scrap_PASS(self):
         fixture = self._replacement_fixture()
         values, case, master, executor, spare, quant, row = fixture

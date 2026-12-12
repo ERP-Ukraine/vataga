@@ -70,12 +70,13 @@
                     <field name="finished_product_id" invisible="1"/>
                 </group>
                 <p>Підтвердьте фактичний компонент конкретного виробу та точну нову деталь CAB. Аналог потребує явної причини у погоджуваному плані. Кількість указується в основній одиниці відповідного товару. Підготовка плану не проводить рухів.</p>
-                <field name="line_ids" context="{'default_unit_id': single_unit_id}">
+                <field name="line_ids" context="{'default_wizard_id': id, 'default_unit_id': single_unit_id}">
                     <tree><field name="unit_id"/><field name="old_product_id"/><field name="old_lot_id" optional="hide"/>
                         <field name="old_quantity"/><field name="new_product_id"/><field name="new_lot_id" optional="hide"/>
                         <field name="new_quantity"/></tree>
                     <form string="Конкретна заміна">
                         <group>
+                            <field name="wizard_id" invisible="1"/>
                             <field name="available_old_line_ids" invisible="1"/><field name="available_new_quant_ids" invisible="1"/>
                             <field name="available_old_unit_ids" invisible="1"/><field name="available_new_unit_ids" invisible="1"/>
                             <field name="old_tracking" invisible="1"/><field name="new_tracking" invisible="1"/><field name="new_identity_required" invisible="1"/>
