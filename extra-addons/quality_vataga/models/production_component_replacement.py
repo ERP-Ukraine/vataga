@@ -340,6 +340,9 @@ class ReplacementWizardLine(models.TransientModel):
             row.replacement_help = _('Оберіть фактично спожитий компонент. Для звичайних матеріалів без індивідуальних ID належність конкретному виробу підтверджується причиною плану та наявними документами.')
             if not row.replacement_product_id or not row.wizard_id.alert_id:
                 continue
+            if row.replacement_product_id.type != 'product':
+                row.replacement_help = _('Цей компонент є витратним матеріалом і не має складського залишку для підбору. Чинний маршрут заміни потребує складського товару; для іншого товару вкажіть обґрунтування аналога. Тип обліку початкового компонента не змінюється.')
+                continue
             case = row.wizard_id.alert_id
             try:
                 quants = self.env['stock.quant'].search([

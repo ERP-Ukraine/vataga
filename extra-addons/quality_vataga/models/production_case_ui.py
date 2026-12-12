@@ -63,6 +63,14 @@ class ProductionCasePresentation(models.Model):
     production_confirm_ready = fields.Boolean(compute='_compute_case_presentation')
     production_analysis_reason = fields.Text(string='Причина передачі на аналіз техраді', copy=False)
 
+    @api.onchange('production_case_proposal')
+    def _onchange_production_case_proposal(self):
+        # The existing inverse persists through guarded write(). Synchronize
+        # its native backing field in the draft too, so modifiers/preflight
+        # respond immediately instead of requiring an extra manual Save.
+        if self.production_case_mo_id:
+            self.decision_type = self.production_case_proposal or False
+
     def _production_responsibility_center(self):
         self.ensure_one()
         production = self.sudo().production_case_mo_id
