@@ -68,6 +68,22 @@ class TestComponentReplacement(TransactionCase):
         self.assertEqual(len(repair), 1)
         return repair.with_user(executor)
 
+    def test_native_replacement_choices_keep_proven_components_and_default_same_product(self):
+        values, case, _master, _executor, spare, quant, data = self._replacement_fixture()
+        wizard = self.env['quality.component.replacement'].with_context(default_alert_id=case.id).new({'alert_id': case.id})
+        row = self.env['quality.component.replacement.line'].new({'wizard_id': wizard, 'unit_id': data['unit_id']})
+        old = self.env['stock.move.line'].browse(data['old_line_id'])
+        self.assertIn(old, row.available_old_line_ids)
+        unrelated = values[3].filtered(lambda unit: unit.id != data['old_unit_id'])[:1]._current_stock_line()
+        self.assertFalse(unrelated & row.available_old_line_ids)
+        row.old_line_id = old
+        row._onchange_old_component()
+        self.assertEqual(row.old_unit_id.id, data['old_unit_id'])
+        self.assertEqual(row.replacement_product_id, old.product_id)
+        self.assertIn(quant, row.available_new_quant_ids)
+        self.assertFalse(case.quality_replacement_plan)
+        self.assertFalse(case.production_c_repair_ids)
+
     def test_replacement_exact_ID_native_remove_add_reserve_scrap_PASS(self):
         fixture = self._replacement_fixture()
         values, case, master, executor, spare, quant, row = fixture

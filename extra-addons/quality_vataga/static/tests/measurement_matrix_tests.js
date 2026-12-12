@@ -1,11 +1,42 @@
 /** @odoo-module **/
 
-import { click, getFixture } from "@web/../tests/helpers/utils";
+import { click, getFixture, triggerEvent } from "@web/../tests/helpers/utils";
 import { makeView, setupViewRegistries } from "@web/../tests/views/helpers";
 import { QualityMeasurementMatrix } from "@quality_vataga/components/measurement_matrix/measurement_matrix";
 
 QUnit.module("quality_vataga measurement matrix completion", (hooks) => {
     hooks.beforeEach(() => setupViewRegistries());
+
+    QUnit.test("native completion flushes an input that has not blurred", async (assert) => {
+        const target = getFixture(), calls = [];
+        let value = "", completed = false;
+        await makeView({
+            type: "form", resModel: "quality.check", resId: 1,
+            serverData: { models: { "quality.check": {
+                fields: { quality_state: { type: "selection", selection: [["none", "To Do"], ["pass", "Pass"]] }, measurement_matrix_data: { type: "json" } },
+                records: [{ id: 1, quality_state: "none", measurement_matrix_data: { quality_check_id: 1 } }],
+            } } },
+            arch: `<form><header><button type="object" name="do_pass" string="Complete"/></header><field name="quality_state" invisible="1"/><field name="measurement_matrix_data" widget="quality_measurement_matrix"/></form>`,
+            async mockRPC(route, args, performRPC) {
+                if (args.method === "update_measurement_value") { calls.push("save"); value = args.args[2].numeric_input; }
+                if (args.method === "do_pass") { calls.push("complete"); assert.strictEqual(value, "15", "server sees the latest unblurred value"); completed = true; return false; }
+                if (["get_measurement_matrix_data", "update_measurement_value"].includes(args.method)) {
+                    return { editable: !completed, columns: [{ id: 1, parameter_name: "Voltage" }],
+                        samples: [{ id: 1, visual_result: "yes", display_name: "Sample 1", cells: [{ id: 2, parameter_type: "numeric", numeric_input: value }] }] };
+                }
+                if (args.method === "web_read") {
+                    const rows = await performRPC(route, args);
+                    return rows.map(row => ({ ...row, quality_state: completed ? "pass" : "none" }));
+                }
+            },
+        });
+        const selector = ".o_quality_measurement_matrix tbody input";
+        target.querySelector(selector).value = "15";
+        await triggerEvent(target, selector, "input");
+        await click(target, 'button[name="do_pass"]');
+        assert.deepEqual(calls, ["save", "complete"]);
+        assert.containsOnce(target, `${selector}:disabled`);
+    });
 
     for (const result of ["pass", "fail"]) {
         QUnit.test(`the same matrix becomes read-only after ${result}`, async (assert) => {

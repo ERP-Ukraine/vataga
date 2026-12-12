@@ -59,10 +59,10 @@ class CRepairCase(models.Model):
             raise UserError(_('Ремонт фізичних ID обирають лише у канонічному випадку C.'))
         return super().write(vals)
 
-    def _c_repair_plan(self):
+    def _c_repair_plan(self, *, lock=True):
         self.ensure_one()
         case = self.sudo()
-        scopes = case._production_residual_scope(lock=True)
+        scopes = case._production_residual_scope(lock=lock)
         ids = [uid for scope in scopes for uid in scope.get('held_unit_ids', [])]
         if (not ids or len(ids) != len(set(ids)) or len(ids) != sum(row['quantity'] for row in scopes)
                 or any(not row.get('unit_stock_proven') for row in scopes)):

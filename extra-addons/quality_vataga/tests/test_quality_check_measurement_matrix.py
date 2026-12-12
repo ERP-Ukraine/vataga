@@ -30,7 +30,7 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             'company_id': production.company_id.id, 'approval_minimum': 2, 'manager_approval': False, 'approver_sequence': False,
             'approver_ids': [Command.create({'user_id': user.id, 'required': True}) for user in board | other]})
         team = self.env['quality.alert.team'].create({'name': 'UI93 technical board', 'quality_mrb_category_id': category.id})
-        alert.with_user(inspector).write({'team_id': team.id, 'decision_reason': 'Причину ще не встановлено; потрібен аналіз техради.'})
+        alert.with_user(inspector).write({'team_id': team.id, 'production_analysis_reason': 'Причину ще не встановлено; потрібен аналіз техради.'})
         self.assertFalse(alert.reason_id)
         self.assertFalse(alert.decision_type)
         for _ in range(2):
@@ -99,7 +99,7 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         inspector = self._stage_c_user('analysis-invalid-%s' % production.id, ['quality.group_quality_user'])
         with self.assertRaises(UserError), self.cr.savepoint():
             alert.with_user(inspector).action_escalate_production_analysis()
-        alert.with_user(inspector).write({'decision_reason': 'Потрібен додатковий аналіз.'})
+        alert.with_user(inspector).write({'production_analysis_reason': 'Потрібен додатковий аналіз.'})
         with self.assertRaises(UserError), self.cr.savepoint():
             alert.with_user(inspector).action_escalate_production_analysis()
         self.assertEqual(alert.production_route, 'unclassified')
@@ -5495,3 +5495,99 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertTrue(check.quality_quarantine_deferred)
         production.action_cancel()
         self.assertFalse(check.quality_quarantine_deferred)
+
+    def test_combined_business_result_distinguishes_pending_partial_and_full(self):
+        for good, text in ((5, 'усі вироби придатні'), (3, 'частковий брак'), (0, 'виявлено брак')):
+            production, check, quarantine, stock = self._stage_c_order()
+            self.assertEqual(production.quality_business_result, 'Очікує перевірку якості')
+            self._stage_c_results(check, good)
+            self.assertIn(text, production.quality_business_result)
+            self.assertIn('Придатні: %s' % good, production.quality_business_distribution)
+            self.assertEqual(check.quality_state, 'pass' if good == 5 else 'fail')
+
+    def test_combined_scan_progress_survives_reopen_and_duplicate(self):
+        production, check, _q, _s = self._unit_order(quantity=3)
+        check.action_prepare_unit_labels()
+        units = production.quality_unit_ids.sorted('suffix')
+        wizard = self.env['quality.production.unit.scan'].create({'check_id': check.id, 'quick_pass': False})
+        wizard._scan(units[0].code)
+        wizard._scan(units[0].code)
+        self.assertEqual((wizard.scanned_count, wizard.scan_total), (1, 3))
+        reopened = self.env['quality.production.unit.scan'].create({'check_id': check.id, 'quick_pass': False})
+        self.assertEqual(reopened.scanned_count, 1)
+        for unit in units[1:]:
+            reopened._scan(unit.code)
+        self.assertIn('Усі вироби відскановано', reopened.scan_progress)
+        self.assertEqual(reopened.action_finish_scanning()['type'], 'ir.actions.act_window_close')
+        self.assertEqual(check.quality_state, 'none')
+        self.assertFalse(check.sample_ids.filtered(lambda sample: sample.visual_result))
+
+    def test_combined_profile_confirmation_uses_existing_assignment_audit(self):
+        production, check, _q, _s = self._stage_c_order()
+        self._stage_c_results(check, 3)
+        alert = production.quality_production_case_ids
+        coordinator = self._stage_c_user('profile-coordinator-%s' % production.id, ['quality.group_quality_manager', 'mrp.group_mrp_manager'])
+        master = self._stage_c_user('profile-master-%s' % production.id, ['quality_vataga.group_quality_production_master'])
+        executor = self._stage_c_user('profile-executor-%s' % production.id, ['quality_vataga.group_quality_production_executor', 'stock.group_stock_user'])
+        centers = production.workorder_ids.workcenter_id
+        self.assertEqual(len(centers), 1)
+        centers.with_user(coordinator).write({'quality_profile_master_id': master.id, 'quality_profile_executor_id': executor.id})
+        inspector = alert.user_id
+        before = production._quality_linked_history_moves()
+        alert.with_user(coordinator).action_apply_production_profile()
+        self.assertEqual(alert.production_master_id, master)
+        self.assertEqual(alert.production_executor_id, executor)
+        self.assertEqual(alert.user_id, inspector)
+        self.assertEqual(len(alert.production_decision_ids), 1)
+        self.assertIn(centers.display_name, alert.production_decision_ids.reason)
+        self.assertEqual(production._quality_linked_history_moves(), before)
+        with self.cr.savepoint(), self.assertRaises(UserError):
+            alert.with_user(coordinator).action_apply_production_profile()
+        with self.cr.savepoint(), self.assertRaises(AccessError):
+            alert.with_user(master).action_apply_production_profile()
+
+    def test_combined_shared_inspection_center_never_selects_first_area(self):
+        from ..models.production_case_ui import unique_production_center
+        self.assertEqual(unique_production_center([(1, False, False), (9, True, False)]), 1)
+        self.assertFalse(unique_production_center([(1, False, False), (2, False, False), (9, True, False)]))
+        self.assertFalse(unique_production_center([(9, True, False)]))
+        self.assertEqual(unique_production_center([(1, False, False), (2, False, True)]), 1)
+
+    def test_combined_manual_change_requires_explicit_new_reason(self):
+        _production, _check, _q, _s, alert, coordinator, master, executor = self._stage_c_ordinary()
+        with self.cr.savepoint(), self.assertRaises(UserError):
+            alert.with_user(coordinator).write({'production_executor_id': False})
+        alert.with_user(coordinator).write({'production_executor_id': False, 'production_assignment_reason': 'Виконавець недоступний; потрібне нове призначення.'})
+        self.assertEqual(len(alert.production_decision_ids.filtered(lambda event: event.event == 'assigned')), 2)
+        self.assertFalse(alert.production_confirm_ready)
+        self.assertIn('призначити', alert.production_next_action)
+        self.assertEqual(alert.production_master_id, master)
+
+    def test_combined_ordinary_next_actor_and_native_history_do_not_post(self):
+        production, check, _q, _s, alert, _coordinator, master, executor = self._stage_c_ordinary()
+        before = production._quality_linked_history_moves()
+        self.assertTrue(alert.with_user(master).production_confirm_ready)
+        alert.with_user(master).action_confirm_ordinary_production()
+        self.assertIn(executor.display_name, alert.production_next_action)
+        self.assertFalse(alert.with_user(master).production_case_can_execute)
+        self.assertEqual(production._quality_linked_history_moves(), before)
+        for _ in range(2):
+            action = production.action_open_quality_stock_history()
+            self.assertEqual(action['res_model'], 'stock.move.line')
+            self.assertEqual(action['domain'][0][2], before.ids)
+        self.assertFalse(alert.production_residual_operation_ids)
+        self.assertEqual(check.quality_state, 'fail')
+
+    def test_combined_escalation_reason_is_separate_and_frozen(self):
+        _production, _check, _q, _s, alert, coordinator, master, _executor = self._stage_c_ordinary()
+        ordinary_reason = alert.decision_reason
+        category = self.env['approval.category'].create({'name': 'Combined explicit council', 'company_id': alert.company_id.id, 'approval_minimum': 1})
+        alert.team_id.write({'quality_mrb_category_id': category.id})
+        with self.cr.savepoint(), self.assertRaisesRegex(UserError, 'причину передачі'):
+            alert.with_user(master).action_escalate_production_analysis()
+        alert.with_user(master).write({'production_analysis_reason': 'Потрібне окреме дослідження конструкції.'})
+        alert.with_user(master).action_escalate_production_analysis()
+        self.assertEqual(alert.decision_reason, ordinary_reason)
+        self.assertEqual(alert.production_decision_ids.filtered(lambda event: event.event == 'escalated').reason, 'Потрібне окреме дослідження конструкції.')
+        with self.cr.savepoint(), self.assertRaises(UserError):
+            alert.with_user(coordinator).write({'production_analysis_reason': 'Змінена історія'})

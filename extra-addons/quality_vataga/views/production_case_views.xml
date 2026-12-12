@@ -46,6 +46,7 @@
             </xpath>
             <xpath expr="//group[@name='technical_board_action']" position="before">
                 <field name="production_case_mo_id" invisible="1"/>
+                <field name="company_id" invisible="1"/>
                 <field name="production_case_ready" invisible="1"/>
                 <field name="production_case_can_execute" invisible="1"/>
                 <field name="production_case_can_confirm" invisible="1"/>
@@ -58,7 +59,7 @@
                 <field name="production_residual_operation_ids" invisible="1"/>
                 <group string="Виробничий брак — підтверджений залишок" invisible="not production_case_mo_id">
                     <group>
-                        <field name="production_case_mo_id" string="MO"/>
+                        <field name="production_case_mo_id" string="Виробниче замовлення"/>
                         <field name="production_disposition_id" string="Розподіл ВТК"/>
                         <field name="production_case_status"/>
                         <field name="production_route" string="Маршрут обробки"/>
@@ -70,20 +71,55 @@
                         <field name="production_case_held_qty"/>
                         <field name="production_case_disposed_qty"/>
                     </group>
-                    <group string="Призначення відповідальних">
+                    <group string="Відповідальні" colspan="2">
+                        <field name="production_assignments_missing" invisible="1"/>
+                        <field name="production_profile_available" invisible="1"/>
+                        <field name="production_confirm_ready" invisible="1"/>
+                        <field name="production_master_id" string="Майстер" readonly="1"/>
+                        <field name="production_executor_id" string="Виконавець" readonly="1"/>
+                        <field name="user_id" string="Інспектор якості" readonly="1"/>
+                        <field name="production_assignment_help" readonly="1" nolabel="1" colspan="2" invisible="not production_assignment_help"/>
+                        <button name="action_apply_production_profile" type="object" string="Підтвердити відповідальних за профілем ділянки"
+                            class="btn-secondary" colspan="2" invisible="not production_profile_available"/>
+                    </group>
+                    <group name="quality_missing_assignments" string="Призначте відповідальних" colspan="2" invisible="not production_assignments_missing">
                         <field name="production_master_id" readonly="production_route == 'board' or not production_case_can_assign"
-                               domain="[('active', '=', True), ('share', '=', False), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
+                               domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
                         <field name="production_executor_id" readonly="production_route == 'board' or not production_case_can_assign" invisible="production_route == 'board'"
-                               domain="[('active', '=', True), ('share', '=', False), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
+                               domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('id', '!=', production_master_id), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
                         <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
                     </group>
-                    <group string="Рішення щодо браку / аналіз техради">
-                        <div class="text-muted" colspan="2">Інспектор фіксує першопричину. Для звичайного рішення вона обов’язкова. Якщо потрібен додатковий аналіз, оберіть команду техради, вкажіть підставу передачі та передайте випадок на аналіз без складського виконання.</div>
-                        <field name="production_case_proposal" readonly="not production_case_ready or not production_case_can_prepare"/>
-                        <field name="decision_reason" string="Підстава пропозиції / передачі техраді"
-                               readonly="not production_case_can_prepare and not production_case_can_escalate"/>
+                    <details colspan="2" invisible="production_assignments_missing"><summary>Змінити або відкликати призначення</summary>
+                        <group>
+                            <field name="production_master_id" readonly="production_route == 'board' or not production_case_can_assign"
+                                domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
+                            <field name="production_executor_id" readonly="production_route == 'board' or not production_case_can_assign" invisible="production_route == 'board'"
+                                domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('id', '!=', production_master_id), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
+                            <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
+                        </group>
+                    </details>
+                    <group string="Рішення майстра" name="quality_ordinary_decision" invisible="production_route == 'board'">
+                        <field name="production_case_proposal" string="Рішення" readonly="not production_case_ready or not production_case_can_prepare"/>
+                        <field name="decision_reason" string="Обґрунтування рішення"
+                               readonly="not production_case_can_prepare"/>
                         <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}" invisible="production_route != 'board' and not approval_user_id"/>
                     </group>
+                    <group string="Рішення техради" invisible="production_route != 'board'">
+                        <field name="production_case_proposal" string="Рішення" readonly="not production_case_ready or not production_case_can_prepare"/>
+                        <field name="decision_reason" string="Обґрунтування рішення техради" readonly="not production_case_can_prepare"/>
+                        <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}"/>
+                    </group>
+                    <group string="Наступна дія" colspan="2"><field name="production_next_action" readonly="1" nolabel="1"/></group>
+                    <details colspan="2"><summary>Потрібен додатковий аналіз техради</summary>
+                        <p>Передавайте складні випадки за потреби. Для звичайного виробничого браку достатньо рішення майстра та окремого виконавця.</p>
+                        <p>Для передачі потрібні окрема причина та команда техради з налаштованим колективним погодженням. Передачу виконує інспектор ВТК або призначений майстер.</p>
+                        <group><field name="team_id" string="Команда техради" readonly="not production_case_can_escalate and production_route != 'board'"/>
+                            <field name="production_analysis_reason" readonly="not production_case_can_escalate"/>
+                        </group>
+                        <button name="action_escalate_production_analysis" type="object" string="Передати на аналіз техраді"
+                            class="btn-secondary" invisible="not production_case_can_escalate"/>
+                        <p invisible="production_route != 'board'">Випадок передано техраді. Причина передачі та попередні результати залишаються в історії.</p>
+                    </details>
                     <group>
                         <field name="production_proposed_by_id" invisible="not production_proposed_at"/>
                         <field name="production_proposed_at" invisible="not production_proposed_at"/>
@@ -94,16 +130,14 @@
                         <field name="production_d_requested_at" invisible="not production_d_requested_at"/>
                     </group>
                     <button name="action_confirm_ordinary_production" type="object" string="Підтвердити звичайне рішення"
-                            class="oe_highlight" confirm="Підтвердити рішення майстра для окремого складського виконавця?"
-                            invisible="not production_case_ready or not production_case_can_confirm"/>
+                            class="oe_highlight" confirm="Підтвердити рішення майстра для окремого виконавця?"
+                            invisible="not production_confirm_ready"/>
                     <button name="action_execute_ordinary_production" type="object" string="Виконати рішення майстра"
                             class="oe_highlight" confirm="Виконати підтверджене рішення лише для залишку карантину?"
                             invisible="production_route != 'ordinary' or not production_current_decision_id or not production_case_ready or not production_case_can_execute"/>
                     <button name="action_revoke_ordinary_production" type="object" string="Відкликати невиконане рішення"
                             confirm="Відкликати рішення? Для виконання знадобиться нове підтвердження майстра."
                             invisible="not production_case_can_revoke"/>
-                    <button name="action_escalate_production_analysis" type="object" string="Передати на аналіз техраді"
-                            class="oe_highlight" invisible="not production_case_can_escalate"/>
                     <button name="action_send_for_board_approval" type="object" string="Надіслати рішення на колективне погодження"
                             class="oe_highlight" invisible="production_route != 'board' or (not production_case_ready and decision_type != 'component_control') or not production_case_can_prepare or not is_board_analysis_stage or is_approved"/>
                     <button name="action_approve_technical_board" type="object" string="Затвердити рішення техради"

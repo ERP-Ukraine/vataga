@@ -46,3 +46,5 @@ from . import production_disassembly_composition
 from . import production_component_replacement
 
 from . import final_scrap_shortage
+from . import production_case_ui
+from . import production_result_ui

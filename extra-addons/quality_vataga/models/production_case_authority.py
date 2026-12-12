@@ -113,7 +113,7 @@ class ProductionCaseAuthority(models.Model):
     production_route = fields.Selection([('unclassified', 'Не класифіковано'), ('ordinary', 'Звичайний брак'),
                                          ('board', 'Технічна рада')], default='unclassified', readonly=True, copy=False)
     production_master_id = fields.Many2one('res.users', string='Призначений майстер', copy=False)
-    production_executor_id = fields.Many2one('res.users', string='Складський виконавець', copy=False)
+    production_executor_id = fields.Many2one('res.users', string='Виконавець', copy=False)
     production_assignment_reason = fields.Text(string='Підстава призначення / відкликання', copy=False)
     production_current_decision_id = fields.Many2one('quality.production.case.decision', readonly=True, copy=False, ondelete='restrict')
     production_decision_ids = fields.One2many('quality.production.case.decision', 'alert_id', readonly=True)
@@ -176,7 +176,7 @@ class ProductionCaseAuthority(models.Model):
                 raise UserError(_('Призначте активного внутрішнього учасника з потрібною роллю та компанією.'))
         if (case.production_executor_id and (case.production_master_id == case.production_executor_id
                 or not case.production_executor_id.has_group('stock.group_stock_user'))):
-            raise UserError(_('Майстер і складський виконавець мають бути різними; виконавцю потрібен Stock User.'))
+            raise UserError(_('Майстер і виконавець мають бути різними; виконавцю потрібні права користувача складу.'))
 
     def _authority_event(self, event, reason, *, scope=False, supersedes=False):
         case = self.sudo()
@@ -235,7 +235,7 @@ class ProductionCaseAuthority(models.Model):
         decision = self._authority_event('confirmed', case.decision_reason, scope=scope)
         case.with_context(case_context(self.env)).write({
             'production_current_decision_id': decision.id, 'production_residual_approval': scope})
-        self._authority_note(_('Звичайне рішення підтвердив майстер. Очікує окремого складського виконавця.'))
+        self._authority_note(_('Звичайне рішення підтвердив майстер. Очікує окремого виконавця.'))
         return True
 
     def action_execute_ordinary_production(self):
@@ -262,6 +262,9 @@ class ProductionCaseAuthority(models.Model):
             raise UserError(_('Відкликати можна лише невиконане звичайне рішення.'))
         if not (case.production_assignment_reason or '').strip():
             raise UserError(_('Вкажіть причину відкликання перед новим призначенням.'))
+        previous = case.production_decision_ids.filtered(lambda event: event.event == 'assigned')[:1]
+        if previous and case.production_assignment_reason.strip() == previous.reason.strip():
+            raise UserError(_('Вкажіть нову причину відкликання рішення; попередня підстава призначення не є причиною відкликання.'))
         decision = case.production_current_decision_id
         self._authority_event('revoked', case.production_assignment_reason, scope=decision.scope, supersedes=decision.id)
         case.with_context(case_context(self.env)).write({
@@ -303,13 +306,13 @@ class ProductionCaseAuthority(models.Model):
             raise UserError(_('Передача на аналіз доступна до погодження рішення.'))
         if case.production_route == 'board':
             return True
-        if not (case.decision_reason or '').strip():
+        if not (case.production_analysis_reason or '').strip():
             raise UserError(_('Вкажіть причину передачі на аналіз техраді.'))
         category = case.team_id.quality_mrb_category_id
         if not category or not category.active or category.approval_type or category.company_id != case.company_id:
             raise UserError(_('Оберіть у полі «Команда» технічну раду з налаштованим колективним MRB.'))
         case.with_context(case_context(self.env)).write({'production_route': 'board'})
-        self._authority_event('escalated', case.decision_reason)
+        self._authority_event('escalated', case.production_analysis_reason)
         self._authority_note(_('Передано на аналіз команді %(team)s. Первинні результати QC збережено; складське рішення ще не погоджене.', team=case.team_id.display_name))
         return True
 
@@ -348,7 +351,9 @@ class ProductionCaseAuthority(models.Model):
                  'approval_user_id', 'production_residual_operation_ids', 'production_d_requested_at', 'stage_id', 'is_approved')
     def _compute_authority(self):
         for case in self:
-            open_case = bool(case.production_case_mo_id and not case.production_residual_operation_ids and not case.production_d_requested_at)
+            open_case = bool(case.production_case_mo_id and case.company_id in self.env.companies
+                and self.env.user.active and not self.env.user.share
+                and not case.production_residual_operation_ids and not case.production_d_requested_at)
             draft = open_case and not case.production_current_decision_id and case.production_route != 'board'
             master = self.env.user.has_group(MASTER) and case.production_master_id == self.env.user
             case.production_case_can_confirm = draft and master and case.decision_type in ('scrap', 'unbuild', 'repair')
@@ -373,6 +378,9 @@ class ProductionCaseAuthority(models.Model):
             if case.production_route == 'ordinary':
                 case.production_case_can_execute = bool(case.production_current_decision_id
                     and case.production_executor_id == self.env.user and case.production_master_id != self.env.user
+                    and case.production_current_decision_id.executor_id == self.env.user
+                    and case.production_current_decision_id.master_id != self.env.user
+                    and case.company_id in self.env.companies
                     and self.env.user.has_group(EXECUTOR) and self.env.user.has_group('stock.group_stock_user'))
             else:
                 case.production_case_can_execute = (case.production_route == 'board' and case.approval_user_id == self.env.user
@@ -417,6 +425,11 @@ class ProductionCaseAuthority(models.Model):
                 cases._lock_board_records()
                 cases.check_access_rule('write')
             for case in self.filtered('production_case_mo_id'):
+                if 'production_analysis_reason' in vals:
+                    case._authority_lock('inspector' if not self.env.user.has_group(COORDINATOR) else 'coordinator')
+                    if (case.production_route == 'board' or case.production_current_decision_id
+                            or case.is_approved or case.production_residual_operation_ids or case.production_d_requested_at):
+                        raise UserError(_('Причина вже виконаної передачі на аналіз незмінна; вона збережена в історії.'))
                 if 'action_corrective' in vals and case.production_route == 'board':
                     case._lock_board_records()
                     if case.production_current_decision_id or case.is_approved:
@@ -437,7 +450,9 @@ class ProductionCaseAuthority(models.Model):
                     if (case.production_current_decision_id or (case.production_route == 'board' and {'production_master_id', 'production_executor_id'} & vals.keys())
                             or case.is_approved or case.production_residual_operation_ids or case.production_d_requested_at):
                         raise UserError(_('Спершу відкличте невиконане звичайне рішення; критичний маршрут незмінний.'))
-                    if not (vals.get('production_assignment_reason', case.production_assignment_reason) or '').strip():
+                    assignment_reason = (vals.get('production_assignment_reason') if {'production_master_id', 'production_executor_id'} & vals.keys()
+                        else vals.get('production_assignment_reason', case.production_assignment_reason))
+                    if not (assignment_reason or '').strip():
                         raise UserError(_('Вкажіть підставу призначення.'))
                 elif 'production_assignment_reason' in vals:
                     case._authority_lock('coordinator')

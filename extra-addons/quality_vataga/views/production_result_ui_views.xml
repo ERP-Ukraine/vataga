@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="quality_responsibility_profile_workcenter" model="ir.ui.view">
+        <field name="name">mrp.workcenter.quality.responsibility.profile</field>
+        <field name="model">mrp.workcenter</field>
+        <field name="inherit_id" ref="mrp.mrp_workcenter_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="before">
+                <group string="Відповідальні за виробничу ділянку" groups="quality.group_quality_manager">
+                    <field name="company_id" invisible="1"/>
+                    <field name="quality_inspection_center"/>
+                    <p colspan="2">Для однозначної виробничої ділянки координатор може підтвердити цих відповідальних у сповіщенні про брак. Налаштування не змінює інспектора якості.</p>
+                    <field name="quality_profile_master_id" invisible="quality_inspection_center" domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
+                    <field name="quality_profile_executor_id" invisible="quality_inspection_center" domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('id', '!=', quality_profile_master_id), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="quality_business_result_mo" model="ir.ui.view">
+        <field name="name">mrp.production.quality.business.result</field>
+        <field name="model">mrp.production</field>
+        <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
+        <field name="priority">1500</field>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quality_quarantine_status']" position="attributes"><attribute name="invisible">1</attribute></xpath>
+            <xpath expr="//group[@name='group_extra_info']" position="inside">
+                <field name="quality_business_result" invisible="not quality_business_result"/>
+                <field name="quality_business_distribution" invisible="not quality_business_distribution"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_open_quality_stock_history" type="object" class="oe_stat_button" icon="fa-exchange"
+                    string="Історія переміщень" groups="stock.group_stock_user" invisible="not quality_quarantine_status"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

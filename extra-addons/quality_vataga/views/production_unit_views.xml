@@ -46,9 +46,12 @@
                 <group><field name="check_id" readonly="1" invisible="not check_id"/>
                     <field name="move_id" readonly="1" invisible="not move_id"/><field name="operation" invisible="not move_id"/>
                     <field name="output_unit_id" readonly="1" invisible="not output_unit_id"/>
+                    <field name="scan_progress" invisible="not check_id" readonly="1"/>
                     <field name="quick_pass" invisible="not check_id"/><field name="code"/><field name="last_result" readonly="1"/></group>
                 <p>Скануйте етикетку поточного фізичного виробу. Для ручного введення натисніть «Перевірити код».</p>
-                <footer><button name="action_scan" type="object" string="Перевірити код" class="btn-primary"/><button string="Закрити" special="cancel"/></footer>
+                <footer><button name="action_scan" type="object" string="Перевірити код" class="btn-primary"/>
+                    <button name="action_finish_scanning" type="object" string="Завершити сканування"/>
+                    <button string="Скасувати введення" special="cancel"/></footer>
             </form>
         </field>
     </record>

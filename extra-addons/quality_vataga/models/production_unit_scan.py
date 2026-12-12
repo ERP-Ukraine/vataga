@@ -1,5 +1,5 @@
 """Standard Odoo barcode handler; no additional scanner implementation."""
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 
@@ -16,6 +16,24 @@ class ProductionUnitScan(models.TransientModel):
     code = fields.Char(string='Код етикетки')
     quick_pass = fields.Boolean(string='Quick Pass: візуально придатний', default=True)
     last_result = fields.Char(string='Останній результат', readonly=True)
+    scan_progress = fields.Char(string='Ідентифікація виробів', compute='_compute_scan_progress')
+    scanned_count = fields.Integer(compute='_compute_scan_progress')
+    scan_total = fields.Integer(compute='_compute_scan_progress')
+
+    @api.depends('check_id', 'check_id.sample_ids.unit_id')
+    def _compute_scan_progress(self):
+        for wizard in self:
+            units = self.env['quality.production.unit']._for_check(wizard.check_id) if wizard.check_id else self.env['quality.production.unit']
+            scanned = units & wizard.check_id.sample_ids.unit_id
+            wizard.scanned_count = len(scanned)
+            wizard.scan_total = len(units)
+            wizard.scan_progress = (_('Усі вироби відскановано (%s). Контроль якості підтверджується окремо.', len(units))
+                if units and scanned == units else _('Відскановано %(count)s з %(total)s виробів', count=len(scanned), total=len(units))) if wizard.check_id else False
+
+    def action_finish_scanning(self):
+        self.ensure_one()
+        # Closing identification is deliberately not do_pass / Quick Pass.
+        return {'type': 'ir.actions.act_window_close'}
 
     def _scan(self, code):
         self.ensure_one()

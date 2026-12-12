@@ -66,22 +66,32 @@
             <form string="Заміна конкретних компонентів">
                 <group><field name="alert_id" string="Сповіщення про якість"/><field name="reason"/>
                     <field name="scope_unit_ids" invisible="1"/><field name="scope_line_ids" invisible="1"/>
+                    <field name="single_unit_id" invisible="1"/>
+                    <field name="finished_product_id" invisible="1"/>
                 </group>
                 <p>Підтвердьте фактичний компонент конкретного виробу та точну нову деталь CAB. Аналог потребує явної причини у погоджуваному плані. Кількість указується в основній одиниці відповідного товару. Підготовка плану не проводить рухів.</p>
-                <field name="line_ids">
+                <field name="line_ids" context="{'default_unit_id': single_unit_id}">
                     <tree><field name="unit_id"/><field name="old_product_id"/><field name="old_lot_id"/>
                         <field name="old_quantity"/><field name="new_product_id"/><field name="new_lot_id"/>
                         <field name="new_quantity"/></tree>
                     <form string="Конкретна заміна">
                         <group>
-                            <field name="unit_id" domain="[('id', 'in', parent.scope_unit_ids)]" options="{'no_create': True}"/>
-                            <field name="old_line_id" domain="[('id', 'in', parent.scope_line_ids)]" options="{'no_create': True}"/>
-                            <field name="old_product_id"/><field name="old_lot_id"/>
-                            <field name="old_unit_id" options="{'no_create': True}"/><field name="old_quantity"/>
-                            <field name="new_quant_id" domain="[('location_id.usage', '=', 'internal'), ('location_id.quality_quarantine', '=', False), ('location_id.warehouse_id.code', '=', 'CAB'), ('owner_id', '=', False), ('package_id', '=', False)]" options="{'no_create': True}"/>
-                            <field name="new_product_id"/><field name="new_lot_id"/>
-                            <field name="new_unit_id" options="{'no_create': True}"/><field name="new_quantity"/>
-                            <field name="analog_reason"/>
+                            <field name="available_old_line_ids" invisible="1"/><field name="available_new_quant_ids" invisible="1"/>
+                            <field name="available_old_unit_ids" invisible="1"/><field name="available_new_unit_ids" invisible="1"/>
+                            <field name="old_tracking" invisible="1"/><field name="new_tracking" invisible="1"/><field name="new_identity_required" invisible="1"/>
+                            <field name="old_product_id" invisible="1"/>
+                            <field name="unit_id" string="Бракований виріб" domain="[('id', 'in', parent.scope_unit_ids)]" options="{'no_create': True}"/>
+                            <field name="old_line_id" string="Зняти компонент (факт виробництва)" domain="[('id', 'in', available_old_line_ids)]" options="{'no_create': True}"/>
+                            <field name="old_lot_id" invisible="old_tracking == 'none'"/>
+                            <field name="old_unit_id" domain="[('id', 'in', available_old_unit_ids)]" invisible="not available_old_unit_ids" required="bool(available_old_unit_ids)" options="{'no_create': True}"/>
+                            <field name="old_quantity" string="Кількість зняти"/>
+                            <field name="replacement_product_id" domain="[('type', '=', 'product'), ('id', '!=', parent.finished_product_id)]" required="1" options="{'no_create': True}"/>
+                            <field name="new_quant_id" string="Доступна деталь — партія та місце" domain="[('id', 'in', available_new_quant_ids)]" options="{'no_create': True}"/>
+                            <field name="new_lot_id" invisible="new_tracking == 'none'"/>
+                            <field name="new_unit_id" domain="[('id', 'in', available_new_unit_ids)]" invisible="not new_identity_required" required="new_identity_required" options="{'no_create': True}"/>
+                            <field name="new_quantity" string="Кількість встановити"/>
+                            <field name="analog_reason" invisible="not replacement_product_id or replacement_product_id == old_product_id" required="replacement_product_id and replacement_product_id != old_product_id"/>
+                            <field name="replacement_help" nolabel="1" readonly="1" colspan="2"/>
                         </group>
                     </form>
                 </field>

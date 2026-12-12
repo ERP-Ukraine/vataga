@@ -91,7 +91,7 @@ export class QualityMeasurementMatrix extends Component {
             !this.isEditable ||
             this.state.addingSamples ||
             this.state.removingSamples ||
-            this.state.saving
+            this.state.saving || Object.keys(this.state.drafts).length
         ) {
             return;
         }
@@ -124,7 +124,7 @@ export class QualityMeasurementMatrix extends Component {
             !this.isEditable ||
             this.state.addingSamples ||
             this.state.removingSamples ||
-            this.state.saving
+            this.state.saving || Object.keys(this.state.drafts).length
         ) {
             return;
         }

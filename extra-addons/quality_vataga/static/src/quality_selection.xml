@@ -4,7 +4,7 @@
          Stored historical values remain readable and server authorization is unchanged. -->
     <t t-name="quality_vataga.LegacyAlertDecisionOptions" t-inherit="web.SelectionField" t-inherit-mode="extension">
         <xpath expr="//t[@t-foreach='options']/option" position="attributes">
-            <attribute name="t-if">props.record.resModel !== 'quality.alert' || props.name !== 'decision_type' || props.record.data.production_case_mo_id || (option[0] !== 'repair' &amp;&amp; (!props.record.data.board_is_quarantine_case || !['unbuild', 'return_supplier'].includes(option[0])))</attribute>
+            <attribute name="t-if">(props.record.resModel !== 'quality.alert' || props.name !== 'decision_type' || props.record.data.production_case_mo_id || (option[0] !== 'repair' &amp;&amp; (!props.record.data.board_is_quarantine_case || !['unbuild', 'return_supplier'].includes(option[0])))) &amp;&amp; (props.record.resModel !== 'quality.alert' || props.name !== 'production_case_proposal' || !props.record.data.production_case_mo_id || props.record.data.production_route === 'board' || ['scrap', 'unbuild', 'repair'].includes(option[0]) || props.record.data.production_case_proposal === option[0])</attribute>
         </xpath>
     </t>
 </templates>

@@ -226,6 +226,8 @@ class ReplacementWizard(models.TransientModel):
     line_ids = fields.One2many('quality.component.replacement.line', 'wizard_id', string='Заміни')
     scope_unit_ids = fields.Many2many('quality.production.unit', compute='_compute_scope')
     scope_line_ids = fields.Many2many('stock.move.line', compute='_compute_scope')
+    single_unit_id = fields.Many2one('quality.production.unit', compute='_compute_scope')
+    finished_product_id = fields.Many2one(related='alert_id.product_id')
 
     @api.depends('alert_id')
     def _compute_scope(self):
@@ -238,6 +240,7 @@ class ReplacementWizard(models.TransientModel):
             wizard.scope_unit_ids = self.env['quality.production.unit'].browse([
                 key for scope in scopes for key in scope.get('held_unit_ids', [])])
             wizard.scope_line_ids = composition_sources(wizard.alert_id.production_case_mo_id)[1]
+            wizard.single_unit_id = wizard.scope_unit_ids if len(wizard.scope_unit_ids) == 1 else False
 
     @api.model
     def default_get(self, names):
@@ -250,7 +253,13 @@ class ReplacementWizard(models.TransientModel):
             if 'line_ids' in names:
                 keys = {'unit_id', 'old_line_id', 'old_unit_id', 'old_quantity',
                         'new_quant_id', 'new_unit_id', 'new_quantity', 'analog_reason'}
-                vals['line_ids'] = [Command.create({k: row[k] for k in keys}) for row in plan.get('rows', [])]
+                vals['line_ids'] = [Command.create(dict({k: row[k] for k in keys},
+                    replacement_product_id=self.env['stock.quant'].browse(row['new_quant_id']).product_id.id)) for row in plan.get('rows', [])]
+                if not vals['line_ids']:
+                    scopes = super(ReplacementCase, case)._production_residual_scope()
+                    units = {key for scope in scopes for key in scope.get('held_unit_ids', [])}
+                    if len(units) == 1:
+                        vals['line_ids'] = [Command.create({'unit_id': next(iter(units))})]
         return vals
 
     @api.model_create_multi
@@ -272,6 +281,8 @@ class ReplacementWizard(models.TransientModel):
         case = self.alert_id._replacement_editor()
         rows = []
         for line in self.line_ids:
+            if line.replacement_product_id and line.new_quant_id.product_id != line.replacement_product_id:
+                raise UserError(_('Оберіть доступний залишок саме встановлюваного товару.'))
             row = {key: line[key].id for key in ('unit_id', 'old_line_id', 'old_unit_id', 'new_quant_id', 'new_unit_id')}
             row.update(old_quantity=line.old_quantity, new_quantity=line.new_quantity, analog_reason=line.analog_reason or '',
                 new_product_id=line.new_quant_id.product_id.id, new_lot_id=line.new_quant_id.lot_id.id,
@@ -307,6 +318,81 @@ class ReplacementWizardLine(models.TransientModel):
     new_unit_id = fields.Many2one('quality.production.unit', string='ID нової деталі')
     new_quantity = fields.Float(string='Додати, в од. товару', required=True, default=1)
     analog_reason = fields.Text(string='Підстава дозволу аналога')
+    replacement_product_id = fields.Many2one('product.product', string='Встановити компонент')
+    available_old_line_ids = fields.Many2many('stock.move.line', compute='_compute_replacement_choices')
+    available_new_quant_ids = fields.Many2many('stock.quant', compute='_compute_replacement_choices')
+    available_old_unit_ids = fields.Many2many('quality.production.unit', 'quality_replace_old_choices_rel', compute='_compute_replacement_choices')
+    available_new_unit_ids = fields.Many2many('quality.production.unit', 'quality_replace_new_choices_rel', compute='_compute_replacement_choices')
+    old_tracking = fields.Selection(related='old_product_id.tracking')
+    new_tracking = fields.Selection(related='replacement_product_id.tracking')
+    new_identity_required = fields.Boolean(related='replacement_product_id.quality_unit_identity_control')
+    replacement_help = fields.Text(compute='_compute_replacement_choices')
+
+    @api.depends('unit_id', 'wizard_id.scope_line_ids', 'old_line_id', 'replacement_product_id', 'new_quant_id')
+    def _compute_replacement_choices(self):
+        for row in self:
+            sources = row.wizard_id.scope_line_ids.filtered(lambda source: row.unit_id in line_children(source)) if row.unit_id else self.env['stock.move.line']
+            current = current_component_ids(row.unit_id)
+            row.available_old_line_ids = sources.filtered(lambda source: not source.quality_unit_ids or bool(source.quality_unit_ids & current))
+            row.available_old_unit_ids = row.old_line_id.quality_unit_ids & current
+            row.available_new_quant_ids = self.env['stock.quant']
+            row.available_new_unit_ids = self.env['quality.production.unit']
+            row.replacement_help = _('Оберіть фактично спожитий компонент. Для звичайних матеріалів без індивідуальних ID належність конкретному виробу підтверджується причиною плану та наявними документами.')
+            if not row.replacement_product_id or not row.wizard_id.alert_id:
+                continue
+            case = row.wizard_id.alert_id
+            try:
+                quants = self.env['stock.quant'].search([
+                    ('company_id', '=', case.company_id.id), ('product_id', '=', row.replacement_product_id.id),
+                    ('location_id.usage', '=', 'internal'), ('location_id.quality_quarantine', '=', False),
+                    ('location_id.warehouse_id', '=', case.production_case_mo_id.picking_type_id.warehouse_id.id),
+                    ('owner_id', '=', False), ('package_id', '=', False), ('quantity', '>', 0),
+                ]).filtered(lambda quant: quant.quantity > quant.reserved_quantity)
+                row.available_new_quant_ids = quants
+                if row.new_quant_id and row.new_identity_required:
+                    candidates = self.env['quality.production.unit'].search([
+                        ('company_id', '=', case.company_id.id), ('product_id', '=', row.replacement_product_id.id),
+                        ('lot_id', '=', row.new_quant_id.lot_id.id), ('state', '=', 'active')])
+                    row.available_new_unit_ids = candidates.filtered(lambda unit: unit._current_stock_line().location_dest_id == row.new_quant_id.location_id)
+                if not quants:
+                    row.replacement_help = _('Немає доступного вільного залишку цього компонента на складі ділянки. Перевірте партію, місце зберігання та резерви; карантинні деталі не пропонуються.')
+            except AccessError:
+                row.replacement_help = _('Перегляд залишків обмежений чинними правами складу. Зверніться до координатора або уповноваженого складського працівника.')
+
+    @api.onchange('unit_id')
+    def _onchange_replacement_unit(self):
+        if self.old_line_id and self.old_line_id not in self.available_old_line_ids:
+            self.old_line_id = False
+            self.old_unit_id = False
+
+    @api.onchange('old_line_id')
+    def _onchange_old_component(self):
+        self.old_unit_id = self.available_old_unit_ids if len(self.available_old_unit_ids) == 1 else False
+        self.replacement_product_id = self.old_product_id
+        if self.old_unit_id:
+            self.old_quantity = self.env.ref('uom.product_uom_unit')._compute_quantity(1, self.old_product_id.uom_id, round=False)
+        else:
+            self.old_quantity = min(1, self.old_line_id.quantity_product_uom) if self.old_line_id else 1
+        self.new_quantity = self.old_quantity
+        self._onchange_replacement_product()
+
+    @api.onchange('replacement_product_id')
+    def _onchange_replacement_product(self):
+        self.new_quant_id = False
+        self.new_unit_id = False
+        if self.replacement_product_id == self.old_product_id:
+            self.analog_reason = False
+        if len(self.available_new_quant_ids) == 1:
+            self.new_quant_id = self.available_new_quant_ids
+        self._onchange_new_component_quant()
+
+    @api.onchange('new_quant_id')
+    def _onchange_new_component_quant(self):
+        self.new_unit_id = self.available_new_unit_ids if len(self.available_new_unit_ids) == 1 else False
+        if self.new_identity_required:
+            self.new_quantity = self.env.ref('uom.product_uom_unit')._compute_quantity(1, self.replacement_product_id.uom_id, round=False)
+        elif self.new_tracking == 'serial':
+            self.new_quantity = 1
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -314,6 +400,8 @@ class ReplacementWizardLine(models.TransientModel):
             wizard = self.env['quality.component.replacement'].browse(vals.get('wizard_id'))
             wizard.check_access_rule('read')
             wizard.alert_id._replacement_editor()
+            if vals.get('new_quant_id') and not vals.get('replacement_product_id'):
+                vals['replacement_product_id'] = self.env['stock.quant'].browse(vals['new_quant_id']).product_id.id
         return super().create(vals_list)
 
     def write(self, vals):
