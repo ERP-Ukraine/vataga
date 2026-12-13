@@ -94,7 +94,7 @@
             </xpath>
             <xpath expr="//sheet/group" position="before">
                 <field name="quality_alert_id" invisible="1"/>
-                <group string="Підтверджене рішення про утриманий брак" invisible="not quality_alert_id">
+                <group string="Акт невідповідності та браковані вироби" invisible="not quality_alert_id">
                     <field name="quality_alert_id" force_save="1"/>
                     <field name="quality_disposition_id"/>
                     <field name="quality_allowed_unit_ids" invisible="1"/>

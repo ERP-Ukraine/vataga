@@ -85,7 +85,7 @@
                 </group>
                 <group string="Сортування" invisible="not quality_actual_return or state != 'done'">
                     <p colspan="2">Для звичайних компонентів зазначте придатну та непридатну кількість. Решта залишиться в карантині. Для компонентів з обов’язковим контролем розподіл визначається його результатами.</p>
-                    <field name="quality_actual_sort_line_ids" nolabel="1" colspan="2" readonly="False">
+                    <field name="quality_actual_sort_line_ids" nolabel="1" colspan="2" readonly="False" options="{'link': False, 'unlink': False}">
                         <tree editable="bottom" create="0" delete="0">
                             <field name="product_id" readonly="1"/><field name="lot_id" readonly="1"/>
                             <field name="quality_unit_ids" widget="many2many_tags" readonly="1"/>

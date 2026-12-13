@@ -20,7 +20,11 @@ def case_internal(env):
     return env.context.get(CASE_CONTEXT) is CASE_OPERATION
 
 
-def check_residual_stock(env, scopes, *, lock=False):
+def check_residual_stock(env, scopes, *, lock=False, reservation_lines=None):
+    # Private callers may supply only their independently authenticated native
+    # self-move. All other reservations remain forbidden, including on legacy routes.
+    own = reservation_lines or env['stock.move.line']
+    matched = env['stock.move.line']
     unit = env.ref('uom.product_uom_unit')
     for scope in scopes:
         source = env['stock.move.line'].sudo().browse(scope['id']).exists()
@@ -48,10 +52,24 @@ def check_residual_stock(env, scopes, *, lock=False):
         identified = bool(scope.get('unit_stock_proven'))
         if identified:
             source.move_id._quality_verify_residual_source(source, scope)
-        if (any(quant.reserved_quantity or (quant.quantity and (quant.owner_id or quant.package_id))
+        reserved_lines = own.filtered(lambda line: line.product_id == source.product_id
+            and line.company_id == source.company_id and line.lot_id == source.lot_id
+            and line.location_id == source.location_dest_id)
+        if any(line.state in ('done', 'cancel') or line.owner_id or line.package_id or line.result_package_id
+               or line.location_dest_id != source.location_dest_id
+               or not isfinite(line.quantity_product_uom) or line.quantity_product_uom <= 0
+               for line in reserved_lines):
+            raise UserError(_('Резерв ремонту не відповідає вихідному карантину.'))
+        matched |= reserved_lines
+        reserved = sum(reserved_lines.mapped('quantity_product_uom'))
+        if (any(quant.reserved_quantity < 0 or (quant.quantity and (quant.owner_id or quant.package_id))
                 or quant.quantity < 0 for quant in quants)
+                or not isclose(sum(quants.mapped('reserved_quantity')), reserved, rel_tol=0, abs_tol=1e-9)
+                or reserved > quantity
                 or (not identified and not isclose(sum(quants.mapped('quantity')), quantity, rel_tol=0, abs_tol=1e-9))):
-            raise UserError(_('Фактичний карантин має точно відповідати залишку без резерву, власника та пакування.'))
+            raise UserError(_('Фактичний карантин має відповідати залишку без чужого резерву, власника та пакування.'))
+    if matched != own:
+        raise UserError(_('Резерв ремонту не належить підтвердженому залишку.'))
 
 
 def complete_residual_scrap(env, scopes, origin, *, alert_id=False):

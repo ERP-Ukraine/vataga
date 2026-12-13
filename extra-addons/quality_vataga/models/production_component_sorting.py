@@ -14,7 +14,7 @@ class RecoveredComponentLine(models.Model):
     quality_sort_good_qty = fields.Float(string='Придатні', digits='Product Unit of Measure', copy=False)
     quality_sort_bad_qty = fields.Float(string='Непридатні', digits='Product Unit of Measure', copy=False)
     quality_sort_remaining_qty = fields.Float(string='У карантині', compute='_compute_simple_sort')
-    quality_sort_requires_check = fields.Boolean(compute='_compute_simple_sort')
+    quality_sort_requires_check = fields.Boolean(string='Обов’язковий контроль', compute='_compute_simple_sort')
 
     def _quality_sort_order(self):
         return self.move_id.unbuild_id.filtered('quality_actual_return')

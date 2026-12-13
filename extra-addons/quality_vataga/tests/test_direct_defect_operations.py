@@ -136,3 +136,24 @@ class TestDirectDefectOperations(TransactionCase):
             inspection.action_complete_measurement_matrix()
         self.assertEqual(root.quality_assignment_disposition_id.released_qty, 1)
         self.assertEqual(check.quality_state, 'fail')
+
+    def test_foreign_quarantine_reservation_blocks_rework_without_posting(self):
+        values, case = self._case()
+        action = case.action_open_native_repair()
+        repair = self.env['repair.order'].browse(action['res_id']).with_user(self.operator)
+        repair.action_validate()
+        repair.action_repair_start()
+        quant = self.env['stock.quant']
+        quant._update_reserved_quantity(repair.product_id, repair.location_id, 1,
+                                        lot_id=repair.lot_id, strict=True)
+        try:
+            with self.assertRaises(UserError), self.env.cr.savepoint():
+                repair.action_repair_done()
+            self.assertEqual(repair.state, 'under_repair')
+            self.assertFalse(repair.move_id)
+            self.assertFalse(repair.quality_c_check_id)
+        finally:
+            quant._update_reserved_quantity(repair.product_id, repair.location_id, -1,
+                                            lot_id=repair.lot_id, strict=True)
+        repair.action_repair_done()
+        self.assertEqual(repair.state, 'done')

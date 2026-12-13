@@ -81,7 +81,7 @@ class NativeRepairParts(models.Model):
                         raise UserError(_('Фізичний виріб не перебуває у вихідному карантині.'))
                 # Native repair's finished self-move is created only at completion;
                 # component reservations are in their own stock location.
-                case._native_check_stock(case._native_available_scope(excluding=repair, claims=False))
+                case._native_check_stock(case._native_available_scope(excluding=repair, claims=False), repair=repair)
 
     @api.model_create_multi
     def create(self, vals_list):

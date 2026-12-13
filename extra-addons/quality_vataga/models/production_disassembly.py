@@ -422,9 +422,12 @@ class ManagedDisassembly(models.Model):
             self.with_context(disassembly_context(self.env)).write({'quality_recovery_plan': plan})
         target = self.with_company(case.company_id)
         complete_exact_unbuild(target.with_context(disassembly_context(target.env)), source, plan)
-        self.with_context(disassembly_context(self.env)).message_post(author_id=self.env.user.partner_id.id,
-                                body=_('Розібрано %(quantity)s шт. з карантину. Відновлені компоненти утримуються до перевірки. Рішення %(decision)s; початкова QC збережена.',
-                                quantity=self.product_qty, decision=case.production_current_decision_id.id))
+        message = _('Розібрано %(quantity)s шт. з карантину. Компоненти очікують сортування та обов’язкового контролю, якщо він налаштований. Початкова QC збережена.',
+                    quantity=self.product_qty)
+        if case.production_current_decision_id:
+            message += ' ' + _('Рішення %(decision)s.', decision=case.production_current_decision_id.id)
+        self.with_context(disassembly_context(self.env)).message_post(
+            author_id=self.env.user.partner_id.id, body=message)
         return True
 
     def action_validate(self):

@@ -112,11 +112,28 @@ class NativeDefectDocuments(models.Model):
                 scope['quantity'] -= amount
         return [row for row in scopes if row['quantity'] > 0]
 
-    def _native_check_stock(self, scopes):
+    def _native_check_stock(self, scopes, *, repair=None):
         from .production_unit_stock import prove_unit_quarantine
         # Repair's finished self-move changes the source line, not the physical
         # quarantine balance. Pending reinspection must still count in that pool.
         case = self.sudo()
+        own = self.env['stock.move.line']
+        if repair:
+            from .production_case_repair import repair_internal
+            if len(repair) != 1 or repair.quality_native_alert_id != case:
+                raise UserError(_('Резерв має належати цьому ремонту та акту.'))
+            own = self.env['stock.move.line'].sudo().search([
+                ('move_id.repair_id', '=', repair.id), ('move_id.repair_line_type', '=', False),
+                ('state', 'not in', ['done', 'cancel']), ('quantity', '>', 0)])
+            if own and (not repair_internal(self.env) or len(own) != 1
+                    or own.move_id != repair.move_id or repair.state != 'under_repair'
+                    or own.product_id != repair.product_id or own.company_id != repair.company_id
+                    or own.lot_id != repair.lot_id or own.location_id != repair.location_id
+                    or own.location_dest_id != repair.location_id or own.owner_id
+                    or own.package_id or own.result_package_id
+                    or own.quality_unit_ids != repair.quality_c_unit_id
+                    or not isclose(own.quantity_product_uom, 1, abs_tol=1e-9)):
+                raise UserError(_('Є неочікуваний резерв виробу ремонту.'))
         checks = deepcopy(case.production_residual_approval or [])
         for row in checks:
             source = self.env['stock.move.line'].sudo().browse(row['id'])
@@ -126,7 +143,9 @@ class NativeDefectDocuments(models.Model):
                 row.update(quantity=len(units), held_unit_ids=sorted(units.ids))
                 if not units:
                     continue
-                proof = prove_unit_quarantine(self.env, source)
+                proof = prove_unit_quarantine(self.env, source, reservation_lines=own.filtered(
+                    lambda line: line.product_id == source.product_id and line.lot_id == source.lot_id
+                    and line.location_id == source.location_dest_id))
                 if not proof['unit_stock_proven'] or sorted(proof['held_unit_ids']) != sorted(row['held_unit_ids']):
                     raise UserError(_('Фактичні ID карантину не відповідають необробленому браку.'))
                 # The original production verifier expects ALL original bad IDs.
@@ -141,7 +160,8 @@ class NativeDefectDocuments(models.Model):
                     self.env.ref('uom.product_uom_unit'), round=False) for doc in scraps)
                 row['quantity'] -= sum(unbuilds.mapped('product_qty'))
                 row['quantity'] -= sum(child.produced_qty - child.remaining_qty for child in children)
-        check_residual_stock(self.env, [row for row in checks if row['quantity'] > 0], lock=True)
+        check_residual_stock(self.env, [row for row in checks if row['quantity'] > 0],
+                             lock=True, reservation_lines=own)
 
     def _native_open(self, kind):
         self.ensure_one()
