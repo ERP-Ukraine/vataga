@@ -212,6 +212,7 @@ class SimpleComponentSorting(models.Model):
                     move._action_confirm(merge=False)
                     move.move_line_ids.unlink()
                     move.write({'move_line_ids': [Command.create({'product_id': line.product_id.id,
+                        'picking_id': picking.id,
                         'product_uom_id': line.product_uom_id.id, 'quantity': amount, 'lot_id': line.lot_id.id,
                         'location_id': self.location_dest_id.id, 'location_dest_id': destination.id,
                         'quality_unit_ids': [Command.set(line.quality_unit_ids.ids)], 'picked': True})], 'picked': True})
@@ -219,7 +220,7 @@ class SimpleComponentSorting(models.Model):
             if not picking:
                 return True  # all uncertain / nothing new: no empty stock document
             picking.with_context(context, cancel_backorder=True)._action_done()
-            for line in picking.move_line_ids.filtered(lambda row: row.location_dest_id == warehouse.quality_disassembly_defect_location_id):
+            for line in picking.move_ids.move_line_ids.filtered(lambda row: row.location_dest_id == warehouse.quality_disassembly_defect_location_id):
                 scrap = target.env['stock.scrap'].create({'quality_d_unbuild_id': self.id,
                     'quality_d_unit_id': line.quality_unit_ids.id, 'quality_d_source_line_id': line.id,
                     'company_id': self.company_id.id, 'product_id': line.product_id.id,

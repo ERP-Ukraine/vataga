@@ -130,6 +130,26 @@ class TestNativeDefectDocuments(TransactionCase):
         order.action_validate()
         self.assertEqual(order.produce_line_ids.ids, before)
 
+    def test_ordinary_bad_component_is_linked_to_transfer_and_scrapped_once(self):
+        _values, _case, _master, executor, order = self._open_unbuild()
+        order.action_validate()
+        line = order.quality_actual_sort_line_ids
+        self.assertFalse(line.quality_sort_requires_check)
+        line.with_user(executor).write({'quality_sort_bad_qty': line.quantity})
+        order.action_sort_disassembly_components()
+        picking = order.quality_sort_picking_id
+        self.assertEqual(picking.move_line_ids, picking.move_ids.move_line_ids)
+        self.assertTrue(picking.move_line_ids)
+        scrap = order.quality_component_scrap_ids
+        self.assertEqual(len(scrap), 1)
+        self.assertEqual(scrap.state, 'done')
+        self.assertEqual(scrap.scrap_qty, line.quantity)
+        self.assertEqual(scrap.quality_d_source_line_id.picking_id, picking)
+        self.assertEqual(line.quality_unit_ids.state, 'scrapped')
+        order.action_sort_disassembly_components()
+        self.assertEqual(order.quality_component_scrap_ids, scrap)
+        self.assertEqual(order.quality_sort_picking_id, picking)
+
     def test_configured_component_control_cannot_be_bypassed_by_manual_sort(self):
         values, case, _master, executor, order = self._open_unbuild()
         order.action_validate()

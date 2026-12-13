@@ -32,6 +32,7 @@
             </xpath>
             <xpath expr="//button[@name='action_prepare_quality_disassembly']" position="attributes">
                 <attribute name="string">Розбирання</attribute>
+                <attribute name="invisible">not quality_disassembly_can_prepare or (production_native_operations and production_route != 'board')</attribute>
             </xpath>
             <xpath expr="//group[@name='quality_residual_plan']" position="attributes">
                 <attribute name="invisible">decision_type != 'unbuild' or not quality_disassembly_plan</attribute>
