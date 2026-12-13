@@ -62,6 +62,9 @@
             <xpath expr="//field[@name='quality_unit_ids']" position="attributes">
                 <attribute name="invisible">not quality_return_requires_ids</attribute>
             </xpath>
+            <xpath expr="//group[field[@name='quality_sort_inspector_id']]" position="attributes">
+                <attribute name="invisible">not quality_alert_id or state != 'done' or (quality_actual_return and not quality_actual_sort_requires_check)</attribute>
+            </xpath>
             <xpath expr="//button[@name='action_cancel_quality_disassembly']" position="attributes">
                 <attribute name="name">action_open_quality_disassembly_cancel</attribute>
                 <attribute name="string">Скасувати розбирання</attribute>
@@ -73,7 +76,10 @@
             <xpath expr="//sheet" position="inside">
                 <field name="quality_actual_return" invisible="1"/>
                 <field name="quality_return_requires_ids" invisible="1"/>
-                <group string="Фактичне повернення" invisible="not quality_actual_return">
+                <field name="quality_actual_sort_requires_check" invisible="1"/>
+                <field name="quality_actual_sort_has_ids" invisible="1"/>
+                <field name="quality_actual_sort_has_lots" invisible="1"/>
+                <group string="Фактичне повернення" invisible="not quality_actual_return or state != 'draft'">
                     <p colspan="2" invisible="state != 'draft'">Кількість попередньо запропонована за фактичним загальним споживанням. Уточніть те, що реально повертається з обраного виробу. Розрахунок не є доказом його фізичного складу. Нуль — компонент не повертається.</p>
                     <field name="quality_return_line_ids" nolabel="1" colspan="2" readonly="state != 'draft'">
                         <tree editable="bottom" create="0" delete="0">
@@ -87,16 +93,17 @@
                     <p colspan="2">Для звичайних компонентів зазначте придатну та непридатну кількість. Решта залишиться в карантині. Для компонентів з обов’язковим контролем розподіл визначається його результатами.</p>
                     <field name="quality_actual_sort_line_ids" nolabel="1" colspan="2" readonly="False" options="{'link': False, 'unlink': False}">
                         <tree editable="bottom" create="0" delete="0">
-                            <field name="product_id" readonly="1"/><field name="lot_id" readonly="1"/>
-                            <field name="quality_unit_ids" widget="many2many_tags" readonly="1"/>
+                            <field name="product_id" readonly="1"/><field name="lot_id" readonly="1" column_invisible="not parent.quality_actual_sort_has_lots"/>
+                            <field name="quality_unit_ids" widget="many2many_tags" readonly="1" column_invisible="not parent.quality_actual_sort_has_ids"/>
                             <field name="quality_sort_remaining_qty" readonly="1"/>
-                            <field name="quality_sort_requires_check" readonly="1"/>
+                            <field name="quality_sort_requires_check" readonly="1" column_invisible="not parent.quality_actual_sort_requires_check"/>
                             <field name="quality_sort_good_qty" readonly="quality_sort_requires_check"/>
                             <field name="quality_sort_bad_qty" readonly="quality_sort_requires_check"/>
                             <field name="product_uom_id" readonly="1"/>
                         </tree>
                     </field>
                     <field name="quality_actual_sort_picking_ids" readonly="1" widget="many2many_tags"/>
+                    <field name="quality_component_scrap_ids" readonly="1" invisible="not quality_component_scrap_ids or quality_actual_sort_requires_check"/>
                 </group>
             </xpath>
         </field>
@@ -142,12 +149,23 @@
         <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
+                <field name="quality_native_operations" invisible="1"/>
+                <field name="quality_native_can_scrap" invisible="1"/>
+                <field name="quality_native_can_unbuild" invisible="1"/>
                 <field name="quality_native_can_repair" invisible="1"/>
                 <button name="action_open_defect_repair" type="object" string="Ремонт" invisible="not quality_native_can_repair"/>
             </xpath>
+            <xpath expr="//header/button[@name='button_scrap']" position="attributes">
+                <attribute name="invisible">state in ('cancel', 'draft') or (quality_native_operations and not quality_native_can_scrap)</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_unbuild']" position="attributes">
+                <attribute name="invisible">state != 'done' or (quality_native_operations and not quality_native_can_unbuild)</attribute>
+            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-wrench"
-                        string="Обробити брак" invisible="not quality_production_case_enabled"/>
+                        string="Обробити брак" invisible="not quality_production_case_enabled or (quality_native_operations and not quality_native_can_scrap and not quality_native_can_unbuild and not quality_native_can_repair)"/>
+                <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-history"
+                        string="Історія браку" invisible="not quality_native_operations or quality_native_can_scrap or quality_native_can_unbuild or quality_native_can_repair"/>
             </xpath>
         </field>
     </record>

@@ -81,6 +81,9 @@ class SimpleComponentSorting(models.Model):
                                                     string='Сортування відновлених компонентів')
     quality_actual_sort_picking_ids = fields.Many2many('stock.picking', compute='_compute_actual_sort_lines',
                                                        string='Переміщення компонентів')
+    quality_actual_sort_requires_check = fields.Boolean(compute='_compute_actual_sort_lines')
+    quality_actual_sort_has_ids = fields.Boolean(compute='_compute_actual_sort_lines')
+    quality_actual_sort_has_lots = fields.Boolean(compute='_compute_actual_sort_lines')
 
     def write(self, vals):
         if 'quality_actual_sort_line_ids' in vals:
@@ -106,6 +109,9 @@ class SimpleComponentSorting(models.Model):
                 if order.quality_actual_return and order.state == 'done' else False)
             order.quality_actual_sort_picking_ids = self.env['stock.move'].search([
                 ('quality_disassembly_sort_id', '=', order.id)]).picking_id if order.id else False
+            order.quality_actual_sort_requires_check = any(line.quality_sort_requires_check for line in order.quality_actual_sort_line_ids)
+            order.quality_actual_sort_has_ids = bool(order.quality_actual_sort_line_ids.quality_unit_ids)
+            order.quality_actual_sort_has_lots = bool(order.quality_actual_sort_line_ids.lot_id)
 
     def _compute_quality_d_actions(self):
         super()._compute_quality_d_actions()

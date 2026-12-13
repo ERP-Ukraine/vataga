@@ -4,6 +4,23 @@ import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action"
 import { MrpDisplaySearchModel } from "@mrp_workorder/mrp_display/search_model";
 import { browser } from "@web/core/browser/browser";
 import { patch } from "@web/core/utils/patch";
+import { Domain } from "@web/core/domain";
+
+export function completedShopFloorDomain(globalDomain, requestedDomain) {
+    const requestsDone = requestedDomain.some((term) => Array.isArray(term) && term[0] === 'state'
+        && (term[1] === '=' && term[2] === 'done'
+            || term[1] === 'in' && Array.isArray(term[2]) && term[2].includes('done')));
+    if (!requestsDone) {
+        return globalDomain;
+    }
+    // Native Shop Floor hard-codes open MO states, contradicting its own
+    // Completed filter. Extend ONLY that guard after an explicit user filter;
+    // all requested domains, other restrictions and default rules stay intact.
+    return globalDomain.map((term) => Array.isArray(term) && term[0] === 'state' && term[1] === 'in'
+        && Array.isArray(term[2]) && term[2].length === 3
+        && ['confirmed', 'progress', 'to_close'].every((state) => term[2].includes(state))
+        ? ['state', 'in', [...term[2], 'done']] : term);
+}
 
 export function shopFloorStorageKey(env) {
     const companies = env.services.company?.activeCompanyIds || [];
@@ -61,6 +78,16 @@ patch(MrpDisplayAction.prototype, {
 });
 
 patch(MrpDisplaySearchModel.prototype, {
+    _getDomain(params = {}) {
+        const requested = super._getDomain({ ...params, withGlobal: false, raw: true });
+        if (params.withGlobal === false) {
+            return params.raw ? requested : requested.toList(this.domainEvalContext);
+        }
+        const global = completedShopFloorDomain(new Domain(this.globalDomain).toList(this.domainEvalContext),
+            requested.toList(this.domainEvalContext));
+        const domain = Domain.and([global, requested]);
+        return params.raw ? domain : domain.toList(this.domainEvalContext);
+    },
     setup(services, args) {
         super.setup(...arguments);
         if (Array.isArray(args?.qualitySavedStates)) {

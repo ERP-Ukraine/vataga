@@ -167,7 +167,8 @@ class ProductionCasePresentation(models.Model):
     @api.depends('production_master_id', 'production_executor_id', 'production_route', 'production_current_decision_id',
                  'decision_type', 'decision_reason', 'reason_id', 'production_case_ready', 'production_case_reason',
                  'production_case_status', 'is_approved', 'approval_user_id', 'user_id', 'stage_id',
-                 'production_residual_operation_ids', 'production_d_requested_at')
+                 'production_residual_operation_ids', 'production_d_requested_at', 'production_case_held_qty',
+                 'quality_native_can_scrap', 'quality_native_can_unbuild', 'quality_native_can_repair')
     def _compute_case_presentation(self):
         for case in self:
             case.production_assignments_missing = case.production_route != 'board' and not (case.production_master_id and case.production_executor_id)
@@ -179,6 +180,13 @@ class ProductionCasePresentation(models.Model):
                 continue
             if case._native_operations():
                 case.production_assignments_missing = False
+                if case.production_case_mo_id.state != 'done':
+                    case.production_next_action = _('Завершіть обов’язковий контроль якості та закрийте виробництво. Брак залишиться у карантині.')
+                    continue
+                if not case._native_has_available_defect():
+                    case.production_next_action = (_('Завершіть пов’язані документи та повторний контроль. Вільного браку для нових операцій немає.')
+                        if case.production_case_held_qty > 0 else _('Обробку браку завершено. Пов’язані документи та початкові результати контролю збережено нижче.'))
+                    continue
                 case.production_next_action = _('Відкрийте «Брак», «Розбирання» або «Ремонт» без погодження. '
                     'Операцію виконує користувач зі стандартними правами Odoo. '
                     'Після ремонту потрібен новий контроль якості; документи та їхні стани наведено нижче.')

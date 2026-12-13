@@ -80,6 +80,13 @@ class TestDirectDefectOperations(TransactionCase):
         self.assertFalse(scrap.quality_native_unit_ids & order.quality_unit_ids)
         scrap.action_validate()
         self.assertEqual(values[0].quality_disposition_ids.remaining_qty, 0)
+        case.invalidate_recordset()
+        self.assertFalse(case.quality_native_can_scrap)
+        self.assertFalse(case.quality_native_can_unbuild)
+        self.assertFalse(case.quality_native_can_repair)
+        # Finished-product availability must not revoke authority to sort the
+        # components already returned by a completed native unbuild.
+        self.assertTrue(case._quality_disassembly_actor_available())
 
     def test_no_standard_permissions_cannot_open_or_post(self):
         values, case = self._case()

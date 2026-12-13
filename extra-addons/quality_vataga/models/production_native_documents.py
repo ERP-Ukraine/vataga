@@ -28,16 +28,26 @@ class NativeDefectDocuments(models.Model):
             for kind, model in [('scrap', 'stock.scrap'), ('unbuild', 'mrp.unbuild'), ('repair', 'repair.order')]}
 
     @api.depends_context('uid', 'allowed_company_ids')
-    @api.depends('production_native_operations', 'production_route', 'production_case_mo_id.state', 'company_id')
+    @api.depends('production_native_operations', 'production_route', 'production_case_mo_id.state', 'company_id',
+                 'production_case_held_qty', 'production_residual_approval',
+                 'quality_native_scrap_ids.state', 'quality_native_scrap_ids.scrap_qty', 'quality_native_scrap_ids.quality_native_unit_ids',
+                 'quality_unbuild_ids.state', 'quality_unbuild_ids.product_qty', 'quality_unbuild_ids.quality_unit_ids',
+                 'production_c_repair_ids.state', 'production_c_repair_ids.product_qty', 'production_c_repair_ids.quality_c_unit_id')
     def _compute_native_permissions(self):
         for case in self:
             for kind, allowed in case._native_permissions().items():
-                case['quality_native_can_' + kind] = allowed
+                case['quality_native_can_' + kind] = allowed and case._native_has_available_defect()
 
     def _native_operations(self):
         self.ensure_one()
         case = self.sudo()
         return case.production_native_operations and case.production_route != 'board'
+
+    def _native_has_available_defect(self):
+        """Read the existing accounting scope; never create a snapshot in a compute."""
+        case = self.sudo()
+        return (bool(case._native_available_scope()) if case.production_residual_approval
+                else case.production_case_held_qty > 0)
 
     production_native_progress = fields.Char(string='Усунення невідповідності', compute='_compute_native_progress')
 
@@ -542,9 +552,11 @@ class ProductionNativeDefectNavigation(models.Model):
     quality_native_can_scrap = fields.Boolean(compute='_compute_has_native_quality_document')
     quality_native_can_unbuild = fields.Boolean(compute='_compute_has_native_quality_document')
     quality_native_can_repair = fields.Boolean(compute='_compute_has_native_quality_document')
+    quality_native_operations = fields.Boolean(compute='_compute_has_native_quality_document')
 
-    @api.depends('state', 'quality_production_case_ids', 'quality_production_case_ids.production_native_operations',
-                 'quality_production_case_ids.production_route')
+    @api.depends('state', 'quality_all_production_case_ids', 'quality_all_production_case_ids.production_native_operations',
+                 'quality_all_production_case_ids.production_route', 'quality_all_production_case_ids.quality_native_can_scrap',
+                 'quality_all_production_case_ids.quality_native_can_unbuild', 'quality_all_production_case_ids.quality_native_can_repair')
     @api.depends_context('uid', 'allowed_company_ids')
     def _compute_has_native_quality_document(self):
         alerts = self.env['quality.alert']
@@ -553,10 +565,12 @@ class ProductionNativeDefectNavigation(models.Model):
             visible = {production.id for production, count in alerts._read_group(
                 [('production_case_mo_id', 'in', self.ids)], ['production_case_mo_id'], ['__count']) if count}
         for production in self:
-            cases = production.sudo().quality_production_case_ids.with_user(self.env.user)
-            permissions = cases._native_permissions() if len(cases) == 1 else {}
+            roots = production.sudo().quality_production_case_ids
+            cases = (production.sudo().quality_all_production_case_ids.filtered(
+                lambda case: case.production_case_held_qty > 0).sorted('id', reverse=True)[:1] or roots).with_user(self.env.user)
+            production.quality_native_operations = bool(roots.filtered('production_native_operations'))
             for kind in ('scrap', 'unbuild', 'repair'):
-                production['quality_native_can_' + kind] = permissions.get(kind, False)
+                production['quality_native_can_' + kind] = bool(len(cases) == 1 and cases['quality_native_can_' + kind])
             production.quality_has_production_defect = (production.id in visible
                 or bool(production.sudo().quality_production_case_ids.filtered('production_native_operations')))
 
