@@ -40,6 +40,10 @@
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
                 <field name="quality_assignment_state" invisible="1"/>
+                <field name="quality_c_repair_id" invisible="1"/>
+                <button name="action_retry_native_repair_distribution" type="object" string="Повторити розподіл"
+                    groups="quality.group_quality_user"
+                    invisible="not quality_c_repair_id or quality_assignment_root_id != id or quality_assignment_state != 'held' or quality_state not in ('pass', 'fail') or quality_assignment_inspector_id != uid"/>
                 <button name="action_isolate_assigned_units" type="object" string="Ізолювати для контролю"
                     groups="stock.group_stock_user" invisible="quality_assignment_state != 'requested'"/>
             </xpath>

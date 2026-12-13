@@ -336,7 +336,7 @@ class AssignedQualityCheck(models.Model):
                          'state': 'quarantine' if unit.state == 'active' and unit._current_stock_line() == line else unit.state}
                         for line in lines for unit in line.quality_unit_ids]
         plan = plan_production_release(sources, facts, self.quality_assignment_scope['point_ids'],
-            self.product_id.tracking, unit_sources=unit_sources,
+            self.product_id.tracking, unit_sources=(unit_sources if self.production_id.quality_unit_identity_enabled else None),
             require_unit_identity=self.production_id.quality_unit_identity_enabled,
             require_stock_unit_proof=self.production_id.quality_unit_identity_enabled)
         if not plan['ready']:
@@ -379,6 +379,25 @@ class AssignedQualityCheck(models.Model):
         self._assignment_ensure_alert()
         self.message_post(body=_('Окремий контроль: перевірено %(total)s, випущено %(good)s, утримано %(bad)s. Первинний розподіл MO збережено.',
                                 total=plan['produced'], good=plan['good'], bad=plan['bad']))
+
+    def action_retry_native_repair_distribution(self):
+        """Retry existing stock allocation without rewriting completed QC facts."""
+        self.ensure_one()
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+        if self.quality_assignment_root_id != self or not self.quality_c_repair_id.quality_native_alert_id:
+            raise UserError(_('Повторний розподіл доступний у головній перевірці звичайного ремонту.'))
+        if (self.quality_assignment_inspector_id != self.env.user
+                or not self.env.user.has_group('quality.group_quality_user')):
+            raise AccessError(_('Повторний розподіл виконує лише призначений інспектор ВТК.'))
+        self._assignment_lock()
+        if self.quality_assignment_disposition_id:
+            return True
+        self._assignment_inspector()
+        if any(check.quality_state not in ('pass', 'fail') for check in self._assignment_validate()):
+            raise UserError(_('Спочатку завершіть усі обов’язкові контрольні точки ремонту.'))
+        self._assignment_finalize()
+        return True
 
     def _get_in_process_sample_quantity(self):
         self.ensure_one()

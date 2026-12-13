@@ -136,6 +136,11 @@ class TestDirectDefectOperations(TransactionCase):
             inspection.action_complete_measurement_matrix()
         self.assertEqual(root.quality_assignment_disposition_id.released_qty, 1)
         self.assertEqual(check.quality_state, 'fail')
+        releases = root.quality_assignment_disposition_id.release_move_ids.ids
+        root.with_user(case.user_id).action_retry_native_repair_distribution()
+        self.assertEqual(root.quality_assignment_disposition_id.release_move_ids.ids, releases)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            root.with_user(self.no_access).action_retry_native_repair_distribution()
 
     def test_foreign_quarantine_reservation_blocks_rework_without_posting(self):
         values, case = self._case()
