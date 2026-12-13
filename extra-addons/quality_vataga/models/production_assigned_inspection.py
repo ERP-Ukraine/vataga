@@ -394,7 +394,11 @@ class AssignedQualityCheck(models.Model):
     def _assignment_quantity(self):
         self.ensure_one()
         repair = self.quality_c_repair_id
-        return repair.product_qty if repair.quality_native_alert_id and not repair.quality_c_unit_id else len(self.quality_assignment_unit_ids)
+        if repair.quality_native_alert_id and not repair.quality_c_unit_id:
+            if repair.product_qty != 1:
+                raise UserError(_('Повторний контроль має відповідати одному фактично відремонтованому виробу.'))
+            return 1  # Native Repair stores Float; matrix row counts are integers.
+        return len(self.quality_assignment_unit_ids)
 
     @api.depends('quality_assignment_root_id.quality_assignment_unit_ids')
     def _compute_operation_product_quantity(self):
