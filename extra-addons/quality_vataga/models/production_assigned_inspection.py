@@ -396,7 +396,9 @@ class AssignedQualityCheck(models.Model):
         self._assignment_inspector()
         if any(check.quality_state not in ('pass', 'fail') for check in self._assignment_validate()):
             raise UserError(_('Спочатку завершіть усі обов’язкові контрольні точки ремонту.'))
-        self._assignment_finalize()
+        # Same automatic B-release authority as write(quality_state) below,
+        # after the exact assigned inspector and immutable scope were checked.
+        self.sudo()._assignment_finalize()
         return True
 
     def _get_in_process_sample_quantity(self):
