@@ -32,6 +32,13 @@ def validate_part_values(repair, values, move=None, *, creating=False):
     source, destination = repair.env['stock.move']._get_repair_locations(kind, repair)
     expected = {'picking_type_id': repair.picking_type_id.id, 'location_id': source.id,
                 'location_dest_id': destination.id, 'partner_id': repair.partner_id.id, 'product_packaging_id': False}
+    if creating:
+        # Native Parts sends empty hidden locations for a new virtual row.
+        # Repair.create normally fills these from the repair/type afterwards;
+        # apply the same canonical defaults before checking public commands.
+        for key in ('picking_type_id', 'location_id', 'location_dest_id'):
+            if not values.get(key):
+                values[key] = expected[key]
     if any(key in values and values[key] != value for key, value in expected.items()):
         raise AccessError(_('Тип операції, локації та призначення деталей визначає цей ремонт.'))
     for command in values.get('move_line_ids', []):
