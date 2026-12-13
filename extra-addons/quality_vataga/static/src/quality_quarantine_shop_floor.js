@@ -36,13 +36,26 @@ patch(MrpDisplayAction.prototype, {
         return {
             ...fields,
             "mrp.production": [...fields["mrp.production"], "quality_shop_floor_registration_required",
-                "quality_has_production_defect", "quality_shop_floor_can_print_labels"],
+                "quality_has_production_defect", "quality_shop_floor_can_print_labels",
+                "quality_native_can_scrap", "quality_native_can_unbuild", "quality_native_can_repair"],
             "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage"],
         };
     },
 });
 
 patch(MrpDisplayRecord.prototype, {
+    async openNativeDefectOperation(kind) {
+        const methods = { scrap: 'action_open_defect_scrap', unbuild: 'action_open_defect_unbuild', repair: 'action_open_defect_repair' };
+        if (!methods[kind] || this.qualityOpeningDefect) {
+            return this.qualityOpeningDefect;
+        }
+        this.qualityOpeningDefect = (async () => {
+            const action = await this.model.orm.call('mrp.production', methods[kind], [[this.props.production.resId]]);
+            return this.model.action.doAction(action, { onClose: () => this.env.reload(this.props.production) });
+        })().finally(() => { this.qualityOpeningDefect = null; });
+        return this.qualityOpeningDefect;
+    },
+
     async openQualityDefectDocument() {
         if (this.qualityOpeningDefect) {
             return this.qualityOpeningDefect;

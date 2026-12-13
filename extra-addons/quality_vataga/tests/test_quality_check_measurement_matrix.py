@@ -767,7 +767,7 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual(document.produce_line_ids.filtered(lambda move: move.product_id == production.product_id).origin_returned_move_id,
                          production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id))
 
-    def _unit_disassembly_fixture(self, failed=True):
+    def _unit_disassembly_fixture(self, failed=True, *, legacy=True):
         from ..models.production_disassembly_stock import disassembly_context
         _origin, parents, _q, _s = self._unit_released_order(quantity=5)
         production, check, quarantine, stock = self._unit_order(input_units=parents, quantity=5)
@@ -783,6 +783,12 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             'location_id': production.picking_type_id.warehouse_id.view_location_id.id,
             'company_id': production.company_id.id})
         source = production.move_finished_ids.filtered(lambda move: move.product_id == production.product_id).move_line_ids
+        if legacy:
+            # These existing tests exercise pre-upgrade decisions. The new
+            # direct-flow tests explicitly request legacy=False. Transactional
+            # fixtures do not modify stored user acceptance documents.
+            from ..models.production_residual_stock import case_context
+            production.quality_production_case_ids.with_context(case_context(self.env)).write({'production_native_operations': False})
         return production, check, children, parents.sorted('suffix'), source, inspection, stock
 
     def _unit_disassembly_plan(self, production, children, selected, recovered=()):
@@ -3265,10 +3271,13 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
             item.get_measurement_matrix_data()
         return production, checks, quarantine, stock
 
-    def _stage_c_results(self, check, good):
+    def _stage_c_results(self, check, good, *, legacy=True):
         for index, sample in enumerate(check.sample_ids):
             check.update_measurement_visual_result(sample.id, 'yes' if index < good else 'no')
         check.do_fail() if good < 5 else check.do_pass()
+        if legacy:
+            from ..models.production_residual_stock import case_context
+            check.production_id.quality_production_case_ids.with_context(case_context(self.env)).write({'production_native_operations': False})
 
     def _stage_c_approve(self, alert, decision='scrap'):
         board = self._stage_c_user('critical-board-%s' % alert.id,

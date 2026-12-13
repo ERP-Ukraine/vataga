@@ -67,7 +67,7 @@ class ProductionCasePresentation(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         cases = super().create(vals_list)
-        for case in cases.filtered(lambda row: row.production_case_mo_id and not row.production_master_id
+        for case in cases.filtered(lambda row: row.production_case_mo_id and not row.production_native_operations and not row.production_master_id
                                     and not row.production_executor_id and row.production_route != 'board'):
             center, available = case._production_profile_proposal()
             if available and case.company_id in self.env.companies:
@@ -176,6 +176,12 @@ class ProductionCasePresentation(models.Model):
             case.production_next_action = False
             case.production_confirm_ready = False
             if not case.production_case_mo_id:
+                continue
+            if case._native_operations():
+                case.production_assignments_missing = False
+                case.production_next_action = _('Відкрийте «Брак», «Розбирання» або «Ремонт» без погодження. '
+                    'Операцію виконує користувач зі стандартними правами Odoo. '
+                    'Після ремонту потрібен новий контроль якості; документи та їхні стани наведено нижче.')
                 continue
             _center, available = case._production_profile_proposal()
             case.production_profile_available = bool(available and not case.production_master_id and not case.production_executor_id

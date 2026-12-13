@@ -46,6 +46,7 @@
             </xpath>
             <xpath expr="//group[@name='technical_board_action']" position="before">
                 <field name="production_case_mo_id" invisible="1"/>
+                <field name="production_native_operations" invisible="1"/>
                 <field name="company_id" invisible="1"/>
                 <field name="production_case_ready" invisible="1"/>
                 <field name="production_case_can_execute" invisible="1"/>
@@ -61,9 +62,9 @@
                     <group>
                         <field name="production_case_mo_id" string="Виробниче замовлення"/>
                         <field name="production_disposition_id" string="Розподіл ВТК"/>
-                        <field name="production_case_status"/>
-                        <field name="production_route" string="Маршрут обробки"/>
-                        <field name="production_case_reason" invisible="not production_case_reason"/>
+                        <field name="production_case_status" invisible="production_native_operations and production_route != 'board'"/>
+                        <field name="production_route" string="Маршрут обробки" invisible="production_native_operations and production_route != 'board'"/>
+                        <field name="production_case_reason" invisible="not production_case_reason or (production_native_operations and production_route != 'board')"/>
                     </group>
                     <group>
                         <field name="production_case_produced_qty"/>
@@ -71,7 +72,7 @@
                         <field name="production_case_held_qty"/>
                         <field name="production_case_disposed_qty"/>
                     </group>
-                    <group string="Відповідальні" colspan="2">
+                    <group string="Відповідальні" colspan="2" invisible="production_native_operations and production_route != 'board'">
                         <field name="production_assignments_missing" invisible="1"/>
                         <field name="production_profile_available" invisible="1"/>
                         <field name="production_confirm_ready" invisible="1"/>
@@ -89,7 +90,7 @@
                                domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('id', '!=', production_master_id), ('groups_id', 'in', [%(quality_vataga.group_quality_production_executor)d]), ('groups_id', 'in', [%(stock.group_stock_user)d])]" options="{'no_create': True}"/>
                         <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
                     </group>
-                    <details colspan="2" invisible="production_assignments_missing"><summary>Змінити або відкликати призначення</summary>
+                    <details colspan="2" invisible="production_assignments_missing or (production_native_operations and production_route != 'board')"><summary>Змінити або відкликати призначення</summary>
                         <group>
                             <field name="production_master_id" readonly="production_route == 'board' or not production_case_can_assign"
                                 domain="[('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company_id]), ('groups_id', 'in', [%(quality_vataga.group_quality_production_master)d])]" options="{'no_create': True}"/>
@@ -98,7 +99,7 @@
                             <field name="production_assignment_reason" readonly="not production_case_can_assign and not production_case_can_revoke"/>
                         </group>
                     </details>
-                    <group string="Рішення майстра" name="quality_ordinary_decision" invisible="production_route == 'board'">
+                    <group string="Рішення майстра" name="quality_ordinary_decision" invisible="production_route == 'board' or production_native_operations">
                         <field name="production_case_proposal" string="Рішення" readonly="not production_case_ready or not production_case_can_prepare"/>
                         <field name="decision_reason" string="Обґрунтування рішення"
                                readonly="not production_case_can_prepare"/>
@@ -111,7 +112,7 @@
                     </group>
                     <group string="Наступна дія" colspan="2"><field name="production_next_action" readonly="1" nolabel="1" colspan="2"/></group>
                     <details colspan="2"><summary>Потрібен додатковий аналіз техради</summary>
-                        <p>Передавайте складні випадки за потреби. Для звичайного виробничого браку достатньо рішення майстра та окремого виконавця.</p>
+                        <p>Передавайте складні випадки за потреби. Нові звичайні випадки обробляються стандартними документами без попереднього погодження.</p>
                         <p>Для передачі потрібні окрема причина та команда техради з налаштованим колективним погодженням. Передачу виконує інспектор ВТК або призначений майстер.</p>
                         <group><field name="team_id" string="Команда техради" readonly="not production_case_can_escalate and production_route != 'board'"/>
                             <field name="production_analysis_reason" readonly="not production_case_can_escalate"/>

@@ -110,6 +110,10 @@ class ProductionResidualDecision(models.Model):
 class ProductionCaseAuthority(models.Model):
     _inherit = 'quality.alert'
 
+    # False on upgrade: historical decisions keep their original authority.
+    # Set by create(), never by a client context or a UI switch.
+    production_native_operations = fields.Boolean(readonly=True, copy=False)
+
     production_route = fields.Selection([('unclassified', 'Не класифіковано'), ('ordinary', 'Звичайний брак'),
                                          ('board', 'Технічна рада')], default='unclassified', readonly=True, copy=False)
     production_master_id = fields.Many2one('res.users', string='Призначений майстер', copy=False)
@@ -218,6 +222,8 @@ class ProductionCaseAuthority(models.Model):
         return case.reason_id
 
     def action_confirm_ordinary_production(self):
+        if self._native_operations():
+            raise UserError(_('Звичайна операція не потребує рішення. Відкрийте стандартний документ.'))
         self._authority_lock('master')
         case = self.sudo()
         if case.production_route == 'board':
@@ -300,6 +306,9 @@ class ProductionCaseAuthority(models.Model):
         """Hand off analysis, independently of a stock decision or a known root cause."""
         self._authority_lock('inspector')
         case = self.sudo()
+        if case._native_operations() and (case.quality_native_scrap_ids or case.quality_unbuild_ids.filtered(lambda doc: doc.state != 'cancelled')
+                or case.production_c_repair_ids.filtered(lambda doc: doc.state != 'cancel')):
+            raise UserError(_('Спочатку завершіть або скасуйте відкриті стандартні документи. Історія операцій не підміняється маршрутом техради.'))
         if case.production_current_decision_id or case.is_approved or case.production_residual_operation_ids or case.production_d_requested_at:
             raise UserError(_('Оброблений випадок не можна повторно передати на аналіз.'))
         if not case.is_board_analysis_stage:
@@ -370,6 +379,10 @@ class ProductionCaseAuthority(models.Model):
                 and case.production_route != 'board' and (master or self.env.user.has_group('quality.group_quality_user'))
                 and case.is_board_analysis_stage and not case.is_approved)
             case.production_case_can_revoke = open_case and case.production_route == 'ordinary' and bool(case.production_current_decision_id) and self.env.user.has_group(COORDINATOR)
+            if case._native_operations():
+                case.production_case_can_confirm = False
+                case.production_case_can_prepare = False
+                case.production_case_can_assign = False
 
     @api.depends_context('uid')
     @api.depends('production_route', 'production_master_id', 'production_executor_id', 'production_current_decision_id', 'approval_user_id')
@@ -399,6 +412,8 @@ class ProductionCaseAuthority(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [dict(vals, production_native_operations=bool(vals.get('production_case_mo_id')))
+                     for vals in vals_list]
         if not case_internal(self.env):
             names = CONTROLLED | (ASSIGNMENTS - {'approval_user_id'})
             if any(any(vals.get(name) and not (name == 'production_route' and vals[name] == 'unclassified')
@@ -411,6 +426,8 @@ class ProductionCaseAuthority(models.Model):
 
     def write(self, vals):
         if not case_internal(self.env):
+            if 'production_native_operations' in vals:
+                raise AccessError(_('Режим історичного випадку незмінний.'))
             if CONTROLLED & vals.keys():
                 raise AccessError(_('Маршрут і підтверджене рішення змінюються лише перевіреними діями C.'))
             cases = self.filtered('production_case_mo_id')

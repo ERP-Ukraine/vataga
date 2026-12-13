@@ -53,6 +53,36 @@ class NativeRepairParts(models.Model):
 
     quality_native_parts = fields.Boolean(readonly=True, copy=False)
 
+    def _c_scope(self, *, live=False):
+        legacy = self.filtered(lambda row: not row.quality_native_alert_id)
+        super(NativeRepairParts, legacy)._c_scope(live=live)
+        for repair in self - legacy:
+            case, source, unit = repair.sudo().quality_c_alert_id, repair.sudo().quality_c_source_line_id, repair.sudo().quality_c_unit_id
+            scope = next((row for row in case.production_residual_approval or [] if row['id'] == source.id), None)
+            identified = case.production_case_mo_id.quality_unit_identity_enabled
+            if (not case._native_operations() or not scope or repair.quality_c_decision_id
+                    or repair.product_qty != 1 or repair.product_uom != self.env.ref('uom.product_uom_unit')
+                    or repair.product_id != source.product_id or repair.lot_id != source.lot_id
+                    or repair.company_id != case.company_id or repair.location_id != source.location_dest_id
+                    or not repair.location_id.quality_quarantine or not repair.quality_c_point_ids
+                    or set(repair.quality_c_point_ids.ids) != set(case.production_case_check_ids.point_id.ids)
+                    or identified and (not unit or unit.id not in scope.get('held_unit_ids', []))
+                    or not identified and unit or not repair._c_parts_valid()
+                    or repair.quality_incoming_disposition_id or repair.picking_id or repair.sale_order_id or repair.sale_order_line_id):
+                raise UserError(_('Ремонт має відповідати підтвердженому браку, партії та карантину.'))
+            if live:
+                available = case._native_available_scope(excluding=repair)
+                current = next((row for row in available if row['id'] == source.id), None)
+                if not current or (identified and unit.id not in current.get('held_unit_ids', [])):
+                    raise UserError(_('Виріб уже використано іншим документом.'))
+                if identified:
+                    unit._lock_stock_identity()
+                    if unit.state != 'active' or unit._current_stock_line() != source:
+                        raise UserError(_('Фізичний виріб не перебуває у вихідному карантині.'))
+                # Native repair's finished self-move is created only at completion;
+                # component reservations are in their own stock location.
+                case._native_check_stock(case._native_available_scope(excluding=repair, claims=False))
+
     @api.model_create_multi
     def create(self, vals_list):
         default = self.default_get(['quality_native_parts']).get('quality_native_parts')
@@ -68,12 +98,27 @@ class NativeRepairParts(models.Model):
         if not repair_internal(self.env) and 'quality_native_parts' in vals:
             raise AccessError(_('Режим деталей ремонту незмінний.'))
         native = self.filtered('quality_native_parts')
+        if not repair_internal(self.env) and self and all(self.mapped('quality_native_alert_id')) and vals.keys() == {'user_id'}:
+            self._c_actor()
+            if any(repair.state in ('done', 'cancel') for repair in self):
+                raise UserError(_('Відповідальний завершеного ремонту незмінний.'))
+            user = self.env['res.users'].browse(vals['user_id'])
+            if user and (not user.active or user.share or not user.has_group('stock.group_stock_user')
+                    or any(repair.company_id not in user.company_ids for repair in self)):
+                raise UserError(_('Оберіть внутрішнього виконавця зі стандартними правами складу цієї компанії.'))
+            return super(NativeRepairParts, self.with_context(repair_context(self.env))).write(vals)
         if not repair_internal(self.env) and native and 'move_ids' in vals:
-            if native != self or vals.keys() != {'move_ids'}:
+            allowed = {'move_ids', 'internal_notes', 'user_id'} if all(native.mapped('quality_native_alert_id')) else {'move_ids'}
+            if native != self or vals.keys() - allowed:
                 raise AccessError(_('Редагуйте деталі окремо від реквізитів виробу.'))
             native._c_actor()
             if any(repair.state in ('done', 'cancel') for repair in native):
                 raise UserError(_('Деталі завершеного ремонту незмінні.'))
+            if 'user_id' in vals:
+                user = self.env['res.users'].browse(vals['user_id'])
+                if user and (not user.active or user.share or not user.has_group('stock.group_stock_user')
+                        or any(repair.company_id not in user.company_ids for repair in self)):
+                    raise UserError(_('Оберіть виконавця зі стандартними правами складу цієї компанії.'))
             for repair in native:
                 for command in vals['move_ids']:
                     if (command[0] not in (0, 1, 2)

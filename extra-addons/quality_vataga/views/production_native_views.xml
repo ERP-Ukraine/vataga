@@ -5,6 +5,27 @@
         <field name="model">quality.alert</field>
         <field name="inherit_id" ref="quality_vataga.quality_disassembly_alert_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//group[@name='quality_ordinary_decision']" position="before">
+                <group string="Стандартні операції" invisible="not production_native_operations or production_route == 'board'" colspan="2">
+                    <field name="quality_native_can_scrap" invisible="1"/>
+                    <field name="quality_native_can_unbuild" invisible="1"/>
+                    <field name="quality_native_can_repair" invisible="1"/>
+                    <p colspan="2">Акт фіксує невідповідність. Попереднє рішення майстра та окремий виконавець не потрібні. Операції доступні за стандартними правами Odoo після завершення виробництва й обов’язкового контролю.</p>
+                    <button name="action_open_native_scrap" type="object" string="Брак" invisible="not quality_native_can_scrap" class="btn-primary"/>
+                    <button name="action_open_native_unbuild" type="object" string="Розбирання" invisible="not quality_native_can_unbuild" class="btn-secondary"/>
+                    <button name="action_open_native_repair" type="object" string="Ремонт" invisible="not quality_native_can_repair" class="btn-secondary"/>
+                    <field name="production_native_progress" readonly="1" colspan="2"/>
+                    <field name="quality_native_scrap_ids" readonly="1" nolabel="1" colspan="2" groups="stock.group_stock_user">
+                        <tree create="0" delete="0"><field name="name"/><field name="product_id"/><field name="lot_id"/><field name="scrap_qty"/><field name="state"/></tree>
+                    </field>
+                    <field name="quality_unbuild_ids" readonly="1" nolabel="1" colspan="2" groups="mrp.group_mrp_user">
+                        <tree create="0" delete="0"><field name="name"/><field name="product_qty"/><field name="state"/></tree>
+                    </field>
+                    <field name="production_c_repair_ids" readonly="1" nolabel="1" colspan="2" groups="stock.group_stock_user">
+                        <tree create="0" delete="0"><field name="name"/><field name="quality_c_unit_id"/><field name="state"/><field name="quality_c_check_id"/></tree>
+                    </field>
+                </group>
+            </xpath>
             <xpath expr="//button[@name='action_execute_ordinary_production']" position="attributes">
                 <attribute name="string">Відкрити документ виконання</attribute>
                 <attribute name="confirm"/>
@@ -98,15 +119,21 @@
         <field name="inherit_id" ref="stock.stock_scrap_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
+                <field name="quality_native_source_id" invisible="1"/>
+                <group invisible="not quality_native_source_id or quality_native_decision_id">
+                    <field name="quality_production_case_id" string="Акт невідповідності"/>
+                    <field name="quality_native_allowed_unit_ids" invisible="1"/>
+                    <field name="quality_native_unit_ids" widget="many2many_tags" readonly="state == 'done'" invisible="not quality_native_unit_ids" domain="[('id', 'in', quality_native_allowed_unit_ids)]" options="{'no_create': True}"/>
+                </group>
                 <group invisible="not quality_native_decision_id">
                     <field name="quality_native_decision_id"/>
                     <p>Проведення списує весь підтверджений майстром або техрадою залишок цього рішення. Для кількох партій використовуються пов’язані стандартні документи. Зміна обсягу потребує повернення невиконаного рішення на доопрацювання.</p>
                 </group>
             </xpath>
-            <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='product_id']" position="attributes"><attribute name="readonly">quality_native_source_id or state == 'done'</attribute></xpath>
             <xpath expr="//field[@name='scrap_qty']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
-            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
-            <xpath expr="//field[@name='location_id']" position="attributes"><attribute name="readonly">quality_native_decision_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='lot_id']" position="attributes"><attribute name="readonly">quality_native_source_id or state == 'done'</attribute></xpath>
+            <xpath expr="//field[@name='location_id']" position="attributes"><attribute name="readonly">quality_native_source_id or state == 'done'</attribute></xpath>
         </field>
     </record>
     <record id="quality_native_production_form" model="ir.ui.view">
@@ -114,6 +141,10 @@
         <field name="model">mrp.production</field>
         <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="quality_native_can_repair" invisible="1"/>
+                <button name="action_open_defect_repair" type="object" string="Ремонт" invisible="not quality_native_can_repair"/>
+            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-wrench"
                         string="Обробити брак" invisible="not quality_production_case_enabled"/>
@@ -153,6 +184,6 @@
     <record id="quality_actual_return_company_rule" model="ir.rule">
         <field name="name">Actual return: assigned production participants</field>
         <field name="model_id" ref="model_quality_unbuild_return_line"/>
-        <field name="domain_force">[('unbuild_id.company_id', 'in', company_ids)] if user.has_group('quality.group_quality_manager') else [('unbuild_id.company_id', 'in', company_ids), '|', '|', ('unbuild_id.quality_alert_id.production_executor_id', '=', user.id), ('unbuild_id.quality_alert_id.production_master_id', '=', user.id), ('unbuild_id.quality_alert_id.approval_user_id', '=', user.id)]</field>
+        <field name="domain_force">[('unbuild_id.company_id', 'in', company_ids)] if user.has_group('quality.group_quality_manager') else [('unbuild_id.company_id', 'in', company_ids), '|', ('unbuild_id.quality_alert_id.production_native_operations', '=', True), '|', '|', ('unbuild_id.quality_alert_id.production_executor_id', '=', user.id), ('unbuild_id.quality_alert_id.production_master_id', '=', user.id), ('unbuild_id.quality_alert_id.approval_user_id', '=', user.id)]</field>
     </record>
 </odoo>

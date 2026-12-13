@@ -31,7 +31,7 @@ def removed_sources(lines):
     if not lines:
         return result, removed
     repairs = lines.env['repair.order'].sudo().search([
-        ('quality_c_decision_id', '!=', False), ('state', '=', 'done'),
+        ('quality_c_alert_id', '!=', False), ('state', '=', 'done'),
         ('move_ids.origin_returned_move_id', 'in', lines.move_id.ids)])
     for repair in repairs:
         if repair.quality_native_parts:
@@ -708,7 +708,7 @@ class ReplacementUnit(models.Model):
                     or not move.location_dest_id.scrap_location):
                 raise UserError(_('Списується тільки фізична деталь фактичного Remove з ізолятора.'))
             return removed
-        if repair.quality_c_decision_id and move.repair_line_type == 'remove' and repair_internal(self.env):
+        if repair.quality_c_alert_id and move.repair_line_type == 'remove' and repair_internal(self.env):
             self.ensure_one()
             entry = repair._replacement_entry(move)
             if not entry or entry[1]['old_unit_id'] != self.id:
@@ -719,7 +719,7 @@ class ReplacementUnit(models.Model):
             return source
         # Add still uses the normal proven-good selection; the final-product
         # self move retains the existing C identity validation.
-        if repair.quality_c_decision_id and move.repair_line_type == 'add' and repair_internal(self.env):
+        if repair.quality_c_alert_id and move.repair_line_type == 'add' and repair_internal(self.env):
             from .production_case_repair import CRepairUnit
             return super(CRepairUnit, self)._check_stock_selection(move, line)
         return super()._check_stock_selection(move, line)

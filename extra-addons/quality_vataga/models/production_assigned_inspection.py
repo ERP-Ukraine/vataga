@@ -220,7 +220,9 @@ class AssignedQualityCheck(models.Model):
         scope, production = self.quality_assignment_scope or {}, self.production_id
         checks = self._assignment_checks()
         if (self.quality_assignment_root_id != self or not self.quality_assignment_state
-                or production.state != 'done' or not production.quality_unit_identity_enabled
+                or production.state != 'done' or (not production.quality_unit_identity_enabled
+                    and not (self.quality_c_repair_id.quality_native_alert_id and not self.quality_c_repair_id.quality_c_unit_id
+                        and scope.get('quantity') == self.quality_c_repair_id.product_qty == 1))
                 or production.company_id not in self.env.companies
                 or scope.get('production_id') != production.id or scope.get('company_id') != self.company_id.id
                 or scope.get('product_id') != self.product_id.id or scope.get('lot_id') != self.lot_id.id
@@ -334,7 +336,9 @@ class AssignedQualityCheck(models.Model):
                          'state': 'quarantine' if unit.state == 'active' and unit._current_stock_line() == line else unit.state}
                         for line in lines for unit in line.quality_unit_ids]
         plan = plan_production_release(sources, facts, self.quality_assignment_scope['point_ids'],
-            self.product_id.tracking, unit_sources=unit_sources, require_unit_identity=True, require_stock_unit_proof=True)
+            self.product_id.tracking, unit_sources=unit_sources,
+            require_unit_identity=self.production_id.quality_unit_identity_enabled,
+            require_stock_unit_proof=self.production_id.quality_unit_identity_enabled)
         if not plan['ready']:
             self._assignment_ensure_alert()
             if all(check.quality_state in ('pass', 'fail') for check in checks):
@@ -385,7 +389,12 @@ class AssignedQualityCheck(models.Model):
         if root.quality_assignment_state == 'requested':
             return 0, _('Спочатку ізолюйте призначені вироби стандартним переміщенням.')
         root.sudo()._assignment_sources()
-        return len(root.quality_assignment_unit_ids), False
+        return root._assignment_quantity(), False
+
+    def _assignment_quantity(self):
+        self.ensure_one()
+        repair = self.quality_c_repair_id
+        return repair.product_qty if repair.quality_native_alert_id and not repair.quality_c_unit_id else len(self.quality_assignment_unit_ids)
 
     @api.depends('quality_assignment_root_id.quality_assignment_unit_ids')
     def _compute_operation_product_quantity(self):
@@ -400,7 +409,7 @@ class AssignedQualityCheck(models.Model):
         piece = self.env.ref('uom.product_uom_unit')
         # This existing display helper must describe the inspection scope,
         # not the whole closed MO. Native qty_line/Stock are unchanged.
-        return len(root.quality_assignment_unit_ids), piece, piece
+        return root._assignment_quantity(), piece, piece
 
     def _unit_source_disposition_frozen(self):
         return not self.quality_assignment_root_id and super()._unit_source_disposition_frozen()

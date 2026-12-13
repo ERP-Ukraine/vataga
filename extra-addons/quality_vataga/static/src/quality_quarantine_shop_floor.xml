@@ -15,6 +15,12 @@
                     <i class="fa fa-table me-1"/>Показники
                     <t t-if="qualityMatrixChecks.length > 1"> — <t t-esc="check.data.title || check.data.name"/></t>
                 </button>
+                <button t-if="props.production.data.quality_native_can_scrap" type="button"
+                        class="btn btn-outline-secondary" t-on-click="() => this.openNativeDefectOperation('scrap')">Брак</button>
+                <button t-if="props.production.data.quality_native_can_unbuild" type="button"
+                        class="btn btn-outline-secondary" t-on-click="() => this.openNativeDefectOperation('unbuild')">Розбирання</button>
+                <button t-if="props.production.data.quality_native_can_repair" type="button"
+                        class="btn btn-outline-secondary" t-on-click="() => this.openNativeDefectOperation('repair')">Ремонт</button>
                 <button t-if="props.production.data.quality_has_production_defect" type="button"
                         class="btn btn-outline-secondary" t-on-click="() => this.openQualityDefectDocument()">
                     Сповіщення про якість / обробка браку

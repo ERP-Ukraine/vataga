@@ -18,7 +18,7 @@ from .production_unit_stock import prove_unit_quarantine, unit_allocation_contex
 TOKEN = object()
 KEY = 'quality_vataga_c_repair'
 RO_LINKS = {'quality_c_decision_id', 'quality_c_unit_id', 'quality_c_source_line_id',
-            'quality_c_point_ids', 'quality_c_check_id', 'quality_c_alert_id', 'quality_c_disposition_id'}
+            'quality_c_point_ids', 'quality_c_check_id', 'quality_c_alert_id', 'quality_c_disposition_id', 'quality_native_alert_id'}
 
 
 def repair_internal(env):
@@ -191,8 +191,16 @@ class CRepairOrder(models.Model):
 
     quality_c_decision_id = fields.Many2one('quality.production.case.decision', readonly=True, copy=False,
         check_company=True, ondelete='restrict', string='Рішення C')
-    quality_c_alert_id = fields.Many2one(related='quality_c_decision_id.alert_id', store=True, string='Сповіщення C')
-    quality_c_disposition_id = fields.Many2one(related='quality_c_decision_id.disposition_id', store=True)
+    quality_native_alert_id = fields.Many2one('quality.alert', readonly=True, copy=False, check_company=True, ondelete='restrict')
+    quality_c_alert_id = fields.Many2one('quality.alert', compute='_compute_c_case', store=True, string='Сповіщення про якість')
+    quality_c_disposition_id = fields.Many2one('quality.production.disposition', compute='_compute_c_case', store=True)
+
+    @api.depends('quality_c_decision_id', 'quality_native_alert_id')
+    def _compute_c_case(self):
+        for repair in self:
+            repair.quality_c_alert_id = repair.quality_native_alert_id or repair.quality_c_decision_id.alert_id
+            repair.quality_c_disposition_id = (repair.quality_native_alert_id.production_disposition_id
+                if repair.quality_native_alert_id else repair.quality_c_decision_id.disposition_id)
     quality_c_unit_id = fields.Many2one('quality.production.unit', readonly=True, copy=False,
         check_company=True, ondelete='restrict', string='Фізичний ID')
     quality_c_source_line_id = fields.Many2one('stock.move.line', readonly=True, copy=False,
@@ -218,7 +226,7 @@ class CRepairOrder(models.Model):
         return result
 
     def write(self, vals):
-        managed = self.filtered('quality_c_decision_id')
+        managed = self.filtered('quality_c_alert_id')
         protected = RO_LINKS | {'state', 'move_id', 'move_ids', 'product_id', 'product_qty', 'product_uom',
             'lot_id', 'location_id', 'company_id', 'picking_id', 'picking_type_id', 'user_id',
             'sale_order_id', 'sale_order_line_id', 'quality_incoming_disposition_id', 'quality_c_alert_id',
@@ -272,6 +280,10 @@ class CRepairOrder(models.Model):
             repair.check_access_rights('write')
             repair.check_access_rule('write')
             case = repair.quality_c_alert_id
+            if repair.quality_native_alert_id:
+                case._native_operation_lock('repair.order')
+                repair._c_scope(live=repair.state not in ('done', 'cancel'))
+                continue
             case._authority_lock('executor' if case.production_route == 'ordinary' else 'board')
             decision = repair.quality_c_decision_id
             if (repair.user_id != self.env.user or decision.executor_id != self.env.user
@@ -294,7 +306,7 @@ class CRepairOrder(models.Model):
             repair._c_scope(live=repair.state not in ('done', 'cancel'))
 
     def _c_managed(self):
-        managed = self.filtered('quality_c_decision_id')
+        managed = self.filtered('quality_c_alert_id')
         if managed and managed != self:
             raise UserError(_('Виконуйте ремонти C окремо від інших ремонтів.'))
         managed._c_actor()
@@ -318,13 +330,17 @@ class CRepairOrder(models.Model):
 
     def _c_startable(self, states):
         for repair in self:
+            if repair.quality_native_alert_id:
+                if repair.state not in states:
+                    raise UserError(_('Цей ремонт уже завершено або скасовано.'))
+                continue
             siblings = repair.quality_c_alert_id.production_c_repair_ids.filtered(
                 lambda row: row.quality_c_decision_id == repair.quality_c_decision_id)
             if repair.state not in states or siblings.filtered(lambda row: row.state == 'cancel'):
                 raise UserError(_('Скасований або завершений ремонт C не відкривається повторно. Якщо скасування розпочато, скасуйте решту нерозпочатих ремонтів рішення та відкличте рішення у Quality Manager.'))
 
     def action_repair_done(self):
-        if not self.filtered('quality_c_decision_id'):
+        if not self.filtered('quality_c_alert_id'):
             return super().action_repair_done()
         with self.env.cr.savepoint():
             self._c_managed()
@@ -340,7 +356,7 @@ class CRepairOrder(models.Model):
                         or lines.location_id != repair.location_id or lines.location_dest_id != repair.location_id
                         or not isclose(lines.quantity_product_uom, 1, abs_tol=1e-9)):
                     raise UserError(_('Штатний рух Repair підмінив конкретний фізичний ID.'))
-                if repair.quality_c_unit_id._current_stock_line() != lines:
+                if repair.quality_c_unit_id and repair.quality_c_unit_id._current_stock_line() != lines:
                     raise UserError(_('Штатне проведення не зберегло фізичний ID ремонту.'))
                 repair.with_context(repair_context(self.env))._c_create_checks()
             return True
@@ -365,7 +381,8 @@ class CRepairOrder(models.Model):
         reason = _('Повторний контроль після фактичного ремонту %s; початковий FAIL збережено.', self.name)
         scope = {'production_id': production.id, 'company_id': self.company_id.id, 'product_id': self.product_id.id,
             'lot_id': self.lot_id.id, 'unit_ids': unit.ids, 'point_ids': sorted(self.quality_c_point_ids.ids),
-            'check_ids': checks.ids, 'inspector_id': inspector.id, 'requested_by_id': self.env.uid, 'reason': reason}
+            'check_ids': checks.ids, 'inspector_id': inspector.id, 'requested_by_id': self.env.uid, 'reason': reason,
+            'quantity': self.product_qty}
         root.write({'quality_c_repair_id': self.id, 'quality_assignment_scope': scope,
             'quality_assignment_unit_ids': [Command.set(unit.ids)], 'quality_assignment_inspector_id': inspector.id,
             'quality_assignment_requested_by_id': self.env.uid, 'quality_assignment_reason': reason,
@@ -393,13 +410,13 @@ class CRepairOrder(models.Model):
         return super(CRepairOrder, self.with_context(repair_context(self.env)) if managed else self).action_repair_cancel()
 
     def action_repair_cancel_draft(self):
-        if self.filtered('quality_c_decision_id'):
+        if self.filtered('quality_c_alert_id'):
             raise UserError(_('Повторна спроба потребує нового підтвердженого рішення після QC FAIL.'))
         return super().action_repair_cancel_draft()
 
     @api.ondelete(at_uninstall=False)
     def _keep_c_repair(self):
-        if self.filtered('quality_c_decision_id'):
+        if self.filtered('quality_c_alert_id'):
             raise UserError(_('Історія ремонту C зберігається.'))
 
 
@@ -450,7 +467,7 @@ class CRepairMove(models.Model):
         managed = False
         for vals in vals_list:
             repair = self.env['repair.order'].browse(vals.get('repair_id', self.env.context.get('default_repair_id')))
-            if repair.quality_c_decision_id:
+            if repair.quality_c_alert_id:
                 if not repair_internal(self.env):
                     raise AccessError(_('У ремонті C цього етапу дозволено лише штатний рух самого виробу.'))
                 if vals.get('repair_line_type'):
@@ -471,14 +488,14 @@ class CRepairMove(models.Model):
     def write(self, vals):
         target = self.env['repair.order'].browse(vals.get('repair_id'))
         if (not repair_internal(self.env) and
-                (target.quality_c_decision_id or self.repair_id.quality_c_decision_id) and
+                (target.quality_c_alert_id or self.repair_id.quality_c_alert_id) and
                 {'repair_id', 'repair_line_type', 'product_id', 'product_uom', 'product_uom_qty',
                  'location_id', 'location_dest_id', 'move_line_ids', 'company_id', 'state'} & vals.keys()):
             raise AccessError(_('Рух ремонту C змінюється лише штатним виконанням підтвердженого ремонту.'))
         return super().write(vals)
 
     def _action_done(self, cancel_backorder=False):
-        managed = self.filtered(lambda row: row.repair_id.quality_c_decision_id)
+        managed = self.filtered(lambda row: row.repair_id.quality_c_alert_id)
         if managed and not repair_internal(self.env):
             raise AccessError(_('Пряме проведення руху ремонту C заборонено.'))
         for move in managed:
@@ -497,7 +514,7 @@ class CRepairMove(models.Model):
         return super()._action_done(cancel_backorder=cancel_backorder)
 
     def _quality_verify_residual_source(self, source, scope):
-        if self.repair_id.quality_c_decision_id:
+        if self.repair_id.quality_c_alert_id:
             root = self.repair_id.quality_c_check_id
             return root._assignment_verify_residual(source, scope)
         return super()._quality_verify_residual_source(source, scope)
@@ -508,7 +525,7 @@ class CRepairUnit(models.Model):
 
     def _check_stock_selection(self, move, line=False):
         repair = move.repair_id
-        if not repair.quality_c_decision_id or not repair_internal(self.env):
+        if not repair.quality_c_alert_id or not repair_internal(self.env):
             return super()._check_stock_selection(move, line)
         self.ensure_one()
         repair._c_scope(live=True)

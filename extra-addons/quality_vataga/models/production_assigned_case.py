@@ -129,11 +129,11 @@ class AssignedCaseAlert(models.Model):
             root = case.production_inspection_check_id
             disposition = root.quality_assignment_disposition_id
             case.production_disposition_id = disposition
-            case.production_case_produced_qty = len(root.quality_assignment_unit_ids)
+            case.production_case_produced_qty = root._assignment_quantity()
             case.production_case_released_qty = disposition.released_qty
             case.production_case_disposed_qty = disposition.disposed_qty
             case.production_case_held_qty = (disposition.remaining_qty if disposition
-                                             else len(root.quality_assignment_unit_ids))
+                                             else root._assignment_quantity())
 
     def _production_residual_scope(self, *, lock=False):
         self.ensure_one()
