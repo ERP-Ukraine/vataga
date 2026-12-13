@@ -50,8 +50,11 @@ patch(MrpDisplayRecord.prototype, {
             return this.qualityOpeningDefect;
         }
         this.qualityOpeningDefect = (async () => {
-            const action = await this.model.orm.call('mrp.production', methods[kind], [[this.props.production.resId]]);
-            return this.model.action.doAction(action, { onClose: () => this.env.reload(this.props.production) });
+            return this.env.services.action.doActionButton({
+                type: 'object', resModel: 'mrp.production', resId: this.props.production.resId,
+                name: methods[kind], context: this.env.services.user.context,
+                onClose: () => this.env.reload(this.props.production),
+            });
         })().finally(() => { this.qualityOpeningDefect = null; });
         return this.qualityOpeningDefect;
     },
@@ -61,8 +64,9 @@ patch(MrpDisplayRecord.prototype, {
             return this.qualityOpeningDefect;
         }
         this.qualityOpeningDefect = (async () => {
-            const action = await this.model.orm.call("mrp.production", "action_open_native_quality_document", [[this.props.production.resId]]);
-            return this.model.action.doAction(action, {
+            return this.env.services.action.doActionButton({
+                type: 'object', resModel: 'mrp.production', resId: this.props.production.resId,
+                name: 'action_open_native_quality_document', context: this.env.services.user.context,
                 onClose: () => this.env.reload(this.props.production),
             });
         })().finally(() => { this.qualityOpeningDefect = null; });
