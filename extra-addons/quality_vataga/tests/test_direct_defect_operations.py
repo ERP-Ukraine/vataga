@@ -148,6 +148,12 @@ class TestDirectDefectOperations(TransactionCase):
         self.assertEqual(root.quality_assignment_disposition_id.release_move_ids.ids, releases)
         with self.assertRaises(AccessError), self.env.cr.savepoint():
             root.with_user(self.no_access).action_retry_native_repair_distribution()
+        scrap_action = production.with_user(self.operator).action_open_defect_scrap()
+        scrap = self.env['stock.scrap'].browse(scrap_action['res_id']).with_user(self.operator)
+        scrap.action_validate()
+        self.assertFalse(scrap.quality_native_unit_ids)
+        self.assertTrue(scrap.move_ids)
+        self.assertFalse(scrap.move_ids - production._quality_linked_history_moves())
 
     def test_foreign_quarantine_reservation_blocks_rework_without_posting(self):
         values, case = self._case()

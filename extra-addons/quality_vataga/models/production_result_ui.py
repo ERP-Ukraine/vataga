@@ -69,7 +69,8 @@ class ProductionResultPresentation(models.Model):
         moves = production.move_raw_ids | production.move_finished_ids
         moves |= production.move_finished_ids.quality_release_move_ids
         moves |= production.quality_disposition_ids.source_move_ids | production.quality_disposition_ids.release_move_ids
-        cases = production.quality_production_case_ids
+        cases = production.quality_all_production_case_ids
+        moves |= cases.quality_native_scrap_ids.move_ids
         moves |= cases.production_residual_operation_ids.scrap_id.move_ids | cases.production_residual_operation_ids.release_move_id
         repairs = cases.production_c_repair_ids
         moves |= repairs.move_ids | repairs.move_id
