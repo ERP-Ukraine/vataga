@@ -126,7 +126,9 @@ class NativeDefectDocuments(models.Model):
                 ('move_id.repair_id', '=', repair.id), ('move_id.repair_line_type', '=', False),
                 ('state', 'not in', ['done', 'cancel']), ('quantity', '>', 0)])
             if own and (not repair_internal(self.env) or len(own) != 1
-                    or own.move_id != repair.move_id or repair.state != 'under_repair'
+                    # Stock line creation validates ID allocation before Repair
+                    # assigns its finished move_id (native action_repair_done).
+                    or (repair.move_id and own.move_id != repair.move_id) or repair.state != 'under_repair'
                     or own.product_id != repair.product_id or own.company_id != repair.company_id
                     or own.lot_id != repair.lot_id or own.location_id != repair.location_id
                     or own.location_dest_id != repair.location_id or own.owner_id
