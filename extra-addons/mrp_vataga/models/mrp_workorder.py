@@ -1,0 +1,98 @@
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError, UserError
+
+from .employee_output import replace_employee_output
+
+
+_OUTPUT_TOKEN = object()
+
+
+class MrpWorkorder(models.Model):
+    _inherit = 'mrp.workorder'
+
+    vataga_employee_quantities = fields.Json(
+        string='Особиста виробітка за операцією', default=dict, copy=False, readonly=True)
+    vataga_employee_progress = fields.Json(
+        string='Лічильники працівників', compute='_compute_vataga_employee_progress')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if any('vataga_employee_quantities' in vals for vals in vals_list):
+            if self.env.context.get('_vataga_output_token') is not _OUTPUT_TOKEN:
+                raise AccessError(_('Виробітку змінюйте через лічильник вибраного працівника у виробничому цеху.'))
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if 'vataga_employee_quantities' in vals:
+            if self.env.context.get('_vataga_output_token') is not _OUTPUT_TOKEN:
+                raise AccessError(_('Виробітку змінюйте через лічильник вибраного працівника у виробничому цеху.'))
+        return super().write(vals)
+
+    @api.depends('vataga_employee_quantities', 'time_ids.employee_id', 'time_ids.date_start',
+                 'time_ids.date_end', 'time_ids.duration', 'time_ids.loss_type')
+    def _compute_vataga_employee_progress(self):
+        now = fields.Datetime.now()
+        for workorder in self:
+            quantities = workorder.vataga_employee_quantities or {}
+            rows = {}
+            # Native employee time logs remain the only source of working time.
+            for timeline in workorder.time_ids:
+                employee = timeline.employee_id
+                if not employee or timeline.loss_type not in ('productive', 'performance'):
+                    continue
+                row = rows.setdefault(employee.id, {
+                    'id': employee.id, 'name': employee.name, 'minutes': 0.0, 'running': False,
+                })
+                if timeline.date_end:
+                    row['minutes'] += timeline.duration
+                else:
+                    row['running'] = True
+                    row['minutes'] += timeline.loss_id._convert_to_duration(
+                        timeline.date_start, now, timeline.workcenter_id)
+            for employee in self.env['hr.employee'].browse([int(key) for key in quantities]).exists():
+                rows.setdefault(employee.id, {
+                    'id': employee.id, 'name': employee.name, 'minutes': 0.0, 'running': False,
+                })
+            for row in rows.values():
+                row['quantity'] = quantities.get(str(row['id']), 0.0)
+            workorder.vataga_employee_progress = {
+                'rows': sorted(rows.values(), key=lambda row: row['id']),
+                'total': sum(quantities.values()),
+                'sampled_at': now.isoformat(),
+            }
+
+    def set_employee_output(self, employee_id, quantity, previous_quantity):
+        """Replace this session owner's total under a WO lock; never post stock."""
+        self.ensure_one()
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+        owner_ids = self.env['hr.employee'].get_session_owner()
+        if hasattr(owner_ids, 'ids'):
+            owner_ids = owner_ids.ids
+        if isinstance(owner_ids, int):
+            owner_ids = [owner_ids]
+        if not owner_ids or employee_id != owner_ids[0]:
+            raise AccessError(_('Спочатку виберіть свого працівника у виробничому цеху.'))
+        employee = self.env['hr.employee'].browse(employee_id).exists()
+        if not employee or employee.company_id != self.company_id:
+            raise AccessError(_('Працівник має належати компанії виробничого замовлення.'))
+        if not self.all_employees_allowed and employee not in self.allowed_employees:
+            raise AccessError(_('Цьому працівнику не дозволено працювати у вибраному робочому центрі.'))
+        self.flush_recordset(['vataga_employee_quantities', 'state'])
+        self.env.cr.execute('SELECT id FROM mrp_workorder WHERE id = %s FOR UPDATE', [self.id])
+        self.invalidate_recordset(['vataga_employee_quantities', 'state'])
+        if self.state not in ('ready', 'progress') or self.production_id.state not in ('confirmed', 'progress', 'to_close'):
+            raise UserError(_('Виробітку можна змінювати лише для доступної незавершеної операції.'))
+        try:
+            values = replace_employee_output(
+                self.vataga_employee_quantities, employee_id, quantity, previous_quantity,
+                self.env['decimal.precision'].precision_get('Product Unit of Measure'))
+        except ValueError as error:
+            messages = {
+                'quantity': _('Вкажіть невід’ємну скінченну кількість виготовлених одиниць.'),
+                'previous': _('Оновіть картку та повторіть введення виробітки.'),
+                'stale': _('Вашу виробітку вже змінено в іншому вікні. Оновіть картку перед виправленням.'),
+            }
+            raise UserError(messages[str(error)]) from error
+        self.with_context(_vataga_output_token=_OUTPUT_TOKEN).write({'vataga_employee_quantities': values})
+        return True

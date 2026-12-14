@@ -7,8 +7,9 @@
     'summary': 'Manufacturing Orders & BOMs',
     'depends': [
         'mrp',
+        'mrp_workorder',
     ],
-    'version': '1.4.3',
+    'version': '1.4.4',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],
@@ -20,7 +21,10 @@
     'installable': True,
     'application': False,
     'assets': {
+        'web.qunit_suite_tests': ['mrp_vataga/static/tests/employee_progress_tests.js'],
         'web.assets_backend': [
+            'mrp_vataga/static/src/shop_floor/employee_progress.js',
+            'mrp_vataga/static/src/shop_floor/employee_progress.xml',
             'mrp_vataga/static/src/chatter/bom_chatter.xml',
             'mrp_vataga/static/src/chatter/bom_chatter.js',
             'mrp_vataga/static/src/chatter/bom_chatter.scss',
