@@ -38,7 +38,8 @@ export class QualityOutputRegistrationDialog extends EmployeeRegistrationDialog 
     }
 
     async doActionAndClose(action, saveModel = true, reloadChecks = false) {
-        if (saveModel && this.props.record.data.product_tracking === "lot"
+        if (saveModel && (!this.props.workorder || this.props.requiresLot !== false)
+            && this.props.record.data.product_tracking === "lot"
             && !this.props.record.data.lot_producing_id) {
             this.state.disabled = false;
             this.qualityNotification.add("Вкажіть партію готового виробу перед підтвердженням виробництва.", { type: "warning" });

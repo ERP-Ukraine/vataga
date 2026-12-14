@@ -1,0 +1,165 @@
+from collections import defaultdict
+
+from odoo import _, models
+from odoo.exceptions import UserError
+from odoo.tools.float_utils import float_compare, float_round
+
+
+# Only server code can defer native automatic consumption proposals.
+_TIMER_TOKEN = object()
+_STAGE_TOKEN = object()
+
+
+class StockMove(models.Model):
+    _inherit = 'stock.move'
+
+    def _should_bypass_set_qty_producing(self):
+        if self.env.context.get('_vataga_timer_token') is _TIMER_TOKEN:
+            return True
+        if self.env.context.get('_vataga_stage_token') is _STAGE_TOKEN:
+            workorder = self.env['mrp.workorder'].browse(self.env.context['_vataga_stage_wo'])
+            if self.raw_material_production_id:
+                return self not in workorder._vataga_stage_moves()
+            # Byproducts are registered at the last operation, not on a timer.
+            if not workorder.is_last_unfinished_wo:
+                return True
+        return super()._should_bypass_set_qty_producing()
+
+
+class MrpWorkorder(models.Model):
+    _inherit = 'mrp.workorder'
+
+    def button_start(self):
+        # Native start fills qty_producing with the entire remaining demand.
+        # That is a timer default, not evidence that materials were consumed.
+        return super(MrpWorkorder, self.with_context(_vataga_timer_token=_TIMER_TOKEN)).button_start()
+
+    def _vataga_stage_moves(self):
+        self.ensure_one()
+        moves = self.production_id.move_raw_ids
+        ordered = self.production_id.workorder_ids.sorted(lambda wo: (wo.operation_id.sequence, wo.id))
+        last = ordered[-1:] == self
+        return moves.filtered(lambda move: move.workorder_id == self or (not move.workorder_id and last))
+
+    def _vataga_requires_finished_lot(self):
+        self.ensure_one()
+        if self.is_last_unfinished_wo:
+            return True
+        # Keep lot identity when an actual in-process matrix is due here.
+        if 'check_ids' in self._fields:
+            return any('measurement_matrix_required' in check._fields
+                       and check.measurement_matrix_required
+                       and check.x_control_stage == 'in_process' for check in self.check_ids)
+        return False
+
+    def _vataga_check_stage_availability(self):
+        for workorder in self.filtered(lambda wo: wo.state not in ('done', 'cancel')):
+            workorder.production_id._vataga_check_component_availability(
+                workorder.qty_producing or workorder.qty_remaining, workorder=workorder, prepared=True)
+
+    def pre_record_production(self):
+        self._vataga_check_stage_availability()
+        return super().pre_record_production()
+
+    def do_finish(self):
+        self._vataga_check_stage_availability()
+        return super().do_finish()
+
+    def button_finish(self):
+        self._vataga_check_stage_availability()
+        return super().button_finish()
+
+
+class MrpProduction(models.Model):
+    _inherit = 'mrp.production'
+
+    def _vataga_check_component_availability(self, quantity, workorder=None, prepared=False):
+        """Read native quants/reservations; never repair them or post stock here."""
+        self.ensure_one()
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+        self.flush_recordset()
+        self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [self.id])
+        moves = self.move_raw_ids.filtered(lambda move:
+            move.state not in ('done', 'cancel') and move.product_id.type == 'product'
+            and move.location_id.usage == 'internal')
+        if workorder:
+            due = workorder._vataga_stage_moves()
+            moves = moves.filtered(lambda move: move in due or move.workorder_id.state == 'done')
+        if not moves:
+            return
+
+        Quant = self.env['stock.quant'].sudo()
+        pools = {move.id: Quant._gather(move.product_id, move.location_id) for move in moves}
+        quants = Quant.browse(sorted({quant.id for pool in pools.values() for quant in pool}))
+        if quants:
+            quants.flush_recordset(['quantity', 'reserved_quantity'])
+            self.env.cr.execute('SELECT id FROM stock_quant WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(quants.ids)])
+            quants.invalidate_recordset(['quantity', 'reserved_quantity'])
+
+        def key(record):
+            return (record.product_id.id, record.location_id.id, record.lot_id.id,
+                    record.package_id.id, record.owner_id.id)
+
+        own = defaultdict(float)
+        for line in self.move_raw_ids.filtered(lambda move: move.state not in ('done', 'cancel')).move_line_ids:
+            own[key(line)] += line.quantity_product_uom
+        physical, reserved = defaultdict(float), defaultdict(float)
+        for quant in quants:
+            physical[key(quant)] += quant.quantity
+            reserved[key(quant)] += quant.reserved_quantity
+        # Native quantity includes prepared consumption. An inflated own
+        # reservation must never make more than physical stock available.
+        budgets = {k: max(0.0, min(qty, qty - reserved[k] + own[k])) for k, qty in physical.items()}
+        shortages = []
+        for move in moves.sorted(lambda m: (m.product_id.id, m.location_id.id, m.id)):
+            previous_stage = workorder and move.workorder_id and move.workorder_id != workorder
+            actual = (move.picked and (prepared or move.manual_consumption)) or previous_stage
+            required_move_uom = move.quantity if actual else float_round(
+                max(0, quantity - self.qty_produced) * move.unit_factor,
+                precision_rounding=move.product_uom.rounding)
+            required = move.product_uom._compute_quantity(required_move_uom, move.product_id.uom_id)
+            keys = list(dict.fromkeys(key(quant) for quant in pools[move.id]))
+            limits = {k: budgets[k] for k in keys}
+            if move.move_orig_ids:
+                # The native dependency graph only supplies completed incoming
+                # move lines, minus what sibling demands have already taken.
+                incoming = move._get_available_move_lines(set(), set())
+                supply = {(move.product_id.id, loc.id, lot.id, package.id, owner.id): max(0, qty)
+                          for (loc, lot, package, owner), qty in incoming.items()}
+                limits = {k: min(budgets[k], supply.get(k, 0)) for k in keys}
+            elif move.procure_method == 'make_to_order':
+                limits = {k: 0 for k in keys}
+            demands = [(required, keys)]
+            if actual:
+                # A selected lot/package/owner cannot borrow another lot's stock.
+                by_key = defaultdict(float)
+                for line in move.move_line_ids:
+                    by_key[key(line)] += line.quantity_product_uom
+                demands = [(qty, [k]) for k, qty in by_key.items() if qty > 0]
+            for needed, selected in demands:
+                available = sum(limits.get(k, 0) for k in selected)
+                if float_compare(needed, available, precision_rounding=move.product_id.uom_id.rounding) > 0:
+                    shortages.append(_('%(product)s — %(location)s: потрібно %(needed)s, доступно %(available)s %(uom)s',
+                        product=move.product_id.display_name, location=move.location_id.display_name,
+                        needed=needed, available=available, uom=move.product_id.uom_id.display_name))
+                remaining = needed
+                for k in selected:
+                    take = min(remaining, limits.get(k, 0))
+                    limits[k] = limits.get(k, 0) - take
+                    budgets[k] = budgets.get(k, 0) - take
+                    remaining -= take
+        if shortages:
+            raise UserError(_('Недостатньо компонентів для цієї кількості.\n%s\n'
+                              'Зареєструйте фактично доступну кількість і створіть додаткове замовлення на залишок '
+                              'або дочекайтеся забезпечення / завершення попереднього виробництва.') % '\n'.join(shortages))
+
+    def pre_button_mark_done(self):
+        for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')):
+            production._vataga_check_component_availability(production.qty_producing or production.product_qty, prepared=True)
+        return super().pre_button_mark_done()
+
+    def button_mark_done(self):
+        for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')):
+            production._vataga_check_component_availability(production.qty_producing or production.product_qty, prepared=True)
+        return super().button_mark_done()

@@ -452,6 +452,7 @@ class MrpWorkorder(models.Model):
 
     def pre_record_production(self):
         self.ensure_one()
+        self._vataga_check_stage_availability()
         pending = self.check_ids.filtered(lambda check: check.quality_state == 'none')
         deferred = pending.filtered('quality_quarantine_deferred')
         if not deferred or (pending - deferred).filtered(lambda check: check.test_type != 'instructions'):

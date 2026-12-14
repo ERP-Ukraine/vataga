@@ -28,7 +28,7 @@
                    t-model="employeeState.quantity" t-att-disabled="state.disabled"/>
             <p class="text-muted mt-2">Вкажіть свій підсумок. Виправлення замінює попереднє значення.</p>
             <p>Загальна виготовлена кількість: <strong t-esc="employeeTotal"/> / <t t-esc="recordData.product_qty"/></p>
-            <div t-if="recordData.product_tracking !== 'none'" class="mt-2">
+            <div t-if="recordData.product_tracking !== 'none' and props.requiresLot !== false" class="mt-2">
                 <label class="form-label">Партія / серійний номер</label>
                 <Many2OneField t-props="lotInfo"/>
                 <button type="button" class="btn btn-secondary mt-2" t-on-click="actionGenerateSerial" t-att-disabled="state.disabled">Присвоїти партію</button>

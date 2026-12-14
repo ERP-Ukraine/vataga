@@ -4,6 +4,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .employee_output import replace_employee_output
+from .component_availability_guard import _STAGE_TOKEN
 
 
 _OUTPUT_TOKEN = object()
@@ -114,7 +115,7 @@ class MrpWorkorder(models.Model):
         self.flush_recordset(['vataga_employee_quantities', 'state'])
         self.env.cr.execute('SELECT id FROM mrp_workorder WHERE id = %s FOR UPDATE', [self.id])
         self.invalidate_recordset(['vataga_employee_quantities', 'state'])
-        if self.state not in ('ready', 'progress') or self.production_id.state not in ('confirmed', 'progress', 'to_close'):
+        if self.state not in ('waiting', 'ready', 'progress') or any(wo.state not in ('done', 'cancel') for wo in self.blocked_by_workorder_ids) or self.production_id.state not in ('confirmed', 'progress', 'to_close'):
             raise UserError(_('Виробітку можна змінювати лише для доступної незавершеної операції.'))
         try:
             values = replace_employee_output(
@@ -128,7 +129,7 @@ class MrpWorkorder(models.Model):
             }
             raise UserError(messages[str(error)]) from error
         total = sum(values.values())
-        if total and production.product_id.tracking != 'none' and not lot_id:
+        if total and self._vataga_requires_finished_lot() and production.product_id.tracking != 'none' and not (lot_id or production.lot_producing_id):
             raise UserError(_('Вкажіть партію або серійний номер готового виробу.'))
         if lot_id:
             lot = self.env['stock.lot'].browse(lot_id).exists()
@@ -138,8 +139,17 @@ class MrpWorkorder(models.Model):
                 raise UserError(_('Партія має належати товару та компанії виробничого замовлення.'))
         # Use the native manufacturing registration for consumption/reservation
         # and all installed quality hooks. No stock move is posted here.
-        production.write({'qty_producing': total, 'lot_producing_id': lot_id})
-        production.set_qty_producing()
+        production._vataga_check_component_availability(total, workorder=self)
+        production = production.with_context(_vataga_stage_token=_STAGE_TOKEN, _vataga_stage_wo=self.id)
+        vals = {'qty_producing': total}
+        if lot_id:
+            vals['lot_producing_id'] = lot_id
+        production.write(vals)
+        if self._vataga_requires_finished_lot():
+            production.set_qty_producing()
+        else:
+            production._set_qty_producing()
+        production._vataga_check_component_availability(total, workorder=self, prepared=True)
         self.with_context(_vataga_output_token=_OUTPUT_TOKEN).write({'vataga_employee_quantities': values})
         return True
 

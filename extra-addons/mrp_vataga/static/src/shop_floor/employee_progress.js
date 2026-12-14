@@ -47,7 +47,8 @@ patch(MrpTimer.prototype, {
 export class EmployeeRegistrationDialog extends MrpRegisterProductionDialog {
     static template = "mrp_vataga.EmployeeRegistrationDialog";
     static props = { ...MrpRegisterProductionDialog.props,
-        workorder: { type: Object, optional: true }, employee: { type: Object, optional: true } };
+        workorder: { type: Object, optional: true }, employee: { type: Object, optional: true },
+        requiresLot: { type: Boolean, optional: true } };
     setup() {
         super.setup();
         const own = employeeCounter(this.props.workorder?.data.vataga_employee_progress, this.props.employee?.id);
@@ -114,6 +115,9 @@ patch(MrpDisplayRecord.prototype, {
             record: this.props.production, reload: this.env.reload.bind(this),
             qtyToProduce: this.record.qty_remaining, workorder: this.props.record,
             employee: this.props.sessionOwner,
+            requiresLot: this.record.is_last_unfinished_wo || this.props.record.data.is_last_unfinished_wo
+                || (this.props.record.data.check_ids?.records || []).some((check) =>
+                    check.data.measurement_matrix_required && check.data.x_control_stage === "in_process"),
         }, { onClose: () => { this.employeeRegistrationOpen = false; } });
     },
     quickRegisterProduction() {

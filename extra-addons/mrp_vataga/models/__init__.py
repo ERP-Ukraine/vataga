@@ -1,3 +1,3 @@
 from . import mrp_bom, mrp_production
 
-from . import mrp_workorder
+from . import component_availability_guard, mrp_workorder

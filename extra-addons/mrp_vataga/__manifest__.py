@@ -9,7 +9,7 @@
         'mrp',
         'mrp_workorder',
     ],
-    'version': '1.4.6',
+    'version': '1.4.7',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],
