@@ -7,6 +7,27 @@ import { browser } from "@web/core/browser/browser";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 
+// Keep the open dialog's native Record alive: a page reload replaces its MO
+// graph and leaves the lot widget pointing at the previous record. Preserve
+// the operator's entered quantity while reloading this same record in place.
+patch(MrpRegisterProductionDialog.prototype, {
+    actionGenerateSerial() {
+        if (!this.qualityGeneratingLot) {
+            const record = this.props.record;
+            const quantity = record.data.qty_producing;
+            this.qualityGeneratingLot = (async () => {
+                await record.model.orm.call(record.resModel, "action_generate_serial", [record.resId]);
+                await record.load();
+                if (record.data.qty_producing !== quantity) {
+                    await record.update({ qty_producing: quantity });
+                }
+                record.model.notify();
+            })().finally(() => { this.qualityGeneratingLot = null; });
+        }
+        return this.qualityGeneratingLot;
+    },
+});
+
 export class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
     static props = { ...MrpRegisterProductionDialog.props, onRegistered: Function };
 
@@ -44,6 +65,14 @@ patch(MrpDisplayAction.prototype, {
 });
 
 patch(MrpDisplayRecord.prototype, {
+    get displayDoneButton() {
+        return !["done", "cancel"].includes(this.props.production?.data?.state) && super.displayDoneButton;
+    },
+
+    get displayCloseProductionButton() {
+        return !["done", "cancel"].includes(this.props.production?.data?.state) && super.displayCloseProductionButton;
+    },
+
     async openNativeDefectOperation(kind) {
         const methods = { scrap: 'action_open_defect_scrap', unbuild: 'action_open_defect_unbuild', repair: 'action_open_defect_repair' };
         if (!methods[kind] || this.qualityOpeningDefect) {
@@ -185,13 +214,13 @@ patch(MrpDisplayRecord.prototype, {
     },
 
     onClickValidateButton() {
-        if (!this.qualityWorkorderValidation) {
+        if (!["done", "cancel"].includes(this.props.production?.data?.state) && !this.qualityWorkorderValidation) {
             return super.onClickValidateButton();
         }
     },
 
     onClickCloseProduction() {
-        if (!this.qualityWorkorderValidation) {
+        if (!["done", "cancel"].includes(this.props.production?.data?.state) && !this.qualityWorkorderValidation) {
             return super.onClickCloseProduction();
         }
     },

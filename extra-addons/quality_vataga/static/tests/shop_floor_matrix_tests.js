@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 import { QualityOutputRegistrationDialog } from "@quality_vataga/quality_quarantine_shop_floor";
 
@@ -120,5 +121,48 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         instance.record.qty_remaining = 1;
         instance.registerQualityProduction();
         assert.strictEqual(calls[2][2].qtyToProduce, 1, "native WO remainder takes priority");
+    });
+});
+
+QUnit.module("quality_vataga registration lot refresh", () => {
+    QUnit.test("generated lot updates the same dialog record and retains unsaved actual quantity", async (assert) => {
+        const dialog = Object.create(MrpRegisterProductionDialog.prototype);
+        const calls = [];
+        let finish;
+        const pending = new Promise((resolve) => { finish = resolve; });
+        const record = { resModel:"mrp.production",resId:41,data:{qty_producing:2,lot_producing_id:false},
+            model:{orm:{call:(...args)=>{calls.push(args);return pending;}},notify:()=>calls.push("notify")},
+            load:async()=>{record.data={qty_producing:3,lot_producing_id:[99,"Lot99"]};calls.push("load");},
+            update:async(values)=>{Object.assign(record.data,values);calls.push(["update",values]);} };
+        dialog.props={record,reload:()=>assert.ok(false,"page reload would orphan the dialog record")};
+        const first=dialog.actionGenerateSerial();
+        assert.strictEqual(dialog.actionGenerateSerial(),first,"only one lot is generated on repeated clicks");
+        finish(true);await first;
+        assert.strictEqual(dialog.props.record,record);
+        assert.deepEqual(record.data,{qty_producing:2,lot_producing_id:[99,"Lot99"]});
+        assert.deepEqual(calls,[["mrp.production","action_generate_serial",[41]],"load",["update",{qty_producing:2}],"notify"]);
+        assert.strictEqual(dialog.qualityGeneratingLot,null);
+    });
+    QUnit.test("failed generation leaves entered quantity intact and permits retry", async (assert) => {
+        const dialog=Object.create(MrpRegisterProductionDialog.prototype);
+        let attempts=0;
+        const record={resModel:"mrp.production",resId:41,data:{qty_producing:2},
+            model:{orm:{call:async()=>{if(++attempts===1)throw Error("denied");}},notify:()=>{}},
+            load:async()=>{record.data.lot_producing_id=[99,"Lot99"];},update:async()=>{}};
+        dialog.props={record};
+        await assert.rejects(dialog.actionGenerateSerial(),/denied/);
+        assert.strictEqual(record.data.qty_producing,2);
+        assert.strictEqual(dialog.qualityGeneratingLot,null);
+        await dialog.actionGenerateSerial();assert.strictEqual(attempts,2);
+    });
+    QUnit.test("completed and cancelled productions offer no finishing action or barcode callback", (assert) => {
+        for(const state of ["done","cancel"]){
+            const instance=Object.create(MrpDisplayRecord.prototype);
+            instance.props={production:{data:{state}}};
+            assert.strictEqual(instance.displayDoneButton,false);
+            assert.strictEqual(instance.displayCloseProductionButton,false);
+            assert.strictEqual(instance.onClickValidateButton(),undefined);
+            assert.strictEqual(instance.onClickCloseProduction(),undefined);
+        }
     });
 });
