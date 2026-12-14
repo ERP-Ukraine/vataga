@@ -2,6 +2,7 @@
 
 import { useEffect, useSubEnv, onWillDestroy } from "@odoo/owl";
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
+import { MrpMenuDialog } from "@mrp_workorder/mrp_display/dialog/mrp_menu_dialog";
 import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
@@ -300,5 +301,22 @@ patch(MrpDisplay.prototype, {
             this.qualityCardOrder = { key: orderKey, ids: records.map(({ resId }) => resId) };
         }
         return records;
+    },
+});
+
+// The native menu relies on an action-close callback after unblock(). The
+// method returns True, not a window action, and the card may retain its old
+// working_state. Refresh explicitly after the standard server operation.
+patch(MrpMenuDialog.prototype, {
+    unblock() {
+        if (!this.qualityUnblocking) {
+            this.qualityUnblocking = (async () => {
+                await this.orm.call("mrp.workcenter", "unblock",
+                    [[this.props.record.data.workcenter_id[0]]]);
+                await this.props.reload(this.props.record);
+                this.props.close();
+            })().finally(() => { this.qualityUnblocking = null; });
+        }
+        return this.qualityUnblocking;
     },
 });

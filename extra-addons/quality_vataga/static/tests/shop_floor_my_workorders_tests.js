@@ -2,6 +2,7 @@
 
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
 import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action";
+import { MrpMenuDialog } from "@mrp_workorder/mrp_display/dialog/mrp_menu_dialog";
 import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { Domain } from "@web/core/domain";
 import { browser } from "@web/core/browser/browser";
@@ -325,5 +326,40 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         } finally {
             browser.sessionStorage.removeItem(key);
         }
+    });
+});
+
+QUnit.module("quality_vataga workcenter unblock refresh", () => {
+    QUnit.test("one standard unblock precedes one refresh and close on double click", async (assert) => {
+        const calls = [];
+        let finish;
+        const rpc = new Promise((resolve) => { finish = resolve; });
+        const record = { data: { workcenter_id: [106, "Demo"] } };
+        const menu = Object.create(MrpMenuDialog.prototype);
+        menu.orm = { call: (...args) => { calls.push(args); return rpc; } };
+        menu.props = { record,
+            reload: async (value) => { assert.strictEqual(value, record); calls.push("reload"); },
+            close: () => calls.push("close") };
+        const first = menu.unblock();
+        assert.strictEqual(menu.unblock(), first, "repeated click shares the in-flight request");
+        assert.deepEqual(calls, [["mrp.workcenter", "unblock", [[106]]]]);
+        finish(true);
+        await first;
+        assert.deepEqual(calls.slice(1), ["reload", "close"]);
+        assert.strictEqual(menu.qualityUnblocking, null);
+    });
+    QUnit.test("server failure does not close or refresh and permits retry", async (assert) => {
+        const menu = Object.create(MrpMenuDialog.prototype);
+        let attempts = 0;
+        const calls = [];
+        menu.orm = { call: async () => { if (++attempts === 1) throw new Error("Access denied"); } };
+        menu.props = { record: { data: { workcenter_id: [106] } },
+            reload: async () => calls.push("reload"), close: () => calls.push("close") };
+        await assert.rejects(menu.unblock(), /Access denied/);
+        assert.deepEqual(calls, []);
+        assert.strictEqual(menu.qualityUnblocking, null);
+        await menu.unblock();
+        assert.strictEqual(attempts, 2);
+        assert.deepEqual(calls, ["reload", "close"]);
     });
 });
