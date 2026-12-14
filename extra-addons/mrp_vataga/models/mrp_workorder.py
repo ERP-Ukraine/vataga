@@ -142,3 +142,10 @@ class MrpWorkorder(models.Model):
         production.set_qty_producing()
         self.with_context(_vataga_output_token=_OUTPUT_TOKEN).write({'vataga_employee_quantities': values})
         return True
+
+    def set_employee_output(self, employee_id, quantity, previous_quantity):
+        # Existing open 1.4.4 tabs delegate to the same native registration;
+        # there is no second output ledger or independent quantity update.
+        self.ensure_one()
+        return self.register_employee_production(
+            employee_id, quantity, previous_quantity, self.production_id.lot_producing_id.id)
