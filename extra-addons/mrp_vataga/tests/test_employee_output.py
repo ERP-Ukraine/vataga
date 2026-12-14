@@ -27,9 +27,9 @@ class TestEmployeeOutput(TransactionCase):
 
     def _set(self, employee, value, previous):
         with patch.object(type(self.env['hr.employee']), 'get_session_owner', return_value=[employee.id]):
-            return self.workorder.set_employee_output(employee.id, value, previous)
+            return self.workorder.register_employee_production(employee.id, value, previous)
 
-    def test_two_employees_correction_retry_and_stock_unchanged(self):
+    def test_two_employees_correction_retry_and_no_stock_posting(self):
         moves = self.production.move_raw_ids | self.production.move_finished_ids
         before = moves.read(['state', 'quantity', 'product_uom_qty'])
         self._set(self.first, 40, 0)
@@ -41,8 +41,9 @@ class TestEmployeeOutput(TransactionCase):
         self.assertEqual(self.workorder.vataga_employee_progress['total'], 95)
         self._set(self.second, 60, 55)
         self.assertEqual(self.workorder.vataga_employee_progress['total'], 100)
-        self.assertEqual(moves.read(['state', 'quantity', 'product_uom_qty']), before)
-        self.assertEqual(self.production.qty_producing, 0)
+        self.assertTrue(all(move.state != 'done' for move in moves))
+        self.assertEqual(self.production.qty_producing, 100)
+        self.assertNotEqual(self.workorder.state, 'done')
         self.assertFalse(self.production.qty_produced)
 
     def test_stale_invalid_and_wrong_employee_rejected(self):
@@ -54,7 +55,7 @@ class TestEmployeeOutput(TransactionCase):
                 self._set(self.first, quantity, 40)
         with patch.object(type(self.env['hr.employee']), 'get_session_owner', return_value=[self.first.id]):
             with self.assertRaises(AccessError):
-                self.workorder.set_employee_output(self.second.id, 60, 0)
+                self.workorder.register_employee_production(self.second.id, 60, 0)
         with self.assertRaises(AccessError):
             self.workorder.write({'vataga_employee_quantities': {str(self.first.id): 999}})
 

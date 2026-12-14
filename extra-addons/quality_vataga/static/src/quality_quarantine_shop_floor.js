@@ -3,6 +3,7 @@
 import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
+import { EmployeeRegistrationDialog } from "@mrp_vataga/shop_floor/employee_progress";
 import { browser } from "@web/core/browser/browser";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
@@ -28,8 +29,8 @@ patch(MrpRegisterProductionDialog.prototype, {
     },
 });
 
-export class QualityOutputRegistrationDialog extends MrpRegisterProductionDialog {
-    static props = { ...MrpRegisterProductionDialog.props, onRegistered: Function };
+export class QualityOutputRegistrationDialog extends EmployeeRegistrationDialog {
+    static props = { ...EmployeeRegistrationDialog.props, onRegistered: Function };
 
     setup() {
         super.setup();
@@ -135,7 +136,7 @@ patch(MrpDisplayRecord.prototype, {
         this.dialog = {
             ...nativeDialog,
             add: (Dialog, props, options = {}) => {
-                if (Dialog !== MrpRegisterProductionDialog) {
+                if (Dialog !== MrpRegisterProductionDialog && Dialog !== EmployeeRegistrationDialog) {
                     return nativeDialog.add(Dialog, props, options);
                 }
                 return nativeDialog.add(QualityOutputRegistrationDialog,

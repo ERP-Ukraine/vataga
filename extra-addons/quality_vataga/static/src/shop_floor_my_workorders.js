@@ -32,14 +32,20 @@ export function getShopFloorScope(display, domain = display.props.domain) {
 
 export function createShopFloorReloader(display, isAlive = () => true) {
     let pending;
+    let generation = 0;
     return () => {
+        generation++;
         if (!pending) {
             pending = (async () => {
                 while (isAlive()) {
+                    const requestedGeneration = generation;
                     const root = display.model.root;
                     const requestedKey = display.shopFloorScope.key;
                     await root.load({ domain: display.props.domain,
                         offset: display.state.offset, limit: display.state.limit });
+                    // A reload requested after a mutation cannot reuse a read
+                    // started before that mutation, even when its scope matches.
+                    if (requestedGeneration !== generation) continue;
                     if (!isAlive() || display.group_mrp_routings === false
                         || display.model.root.config.groupBy?.length) {
                         break;

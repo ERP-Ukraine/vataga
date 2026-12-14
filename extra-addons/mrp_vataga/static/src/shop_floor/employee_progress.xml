@@ -3,48 +3,47 @@
     <t t-name="mrp_vataga.EmployeeProgress">
         <div class="o_vataga_employee_progress border-top p-2" t-on-click.stop="() => {}">
             <div class="d-flex align-items-center justify-content-between gap-2">
-                <button type="button" class="btn btn-outline-primary btn-sm"
-                        t-att-disabled="!canEdit" t-on-click="edit">
-                    Моя виробітка: <t t-esc="formatQuantity(ownQuantity)"/>
-                </button>
+                <span>Виготовлено мною: <strong t-esc="formatQuantity(ownRow.quantity)"/></span>
                 <span class="text-nowrap">Мій час: <strong>
-                    <MrpTimer t-key="employee.id + '_' + progress.sampled_at"
-                              value="ownRow.minutes" ongoing="ownRow.running"/>
+                    <MrpTimer t-key="employee.id + '_' + progress.sampled_at" value="ownRow.minutes" ongoing="ownRow.running"/>
                 </strong></span>
             </div>
-            <div class="mt-1">Разом за операцією: <strong t-esc="formatQuantity(progress.total)"/>
-                / <t t-esc="formatQuantity(props.record.data.qty_production)"/>
-                <t t-esc="props.record.data.product_uom_id[1]"/>
+            <div class="mt-1">Зареєстровано за операцією: <strong t-esc="formatQuantity(progress.total)"/>
+                / <t t-esc="formatQuantity(props.record.data.qty_production)"/> <t t-esc="props.record.data.product_uom_id[1]"/>
             </div>
-            <div t-foreach="rows" t-as="row" t-key="row.id"
-                 class="d-flex justify-content-between gap-2 small text-muted mt-1">
-                <span t-esc="row.name"/>
-                <span class="text-nowrap"><t t-esc="formatQuantity(row.quantity)"/> ·
-                    <MrpTimer t-key="row.id + '_' + progress.sampled_at"
-                              value="row.minutes" ongoing="row.running"/>
+            <div t-foreach="rows" t-as="row" t-key="row.id" class="d-flex justify-content-between gap-2 small text-muted mt-1">
+                <span t-esc="row.name"/><span class="text-nowrap"><t t-esc="formatQuantity(row.quantity)"/> ·
+                    <MrpTimer t-key="row.id + '_' + progress.sampled_at" value="row.minutes" ongoing="row.running"/>
                     <i t-if="row.running" class="fa fa-play ms-1" title="Таймер працює"/>
                 </span>
             </div>
         </div>
     </t>
-    <t t-name="mrp_vataga.EmployeeOutputDialog">
-        <Dialog title="'Моя виробітка — ' + props.employee.name" size="'sm'">
+    <t t-name="mrp_vataga.EmployeeRegistrationDialog">
+        <t t-if="!props.workorder" t-call="mrp_workorder.MrpRegisterProductionDialog"/>
+        <Dialog t-else="" title="props.title" size="'md'">
+            <p><strong t-esc="props.employee.name"/></p>
             <label for="vataga_employee_quantity" class="form-label">Виготовлено мною за цією операцією</label>
             <input id="vataga_employee_quantity" type="text" inputmode="decimal" class="form-control"
-                   t-model="state.quantity" t-att-disabled="state.saving"/>
-            <p class="text-muted mt-2 mb-0">Вкажіть свій підсумок, а не додаткову кількість. Повторне збереження не додає його вдруге.</p>
-            <p class="text-muted mt-2 mb-0">Загальний випуск і партію підтверджуйте окремо через «Зареєструвати виробництво».</p>
-            <div t-if="state.error" class="text-danger mt-2" role="alert" t-esc="state.error"/>
+                   t-model="employeeState.quantity" t-att-disabled="state.disabled"/>
+            <p class="text-muted mt-2">Вкажіть свій підсумок. Виправлення замінює попереднє значення.</p>
+            <p>Загальна виготовлена кількість: <strong t-esc="employeeTotal"/> / <t t-esc="recordData.product_qty"/></p>
+            <div t-if="recordData.product_tracking !== 'none'" class="mt-2">
+                <label class="form-label">Партія / серійний номер</label>
+                <Many2OneField t-props="lotInfo"/>
+                <button type="button" class="btn btn-secondary mt-2" t-on-click="actionGenerateSerial" t-att-disabled="state.disabled">Присвоїти партію</button>
+            </div>
+            <div t-if="employeeState.error" class="text-danger mt-2" role="alert" t-esc="employeeState.error"/>
             <t t-set-slot="footer">
-                <button type="button" class="btn btn-primary" t-att-disabled="state.saving" t-on-click="save">Зберегти виробітку</button>
-                <button type="button" class="btn btn-secondary" t-att-disabled="state.saving" t-on-click="props.close">Скасувати</button>
+                <button type="button" class="btn btn-primary" t-att-disabled="state.disabled" t-on-click="() => this.doActionAndClose('')">Підтвердити</button>
+                <button type="button" class="btn btn-secondary" t-att-disabled="state.disabled" t-on-click="props.close">Скасувати</button>
             </t>
         </Dialog>
     </t>
     <t t-inherit="mrp_workorder.MrpDisplayRecord" t-inherit-mode="extension">
         <xpath expr="(//div)[1]" position="inside">
             <EmployeeProgress t-if="!props.demoRecord and props.record.resModel === 'mrp.workorder'"
-                              record="props.record" sessionOwner="props.sessionOwner" dialog="dialog"/>
+                              record="props.record" sessionOwner="props.sessionOwner"/>
         </xpath>
     </t>
 </templates>

@@ -19,13 +19,13 @@ class MrpWorkorder(models.Model):
     def create(self, vals_list):
         if any('vataga_employee_quantities' in vals for vals in vals_list):
             if self.env.context.get('_vataga_output_token') is not _OUTPUT_TOKEN:
-                raise AccessError(_('Виробітку змінюйте через лічильник вибраного працівника у виробничому цеху.'))
+                raise AccessError(_('Виробітку змінюйте через реєстрацію виробництва вибраного працівника у виробничому цеху.'))
         return super().create(vals_list)
 
     def write(self, vals):
         if 'vataga_employee_quantities' in vals:
             if self.env.context.get('_vataga_output_token') is not _OUTPUT_TOKEN:
-                raise AccessError(_('Виробітку змінюйте через лічильник вибраного працівника у виробничому цеху.'))
+                raise AccessError(_('Виробітку змінюйте через реєстрацію виробництва вибраного працівника у виробничому цеху.'))
         return super().write(vals)
 
     @api.depends('vataga_employee_quantities', 'time_ids.employee_id', 'time_ids.date_start',
@@ -43,12 +43,16 @@ class MrpWorkorder(models.Model):
                 row = rows.setdefault(employee.id, {
                     'id': employee.id, 'name': employee.name, 'minutes': 0.0, 'running': False,
                 })
-                if timeline.date_end:
-                    row['minutes'] += timeline.duration
-                else:
-                    row['running'] = True
-                    row['minutes'] += timeline.loss_id._convert_to_duration(
-                        timeline.date_start, now, timeline.workcenter_id)
+                row['running'] |= not bool(timeline.date_end)
+            for employee_id, row in rows.items():
+                logs = workorder.time_ids.filtered(lambda line:
+                    line.employee_id.id == employee_id and line.loss_type in ('productive', 'performance'))
+                # Apply the native interval union separately to each employee.
+                # Concurrent workers must not share a clock; overlapping entries
+                # for the same worker must not count the same interval twice.
+                for lines in logs.grouped(lambda line: line.loss_type).values():
+                    row['minutes'] += workorder._intervals_duration([
+                        (line.date_start or now, line.date_end or now, line) for line in lines])
             for employee in self.env['hr.employee'].browse([int(key) for key in quantities]).exists():
                 rows.setdefault(employee.id, {
                     'id': employee.id, 'name': employee.name, 'minutes': 0.0, 'running': False,
@@ -61,8 +65,8 @@ class MrpWorkorder(models.Model):
                 'sampled_at': now.isoformat(),
             }
 
-    def set_employee_output(self, employee_id, quantity, previous_quantity):
-        """Replace this session owner's total under a WO lock; never post stock."""
+    def register_employee_production(self, employee_id, quantity, previous_quantity, lot_id=False):
+        """Attribute the native registered quantity, without finishing the WO/MO."""
         self.ensure_one()
         self.check_access_rights('write')
         self.check_access_rule('write')
@@ -78,6 +82,13 @@ class MrpWorkorder(models.Model):
             raise AccessError(_('Працівник має належати компанії виробничого замовлення.'))
         if not self.all_employees_allowed and employee not in self.allowed_employees:
             raise AccessError(_('Цьому працівнику не дозволено працювати у вибраному робочому центрі.'))
+        production = self.production_id
+        production.check_access_rights('write')
+        production.check_access_rule('write')
+        # All employees and operations serialize on the shared native MO quantity.
+        production.flush_recordset()
+        self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [production.id])
+        production.invalidate_recordset()
         self.flush_recordset(['vataga_employee_quantities', 'state'])
         self.env.cr.execute('SELECT id FROM mrp_workorder WHERE id = %s FOR UPDATE', [self.id])
         self.invalidate_recordset(['vataga_employee_quantities', 'state'])
@@ -94,5 +105,18 @@ class MrpWorkorder(models.Model):
                 'stale': _('Вашу виробітку вже змінено в іншому вікні. Оновіть картку перед виправленням.'),
             }
             raise UserError(messages[str(error)]) from error
+        total = sum(values.values())
+        if total and production.product_id.tracking != 'none' and not lot_id:
+            raise UserError(_('Вкажіть партію або серійний номер готового виробу.'))
+        if lot_id:
+            lot = self.env['stock.lot'].browse(lot_id).exists()
+            lot.check_access_rights('read')
+            lot.check_access_rule('read')
+            if not lot or lot.product_id != production.product_id or lot.company_id not in (self.env['res.company'], production.company_id):
+                raise UserError(_('Партія має належати товару та компанії виробничого замовлення.'))
+        # Use the native manufacturing registration for consumption/reservation
+        # and all installed quality hooks. No stock move is posted here.
+        production.write({'qty_producing': total, 'lot_producing_id': lot_id})
+        production.set_qty_producing()
         self.with_context(_vataga_output_token=_OUTPUT_TOKEN).write({'vataga_employee_quantities': values})
         return True
