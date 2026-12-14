@@ -9,11 +9,12 @@
         'mrp',
         'mrp_workorder',
     ],
-    'version': '1.4.5',
+    'version': '1.4.6',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],
     'data': [
+        'views/mrp_workorder_views.xml',
         'security/ir.model.access.csv',
         'data/mail_message_subtype.xml',
         'wizard/component_availability_views.xml',

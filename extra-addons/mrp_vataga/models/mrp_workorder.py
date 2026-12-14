@@ -1,3 +1,5 @@
+from markupsafe import Markup
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -14,6 +16,24 @@ class MrpWorkorder(models.Model):
         string='Особиста виробітка за операцією', default=dict, copy=False, readonly=True)
     vataga_employee_progress = fields.Json(
         string='Лічильники працівників', compute='_compute_vataga_employee_progress')
+
+    vataga_employee_summary = fields.Html(
+        string='Виробітка та час працівників', compute='_compute_vataga_employee_summary')
+
+    @api.depends('vataga_employee_progress')
+    def _compute_vataga_employee_summary(self):
+        for workorder in self:
+            rows = []
+            for row in (workorder.vataga_employee_progress or {}).get('rows', []):
+                seconds = max(0, round(row['minutes'] * 60))
+                duration = '%02d:%02d' % divmod(seconds, 60)
+                quantity = ('%.4f' % row['quantity']).rstrip('0').rstrip('.').replace('.', ',')
+                rows.append(Markup('<tr><td>%s</td><td>%s</td><td>%s</td></tr>') % (
+                    row['name'], quantity, duration))
+            workorder.vataga_employee_summary = (
+                Markup('<table class="table table-sm"><thead><tr><th>Працівник</th>'
+                       '<th>Виготовлена кількість</th><th>Робочий час (хв:с)</th></tr></thead><tbody>')
+                + Markup('').join(rows) + Markup('</tbody></table>')) if rows else False
 
     @api.model_create_multi
     def create(self, vals_list):
