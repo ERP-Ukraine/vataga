@@ -102,6 +102,7 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.strictEqual(page.length, 5);
         assert.deepEqual(calls.find((c) => c.method === "parents").ids, [61, 62, 63]);
         assert.strictEqual(calls.filter((c) => c.method === "parents").length, 1);
+        assert.strictEqual(calls[0].kwargs.order, "production_id, date_start, id", "ORM uses native production priority before pagination");
         assert.deepEqual(calls[0].kwargs.context, { allowed_company_ids: [1], current_company_id: 1 });
     });
 
@@ -166,6 +167,25 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: [182, 181] };
         assert.deepEqual(display.relevantRecords.map(({ resId }) => resId), [181, 182],
             "native progress sorting must not move the active card after its first render");
+    });
+
+    QUnit.test("production priority raises a later card while equal priorities stay stable", (assert) => {
+        const display = makeDisplay();
+        display.state.activeWorkcenter = 2;
+        display.state.activeResModel = "mrp.workorder";
+        const wo = (id) => ({ resId: id, data: { state: "ready", date_start: id,
+            workcenter_id: [2], employee_assigned_ids: { resIds: [] } } });
+        const productions = [181, 182, 183].map((id) => ({ resId: id, data: {
+            priority: "0", workorder_ids: { records: [wo(id)] } } }));
+        display.model.root.records = productions;
+        display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: [181, 182, 183] };
+        assert.deepEqual(display.relevantRecords.map(({resId}) => resId), [181, 182, 183]);
+        productions[2].data.priority = "1";
+        assert.deepEqual(display.relevantRecords.map(({resId}) => resId), [183, 181, 182]);
+        productions[1].data.workorder_ids.records[0].data.date_start = 0;
+        assert.deepEqual(display.relevantRecords.map(({resId}) => resId), [183, 181, 182]);
+        productions[0].data.priority = "1";
+        assert.deepEqual(display.relevantRecords.map(({resId}) => resId), [183, 181, 182]);
     });
 
     QUnit.test("no employee yields no my WOs, while the center still has its operations", async (assert) => {
@@ -361,5 +381,36 @@ QUnit.module("quality_vataga workcenter unblock refresh", () => {
         await menu.unblock();
         assert.strictEqual(attempts, 2);
         assert.deepEqual(calls, ["reload", "close"]);
+    });
+});
+
+QUnit.module("quality_vataga workcenter move refresh", () => {
+    QUnit.test("standard update completes before counter refresh and close", async (assert) => {
+        const menu = Object.create(MrpMenuDialog.prototype);
+        const calls = [];
+        let params;
+        menu.dialogService = { add: (Dialog, options) => { params = options; } };
+        const record = { resId: 12, data: { workcenter_id: [106] },
+            update: async (...args) => calls.push(["update", ...args]) };
+        menu.props = { record, params: { workcenters: [[106,"A"],[107,"B"]] },
+            removeFromCache: (id) => calls.push(["remove",id]),
+            reload: async (value) => { assert.strictEqual(value, record); calls.push("reload"); },
+            close: () => calls.push("close") };
+        menu.moveToWorkcenter();
+        assert.deepEqual(params.workcenters, [[107,"B"]]);
+        await params.confirm([{id:107,display_name:"B"}]);
+        assert.deepEqual(calls, [["update",{workcenter_id:[107,"B"]},{save:true}],["remove",12],"reload","close"]);
+    });
+    QUnit.test("server rejection keeps the menu and does not refresh or remove the card", async (assert) => {
+        const menu = Object.create(MrpMenuDialog.prototype);
+        let params;
+        menu.dialogService = { add: (Dialog, options) => { params = options; } };
+        const calls = [];
+        menu.props = { record: { data: { workcenter_id:[106] }, update: async () => { throw Error("in progress"); } },
+            params: {workcenters:[[106,"A"],[107,"B"]]}, removeFromCache: () => calls.push("remove"),
+            reload: async () => calls.push("reload"), close: () => calls.push("close") };
+        menu.moveToWorkcenter();
+        await assert.rejects(params.confirm([{id:107,display_name:"B"}]), /in progress/);
+        assert.deepEqual(calls, []);
     });
 });

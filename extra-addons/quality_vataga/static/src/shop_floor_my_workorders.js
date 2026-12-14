@@ -2,6 +2,7 @@
 
 import { useEffect, useSubEnv, onWillDestroy } from "@odoo/owl";
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
+import { MrpWorkcenterDialog } from "@mrp_workorder/mrp_display/dialog/mrp_workcenter_dialog";
 import { MrpMenuDialog } from "@mrp_workorder/mrp_display/dialog/mrp_menu_dialog";
 import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { Domain } from "@web/core/domain";
@@ -89,7 +90,7 @@ export async function loadWorkorderPage(model, config, scope) {
     });
     const limit = config.limit || model.initialLimit;
     const search = (offset) => model.orm.webSearchRead("mrp.workorder", domain, {
-        specification: { production_id: {} }, order: "date_start, id", offset, limit, context,
+        specification: { production_id: {} }, order: "production_id, date_start, id", offset, limit, context,
     });
     config.offset ||= 0;
     config.limit = limit;
@@ -297,6 +298,12 @@ patch(MrpDisplay.prototype, {
             this.recordCacheIds = this.qualityCardOrder.ids.filter((id) => page.ids.includes(id));
         }
         const records = this.defineRelevantRecords();
+        // Use the production's standard priority, retaining native/cached order
+        // within each priority. Timer changes alone must not reshuffle cards.
+        const priorities = new Map((this.model.root.records || []).flatMap((production) =>
+            (production.data.workorder_ids?.records || []).map((wo) => [wo.resId, Number(production.data.priority) || 0])));
+        records.sort((a, b) => (priorities.get(b.resId) || 0) - (priorities.get(a.resId) || 0));
+        this.recordCacheIds = records.map(({ resId }) => resId);
         if (stable) {
             this.qualityCardOrder = { key: orderKey, ids: records.map(({ resId }) => resId) };
         }
@@ -308,6 +315,20 @@ patch(MrpDisplay.prototype, {
 // method returns True, not a window action, and the card may retain its old
 // working_state. Refresh explicitly after the standard server operation.
 patch(MrpMenuDialog.prototype, {
+    moveToWorkcenter() {
+        this.dialogService.add(MrpWorkcenterDialog, {
+            title: _t("Select a new work center"),
+            radioMode: true,
+            workcenters: this.props.params.workcenters.filter((wc) => wc[0] !== this.props.record.data.workcenter_id[0]),
+            confirm: async (workcenters) => {
+                const center = workcenters[0];
+                await this.props.record.update({ workcenter_id: [center.id, center.display_name] }, { save: true });
+                this.props.removeFromCache(this.props.record.resId);
+                await this.props.reload(this.props.record);
+                this.props.close();
+            },
+        });
+    },
     unblock() {
         if (!this.qualityUnblocking) {
             this.qualityUnblocking = (async () => {
