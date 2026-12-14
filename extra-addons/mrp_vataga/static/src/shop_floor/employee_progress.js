@@ -104,7 +104,7 @@ patch(MrpDisplayAction.prototype, {
 });
 patch(MrpDisplayRecord.prototype, {
     registerProduction() {
-        if (this.resModel !== "mrp.workorder" || this.trackingMode === "mass_produce") {
+        if (this.resModel !== "mrp.workorder" || this.props.production.data.product_tracking === "serial") {
             return super.registerProduction();
         }
         if (!this.props.sessionOwner.id || this.employeeRegistrationOpen) return;
@@ -118,6 +118,12 @@ patch(MrpDisplayRecord.prototype, {
     },
     quickRegisterProduction() {
         return this.resModel === "mrp.workorder" ? this.registerProduction() : super.quickRegisterProduction();
+    },
+    generateSerialNumber() {
+        if (this.resModel === "mrp.workorder" && this.props.production.data.product_tracking === "lot") {
+            return this.registerProduction();
+        }
+        return super.generateSerialNumber();
     },
     async workorderValidation(skipRemoveFromStack = false) {
         const { resId, resModel } = this.props.record;

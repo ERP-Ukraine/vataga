@@ -88,6 +88,8 @@ class MrpWorkorder(models.Model):
     def register_employee_production(self, employee_id, quantity, previous_quantity, lot_id=False):
         """Attribute the native registered quantity, without finishing the WO/MO."""
         self.ensure_one()
+        if self.production_id.product_id.tracking == 'serial':
+            raise UserError(_('Для серійних виробів використовуйте штатну поштучну реєстрацію Odoo.'))
         self.check_access_rights('write')
         self.check_access_rule('write')
         owner_ids = self.env['hr.employee'].get_session_owner()
