@@ -2,7 +2,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import SQL
 
-from ..internal import INTERNAL, RFQ, WORKFLOW, clean_defaults, public_result, refreshable_fields
+from ..internal import INTERNAL, RFQ, WORKFLOW, REQUEST_DELETE, clean_defaults, public_result, refreshable_fields
 from ..policy import line_errors
 from ..studio_fields import EMPLOYEE_FIELDS, employee_form_arch, validate_employee_fields
 from ..project_contract import PROJECT_FIELD, project_spec
@@ -46,6 +46,8 @@ class ApprovalRequest(models.Model):
     vataga_lines_locked = fields.Boolean(compute='_compute_vataga_lines_locked')
     vataga_project_supported = fields.Boolean(compute='_compute_vataga_project_supported')
     vataga_purchase_operator_only = fields.Boolean(
+        compute='_compute_vataga_purchase_operator_only', compute_sudo=False)
+    vataga_purchase_terms_readonly = fields.Boolean(
         compute='_compute_vataga_purchase_operator_only', compute_sudo=False)
     vataga_can_delete = fields.Boolean(compute='_compute_vataga_can_delete', compute_sudo=False)
     vataga_project_account_id = fields.Many2one(
@@ -93,7 +95,7 @@ class ApprovalRequest(models.Model):
         return False
 
     @api.depends('approval_type', 'request_owner_id', 'approver_ids.user_id',
-                 'category_id.manager_approval')
+                 'category_id.manager_approval', 'vataga_lines_locked')
     @api.depends_context('uid', 'allowed_company_ids')
     def _compute_vataga_purchase_operator_only(self):
         """Purchase processing is independent of native approval authority.
@@ -123,6 +125,12 @@ class ApprovalRequest(models.Model):
             request.vataga_purchase_operator_only = bool(
                 request in candidates and request.request_owner_id.id != self.env.uid
                 and request.id not in actor_ids)
+            request.vataga_purchase_terms_readonly = bool(
+                request.vataga_purchase_operator_only
+                or (not self.env.su and request.approval_type == 'purchase'
+                    and self.env.user.has_group('purchase.group_purchase_manager')
+                    and not self.env.user.has_group('approvals.group_approval_manager')
+                    and request.vataga_lines_locked))
 
     def _vataga_check_workflow_access(self):
         purchases = self.filtered(lambda r: r.approval_type == 'purchase')
@@ -240,13 +248,13 @@ class ApprovalRequest(models.Model):
             # Modifiers use a user-dependent field, never a caller context flag.
             # Keep every inherited ERP/Studio condition and existing controller.
             from lxml import etree
-            for name in ('vataga_purchase_operator_only', 'vataga_can_delete'):
+            for name in ('vataga_purchase_operator_only', 'vataga_purchase_terms_readonly', 'vataga_can_delete'):
                 if not arch.xpath(".//field[@name='%s']" % name):
                     arch.append(etree.Element('field', name=name, invisible='1'))
             for node in arch.xpath('.//field[not(ancestor::field)]'):
                 field = self._fields.get(node.get('name'))
                 if field and not field.readonly:
-                    node.set('readonly', 'vataga_purchase_operator_only or (%s)' % node.get('readonly', 'False'))
+                    node.set('readonly', 'vataga_purchase_terms_readonly or (%s)' % node.get('readonly', 'False'))
             workflow = {'action_confirm', 'action_approve', 'action_refuse',
                         'action_cancel', 'action_draft', 'action_withdraw'}
             for node in arch.xpath('.//button'):
@@ -409,8 +417,10 @@ class ApprovalRequest(models.Model):
             purchases = self
         if purchases:
             purchases._vataga_lock()
-            if (any(r.vataga_purchase_operator_only for r in purchases)
-                    and vals and not (internal and set(vals) <= REQUEST_AUDIT)):
+            if (vals and any(r.vataga_purchase_terms_readonly for r in purchases)
+                    and not (internal and set(vals) <= REQUEST_AUDIT)
+                    and not (self.env.context.get('_vataga_workflow') is WORKFLOW
+                             and not any(r.vataga_purchase_operator_only for r in purchases))):
                 raise AccessError(_('Закупщик не може змінювати реквізити чужої закупочної заявки.'))
             if not internal and self.env.context.get('_vataga_workflow') is not WORKFLOW:
                 self._vataga_check_derived_input(vals)
@@ -450,7 +460,14 @@ class ApprovalRequest(models.Model):
                 request._vataga_lock()
                 if not request._vataga_delete_allowed():
                     raise UserError(_('Не можна видалити надіслану або оброблену закупочну заявку.'))
-        return super().unlink()
+        # Native unlink explicitly removes product lines. Carry a process-local
+        # capability scoped to these checked parents, never an RPC boolean.
+        purchases = self.filtered(lambda r: r._vataga_is_purchase())
+        if not purchases:
+            return super().unlink()
+        purchases._vataga_check_access('unlink')
+        return super(ApprovalRequest, self.with_context(
+            _vataga_request_delete=REQUEST_DELETE, _vataga_delete_parent_ids=tuple(purchases.ids))).unlink()
 
     def _vataga_validate_lines(self):
         errors = []

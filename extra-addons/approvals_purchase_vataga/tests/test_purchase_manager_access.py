@@ -114,3 +114,42 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         self.assertFalse(request.vataga_purchase_operator_only)
         request.action_approve()
         self.assertEqual(request.request_status, 'approved')
+
+    def test_admin_parent_delete_does_not_allow_direct_locked_line_unlink(self):
+        request = self.new_request()
+        request.action_confirm()
+        request = request.with_user(self.approval_admin)
+        request.action_cancel()
+        request.action_draft()
+        with self.assertRaises(UserError):
+            request.product_line_ids.unlink()
+        with self.assertRaises(UserError):
+            request.product_line_ids.with_context(
+                _vataga_request_delete=True, _vataga_delete_parent_ids=request.ids).unlink()
+        lines = request.product_line_ids
+        request.unlink()
+        self.assertFalse(lines.exists())
+
+    def test_assigned_purchase_manager_keeps_workflow_but_not_condition_editing(self):
+        request = self.new_request()
+        request.approver_ids.unlink()
+        request.write({'approver_ids': [Command.create({'user_id': self.operator.id, 'required': True})]})
+        request.action_confirm()
+        operator = request.with_user(self.operator)
+        self.assertFalse(operator.vataga_purchase_operator_only)
+        self.assertTrue(operator.vataga_purchase_terms_readonly)
+        with self.assertRaises(AccessError):
+            operator.write({'reason': 'TEST changed agreed reason'})
+        operator.action_approve()
+        self.assertEqual(request.request_status, 'approved')
+        with self.assertRaises(AccessError):
+            operator.write({'reason': 'TEST changed approved reason'})
+
+    def test_admin_deletes_previously_approved_returned_request_without_rfq(self):
+        request = self.approved().with_user(self.approval_admin)
+        request.action_cancel()
+        request.action_draft()
+        self.assertTrue(request.vataga_approved_once)
+        self.assertTrue(request.vataga_can_delete)
+        request.unlink()
+        self.assertFalse(request.exists())

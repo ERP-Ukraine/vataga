@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.osv import expression
 from odoo.tools import SQL
 
-from ..internal import INTERNAL, RFQ, clean_defaults, registry_period_arch
+from ..internal import INTERNAL, RFQ, REQUEST_DELETE, clean_defaults, registry_period_arch
 from ..rfq_scope import current_scope
 from ..project_contract import PROJECT_FIELD
 

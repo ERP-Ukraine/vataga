@@ -11,6 +11,7 @@
                 <field name="vataga_lines_locked" invisible="1"/>
                 <field name="vataga_project_supported" invisible="1"/>
                 <field name="vataga_purchase_operator_only" invisible="1"/>
+                <field name="vataga_purchase_terms_readonly" invisible="1"/>
                 <field name="vataga_can_delete" invisible="1"/>
             </xpath>
             <xpath expr="//field[@name='request_owner_id']" position="attributes">
