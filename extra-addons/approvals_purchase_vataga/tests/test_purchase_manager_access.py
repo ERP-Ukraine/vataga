@@ -95,8 +95,10 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
             request.with_user(self.approval_admin).unlink()
         self.add_vendor()
         request.with_user(self.operator).action_create_purchase_orders()
-        request.with_user(self.approval_admin).action_cancel()
-        request.with_user(self.approval_admin).action_draft()
+        # RFQ cancellation keeps native PO ACL requirements; use the fixture
+        # administrator, then check unlink with Approvals-only authority.
+        request.action_cancel()
+        request.action_draft()
         with self.assertRaises(UserError):
             request.with_user(self.approval_admin).unlink()
 
@@ -162,3 +164,26 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         self.assertTrue(request.vataga_can_delete)
         request.unlink()
         self.assertFalse(request.exists())
+
+    def test_existing_owner_can_delete_only_never_submitted_draft(self):
+        request = self.env['approval.request'].with_user(self.operator).create({
+            'name': 'TEST purchaser own draft', 'category_id': self.category.id,
+            'product_line_ids': [Command.create(self.line_values())]})
+        self.assertTrue(request.vataga_can_delete)
+        request.unlink()
+        self.assertFalse(request.exists())
+
+    def test_purchase_access_remains_isolated_by_company(self):
+        other_company = self.env['res.company'].create({'name': 'TEST purchase access other company'})
+        category = self.category.copy({'name': 'TEST other company category', 'company_id': other_company.id})
+        request = self.env['approval.request'].with_company(other_company).create({
+            'name': 'TEST other company request', 'category_id': category.id,
+            'product_line_ids': [Command.create({'description': 'TEST other company line',
+                'vataga_product_url': 'https://example.com/company', 'quantity': 1})]})
+        scoped = request.with_user(self.operator).with_context(allowed_company_ids=self.operator.company_ids.ids)
+        with self.assertRaises(AccessError):
+            scoped.read(['name'])
+        self.assertFalse(scoped.search([('id', '=', request.id)]))
+        registry = self.env['approval.product.line'].with_user(self.operator).with_context(
+            vataga_purchase_registry=True, allowed_company_ids=self.operator.company_ids.ids)
+        self.assertFalse(registry.search([('approval_request_id', '=', request.id)]))

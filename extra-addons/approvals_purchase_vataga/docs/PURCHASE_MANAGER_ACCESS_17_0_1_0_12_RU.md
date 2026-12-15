@@ -24,11 +24,43 @@ Approvals administrator = approvals.group_approval_manager. Только для 
 
 Исходная rollback-проба на чистой purchase-manager роли: чужая TEST2097 read denied, registry0, native product create разрешен. TEST-user полностью откатан.
 
-Локально114 portable/16 URL PASS,58 Python/12 XML,9 JS syntax PASS;125 EE tests только collected, execution BLOCKED. Добавлены изолированные Enterprise regression для роли/неpurchase/защиты/мастера/RFQ и admin deletion. TransactionCase/HttpCase на общей staging не запускаются.
+Локально114 portable/16 URL PASS,58 Python/12 XML,9 JS syntax PASS;127 EE tests только collected, execution BLOCKED. Добавлены изолированные Enterprise regression для роли/неpurchase/компаний/защиты/мастера/RFQ и admin deletion. TransactionCase/HttpCase на общей staging не запускались.
 
-После публикации планируется actual ORM rollback-проба из текущей авторизованной сессии с временными TEST users/категориями/заявками/RFQ. Существующие пользователи/права/пароли и рабочие документы не меняются. Отдельно проверяются assembled view/web_read под фактической ролью и UI текущего администратора. Полная интерактивная приемка в отдельной роли не объявляется пройденной по одной административной сессии.
+Выполнена actual ORM rollback-проба из текущей авторизованной сессии с временными TEST users/категориями/заявками/RFQ. Native with_user проверяет реальные ACL/rules без sudo. Завершающий UserError откатывает все записи пробы; отдельное контрольное чтение подтвердило0 сохраненных TEST users. Существующие пользователи/права/пароли и рабочие документы не менялись. Отдельно проверены assembled view/web_read под фактической ролью и UI текущего администратора. Полная интерактивная приемка в отдельной роли не объявляется пройденной по одной административной сессии.
 
-Результаты deployment/Upgrade/повторных runtime-проб будут добавлены после фактической проверки.
+Итог целевого этапа:18 PASS/0 FAIL/5 BLOCKED. Прежние PASS в эту сумму не включены. Серверные строки ниже — группы связанных проверок, не количество отдельных RPC-вызовов.
+
+| ID | Фактическая проверка | Результат |
+|---|---|---|
+| A01 | Purchase manager без Approvals: чужие purchase-заявки видны в реестре и открываются | PASS |
+| A02 | Обычный сотрудник: реестр только собственных заявок | PASS |
+| A03 | Прямое чтение договорной/спецификационной заявки и ее строки закупщиком запрещено | PASS |
+| A04 |18 попыток workflow для неназначенного закупщика в new/pending/approved; произвольные header/status write запрещены | PASS |
+| A05 | Quantity/description/URL, прямой approval.approver write и импорт согласованного количества запрещены | PASS |
+| A06 | Мастер закупщика создает товар, одного настроенного поставщика и новый draft RFQ с проектом без Approvals-роли | PASS |
+| A07 | Повторное формирование RFQ запрещено | PASS |
+| A08 | Фактическая assembled form и web_read70 доступных полей под закупщиком; readonly/workflow modifiers и контроллер присутствуют | PASS |
+| A09 | Поиск/group реестра согласованы; штатный запрет экспорта без export-group сохранен | PASS |
+| A10 | Само назначение закупщика в маршрут не создает отсутствующий native approver write ACL; условия защищены | PASS |
+| A11 | Закупщик с независимо существующей Approvals-ролью сохраняет native approval, условия защищены | PASS |
+| A12 | Approvals-only admin удаляет cancel, submitted→cancel→new, approved→cancel→new без RFQ; закупщик и forged RPC-контекст прямого удаления строк отклонены | PASS |
+| A13 | Approvals-only admin удаляет неотправленный черновик | PASS |
+| A14 | Текущая approved и RFQ-history заявка не удаляются, в том числе после возврата RFQ-заявки в new | PASS |
+| A15 | Прежнее право закупщика-владельца удалить собственный никогда не отправленный черновик сохранено | PASS |
+| A16 | UI: собственная ранее approved TEST2231 возвращена в new, Delete доступен и фактически удаляет запись | PASS |
+| A17 | UI: собственная cancel TEST2232, Delete доступен и фактически удаляет запись | PASS |
+| A18 | UI: approved TEST2233 сохранена, пункт Delete отсутствует | PASS |
+| B01 | Полная интерактивная приемка отдельными ролями: используется только текущая сессия администратора | BLOCKED |
+| B02 | Runtime второй компании: у текущей сессии нет второй разрешенной компании; native company rules проверены по метаданным, отдельный EE-тест добавлен | BLOCKED |
+| B03 | Положительный экспорт под минимальным закупщиком: нет native base.group_allow_export, дополнительные права не выдавались | BLOCKED |
+| B04 | Runtime закупщика без analytics membership: конфигурация implied groups автоматически дает analytics даже TEST-пользователю; общие группы не менялись | BLOCKED |
+| B05 | Полный прогон127 Enterprise ORM tests в отдельной лицензированной БД | BLOCKED |
+
+Ошибки промежуточных проб устранены или классифицированы: незавершенные stored computes TEST-фикстур перед with_user требуют flush под автором фикстур; это не изменение прав сотрудников. Native RFQ cancel под Approvals-only admin требует PO-line ACL, поэтому состояние RFQ-фикстуры менял текущий автор с существующими закупочными правами, а запрет unlink проверялся отдельной Approvals-only ролью. Эти native ACL не расширялись.
+
+Сохранилась одна утвержденная UI TEST2233 и собственная категория TEST-VATAGA-ACCESS-UI-20261216. Две разрешенные к удалению UI-заявки удалены. Рабочих документов не изменяли; RFQ серверной пробы не подтверждались, не отправлялись и откатились. Существующая серверная TEST-диагностика оставлена read-only. Прежние BLOCKED по конкурентности, первой установке и production-совместимости этим этапом не закрываются.
+
+Deployment runtime-исправления: [Actions624](https://github.com/ERP-Ukraine/vataga/actions/runs/49677526310), commit7a49d6143104e28299098e0df903a5dbbcf2aef4, ERP-UA build4190 running. Apps Upgrade .12 выполнен; приемка проведена после этого build. Последующий commit тестов/документации не изменяет runtime-код.
 
 
 ## Native unlink and condition protection
