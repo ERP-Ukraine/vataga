@@ -349,6 +349,17 @@ class TestTransit(TransactionCase):
             self.assertEqual(p.state, 'transit')
         self.received(p)
 
+    def test_receipt_form_parent_one2many_save(self):
+        p = self.sent().with_user(self.receiver)
+        line = p.move_line_ids
+        p.write({'move_line_ids': [Command.update(line.id, {'transit_received_qty': 5})]})
+        self.assertEqual(line.transit_received_qty, 5)
+        self.assertBlocked(lambda: p.write({'move_line_ids': [Command.update(line.id, {'quantity': 6})]}))
+        self.assertBlocked(lambda: p.with_user(self.sender).write({
+            'move_line_ids': [Command.update(line.id, {'transit_received_qty': 5})]}))
+        p.action_receive_transit()
+        self.assertEqual(p.state, 'done')
+
     def test_T34_atomic_receipt(self):
         p = self.sent().with_user(self.receiver)
         p.move_line_ids.transit_received_qty = 5

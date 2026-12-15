@@ -164,7 +164,19 @@ class Picking(models.Model):
             self.filtered('transit_required')._transit_lock()
             if any(self.mapped('transit_sent_at')) and set(vals) - {
                     'message_follower_ids', 'message_main_attachment_id', 'activity_ids'}:
-                raise UserError(_('Відправлене переміщення заблоковано для редагування.'))
+                # The standard form saves an editable One2many through the
+                # picking, not through a direct stock.move.line.write RPC.
+                commands = vals.get('move_line_ids', [])
+                receipt_edit = (
+                    len(self) == 1 and set(vals) == {'move_line_ids'} and commands
+                    and self.state == 'transit' and self._transit_receiver_allowed()
+                    and all(len(command) == 3 and command[0] == 1
+                            and command[1] in self.move_line_ids.ids
+                            and isinstance(command[2], dict)
+                            and set(command[2]) == {'transit_received_qty'}
+                            for command in commands))
+                if not receipt_edit:
+                    raise UserError(_('Відправлене переміщення заблоковано для редагування.'))
         return super().write(vals)
 
     def unlink(self):
