@@ -294,6 +294,10 @@ class TestTransit(TransactionCase):
         self.source.transit_out = False
         self.dest.transit_in = False
         self.assertBlocked(lambda: p.check_access_rule('write'))
+        # Native warehouse configuration reads receipt/delivery metadata even
+        # for a site whose transit flags are both disabled. Only read is granted.
+        self.dest.in_type_id.with_user(self.stock_admin).check_access_rule('read')
+        self.assertBlocked(lambda: self.dest.in_type_id.with_user(self.stock_admin).check_access_rule('write'))
 
     def test_receipt_defers_unrelated_transit_preparation(self):
         p = self.sent()
