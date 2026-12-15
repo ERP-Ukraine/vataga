@@ -397,3 +397,27 @@ class TestTransit(TransactionCase):
         self.assertEqual(sum(quant.mapped('reserved_quantity')), 5)
         self.assertFalse(p.transit_received_at)
         self.received(p)
+
+    def test_return_wizard_cannot_create_from_transit(self):
+        # A writable computed wizard can be submitted with prefilled values,
+        # bypassing its normal default computation. Use a normal stock user.
+        self.sender.write({'x_allowed_warehouse_ids': [Command.link(self.dest.id)]})
+        p = self.sent()
+        wizard = self.env['stock.return.picking'].with_user(self.sender).create({
+            'picking_id': p.id,
+            'product_return_moves': [Command.create({
+                'product_id': self.product.id, 'move_id': p.move_ids.id, 'quantity': 1,
+            })],
+            'move_dest_exists': False,
+            'original_location_id': self.source.lot_stock_id.id,
+            'parent_location_id': self.source.view_location_id.id,
+            'location_id': self.source.lot_stock_id.id,
+        })
+        self.assertBlocked(wizard.create_returns)
+        self.assertFalse(self.env['stock.picking'].search([('return_id', '=', p.id)]))
+        self.assertEqual(p.state, 'transit')
+        quant = self.env['stock.quant']._gather(self.product, self.source.lot_stock_id)
+        self.assertEqual(sum(quant.mapped('quantity')), 20)
+        self.assertEqual(sum(quant.mapped('reserved_quantity')), 5)
+        self.assertFalse(p.transit_received_at)
+        self.received(p)

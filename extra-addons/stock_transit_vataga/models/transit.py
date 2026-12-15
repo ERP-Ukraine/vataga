@@ -310,6 +310,21 @@ class Picking(models.Model):
         return clean_action(result)
 
 
+class ReturnPicking(models.TransientModel):
+    _inherit = 'stock.return.picking'
+
+    def _create_returns(self):
+        # The native wizard checks state in its writable computed defaults.
+        # Prefilled RPC values can skip that computation; enforce it again at
+        # the stock action, serialized against sending/receiving the original.
+        pickings = self.picking_id.filtered('transit_required')
+        pickings._transit_lock()
+        if any(p.state != 'done' for p in pickings):
+            raise UserError(_('Повернення з транзиту заборонено. '
+                              'Спочатку підтвердьте повне отримання переміщення.'))
+        return super()._create_returns()
+
+
 class Move(models.Model):
     _inherit = 'stock.move'
 
