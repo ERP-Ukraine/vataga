@@ -122,11 +122,15 @@ class TestTransit(TransactionCase):
         p = self.picking()
         for obj in (p, p.move_ids, p.move_line_ids):
             self.assertBlocked(obj._action_done)
-        self.assertBlocked(p.button_validate)
+        action = p.button_validate()
+        self.assertEqual((action['type'], action['res_id']), ('ir.actions.act_window', p.id))
+        self.assertEqual(p.state, 'assigned')
         self.assertBlocked(lambda: p.write({'state': 'done'}))
         self.assertBlocked(lambda: p.move_ids.write({'state': 'done'}))
-        self.assertBlocked(lambda: p.with_context(_vataga_transit_token=True, skip_backorder=True,
-                           skip_sanity_check=True, cancel_backorder=True).button_validate())
+        action = p.with_context(_vataga_transit_token=True, skip_backorder=True,
+                                skip_sanity_check=True, cancel_backorder=True).button_validate()
+        self.assertEqual(action['res_id'], p.id)
+        self.assertEqual(p.state, 'assigned')
         other = self.picking()
         self.assertBlocked((p | other).button_validate)
 
@@ -250,7 +254,8 @@ class TestTransit(TransactionCase):
         self.source.transit_out = False
         self.dest.transit_in = False
         self.assertTrue(p.transit_required)
-        self.assertBlocked(p.button_validate)
+        self.assertEqual(p.button_validate()['res_id'], p.id)
+        self.assertEqual(p.state, 'transit')
         self.received(p)
 
     def test_T30_no_negative_active(self):

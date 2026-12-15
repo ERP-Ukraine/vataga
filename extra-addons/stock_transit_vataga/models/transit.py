@@ -29,8 +29,10 @@ def clean_action(value):
 class Warehouse(models.Model):
     _inherit = 'stock.warehouse'
 
-    transit_out = fields.Boolean('Використовувати транзит при відправленні', default=False)
-    transit_in = fields.Boolean('Використовувати транзит при отриманні', default=False)
+    transit_out = fields.Boolean('Використовувати транзит при відправленні', default=False,
+        help='Внутрішнє переміщення потребує транзиту, якщо цей прапорець увімкнено на джерелі або прапорець отримання увімкнено на складі призначення.')
+    transit_in = fields.Boolean('Використовувати транзит при отриманні', default=False,
+        help='Внутрішнє переміщення потребує транзиту, якщо цей прапорець увімкнено на складі призначення або прапорець відправлення увімкнено на джерелі.')
 
     def write(self, vals):
         if {'transit_out', 'transit_in'}.intersection(vals) and not self.env.user.has_group('stock.group_stock_manager'):
@@ -196,6 +198,18 @@ class Picking(models.Model):
         return super().action_cancel()
 
     def button_validate(self):
+        if len(self) == 1 and self.transit_required:
+            # Enterprise Barcode's Validate button must lead to the two-stage
+            # form. Returning an action never sends, receives or releases stock.
+            self.check_access_rights('read')
+            self.check_access_rule('read')
+            return {
+                'type': 'ir.actions.act_window',
+                'name': _('Транзит переміщення'),
+                'res_model': 'stock.picking', 'res_id': self.id,
+                'views': [(self.env.ref('stock.view_picking_form').id, 'form')],
+                'target': 'current',
+            }
         self._transit_check_done()
         return super().button_validate()
 
@@ -254,7 +268,9 @@ class Picking(models.Model):
             for line in self.move_line_ids:
                 if float_compare(line.transit_received_qty, line.transit_sent_qty,
                                  precision_rounding=line.product_uom_id.rounding):
-                    raise UserError(_('Отримана кількість відрізняється від відправленої. Урегулюйте розбіжність до проведення.'))
+                    raise UserError(_('Отримана кількість відрізняється від відправленої. '
+                                      'Часткове отримання та урегулювання розбіжностей поки не погоджено. '
+                                      'Переміщення залишається в транзиті. Зверніться до адміністратора складу.'))
             internal = self.with_context(_vataga_transit_token=_TOKEN, _vataga_transit_ids=tuple(self.ids),
                                          _vataga_receiving_ids=tuple(self.ids))
             result = super(Picking, internal).button_validate()
