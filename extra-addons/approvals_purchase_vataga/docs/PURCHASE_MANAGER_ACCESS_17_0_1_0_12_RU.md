@@ -24,8 +24,17 @@ Approvals administrator = approvals.group_approval_manager. Только для 
 
 Исходная rollback-проба на чистой purchase-manager роли: чужая TEST2097 read denied, registry0, native product create разрешен. TEST-user полностью откатан.
 
-Локально113 portable/16 URL PASS,58 Python/12 XML,9 JS syntax PASS;122 EE tests только collected, execution BLOCKED. Добавлены изолированные Enterprise regression для роли/неpurchase/защиты/мастера/RFQ и admin deletion. TransactionCase/HttpCase на общей staging не запускаются.
+Локально114 portable/16 URL PASS,58 Python/12 XML,9 JS syntax PASS;125 EE tests только collected, execution BLOCKED. Добавлены изолированные Enterprise regression для роли/неpurchase/защиты/мастера/RFQ и admin deletion. TransactionCase/HttpCase на общей staging не запускаются.
 
 После публикации планируется actual ORM rollback-проба из текущей авторизованной сессии с временными TEST users/категориями/заявками/RFQ. Существующие пользователи/права/пароли и рабочие документы не меняются. Отдельно проверяются assembled view/web_read под фактической ролью и UI текущего администратора. Полная интерактивная приемка в отдельной роли не объявляется пройденной по одной административной сессии.
 
 Результаты deployment/Upgrade/повторных runtime-проб будут добавлены после фактической проверки.
+
+
+## Native unlink and condition protection
+
+The separate vataga_purchase_terms_readonly flag protects agreed conditions (including reason and ERP fields) for purchase managers who independently have a native approver/owner role. Their native workflow remains available; Approvals administrator authority is preserved.
+
+Native approval.request.unlink explicitly unlinks its product lines. The exception to the line lock uses a process-local REQUEST_DELETE capability scoped to the exact checked parent IDs. RPC booleans/strings cannot reproduce it. Direct locked-line unlink and One2many mutations remain denied. Native parent and child ACL/rules still apply.
+
+Intermediate deployments: Actions620 / ERP-UA4187 and Actions621 / ERP-UA4188 reached running. Actions622 failed with HTTP exit22 at rebuild request before a build ID was returned. Final runtime verification follows successful publication of the complete fix.

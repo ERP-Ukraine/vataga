@@ -1,10 +1,11 @@
 """Access-policy contracts; real cross-user ORM tests live in the EE suite."""
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from lxml import etree
 from support import ROOT
-from test_odoo_contracts import request_module, line_module
+from test_odoo_contracts import request_module, line_module, workflow_internal, UserError
 
 
 class TestPurchaseManagerPolicy(unittest.TestCase):
@@ -52,3 +53,20 @@ class TestPurchaseManagerPolicy(unittest.TestCase):
             request_status='new', _vataga_has_purchase_history=lambda: False, _vataga_is_locked=lambda: False,
             env=SimpleNamespace(user=SimpleNamespace(has_group=lambda group: False)))
         self.assertTrue(request_module.ApprovalRequest._vataga_delete_allowed(record))
+
+    def test_forged_rpc_context_cannot_delete_locked_lines(self):
+        class Parents(list):
+            ids = [71]
+            def _vataga_check_access(self, mode): pass
+            def _vataga_lock(self): pass
+        parent = SimpleNamespace(_vataga_is_purchase=lambda: True, _vataga_is_locked=lambda: True)
+        class Lines(list):
+            approval_request_id = Parents([parent])
+            def filtered(self, predicate): return self
+        for token, ids in [(True, [71]), ('REQUEST_DELETE', [71]),
+                           (workflow_internal.REQUEST_DELETE, [72])]:
+            lines = Lines([SimpleNamespace(approval_request_id=parent)])
+            lines.env = SimpleNamespace(context={
+                '_vataga_request_delete': token, '_vataga_delete_parent_ids': ids})
+            with patch.object(line_module, '_', lambda text: text), self.assertRaises(UserError):
+                line_module.ApprovalProductLine.unlink(lines)
