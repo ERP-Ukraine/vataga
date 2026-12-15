@@ -397,7 +397,10 @@ class ApprovalProductLine(models.Model):
         purchases = self.filtered(lambda l: l.approval_request_id._vataga_is_purchase())
         purchases.approval_request_id._vataga_check_access('write')
         purchases.approval_request_id._vataga_lock()
-        if any(l.approval_request_id._vataga_is_locked() for l in purchases):
+        deleting_parents = (self.env.context.get('_vataga_request_delete') is REQUEST_DELETE
+                            and set(purchases.approval_request_id.ids) <= set(
+                                self.env.context.get('_vataga_delete_parent_ids', ())))
+        if any(l.approval_request_id._vataga_is_locked() for l in purchases) and not deleting_parents:
             raise UserError(_('Видаляти позиції надісланої або обробленої заявки заборонено.'))
         return super().unlink()
 
