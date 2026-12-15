@@ -336,6 +336,9 @@ class TestTransit(TransactionCase):
         standard = root.xpath("//header/field[@name='state'][@invisible!='not transit_required']")
         self.assertTrue(all('transit_required' in n.get('invisible', '') for n in standard))
         self.assertTrue(root.xpath("//button[@name='button_validate'][contains(@invisible, 'transit_required')]"))
+        locations = root.xpath("//sheet/group//field[@name='location_id' or @name='location_dest_id']")
+        self.assertTrue(locations)
+        self.assertTrue(all('transit_sent_at' in n.get('readonly', '') for n in locations))
 
     def test_readonly_server_action_diagnostics(self):
         from pathlib import Path

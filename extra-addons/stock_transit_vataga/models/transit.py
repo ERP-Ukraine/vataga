@@ -1,3 +1,5 @@
+from lxml import etree
+
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError
 from odoo.tools.float_utils import float_compare
@@ -58,6 +60,26 @@ class PickingType(models.Model):
 
 class Picking(models.Model):
     _inherit = 'stock.picking'
+
+    @api.model
+    def _get_view(self, view_id=None, view_type='form', **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type == 'form':
+            # Freeze the final combined form, including ERP UA / Studio fields
+            # and both location widgets selected by different stock groups.
+            # The modifier is evaluated per document, so cached views remain
+            # valid for ordinary transfers and drafts as well.
+            if not arch.xpath(".//field[@name='transit_sent_at'][not(ancestor::field)]"):
+                etree.SubElement(arch, 'field', name='transit_sent_at', invisible='1')
+            editable = {'move_line_ids', 'message_follower_ids',
+                        'message_main_attachment_id', 'activity_ids'}
+            for node in arch.xpath('.//field[not(ancestor::field)]'):
+                name = node.get('name')
+                field = self._fields.get(name)
+                if field and not field.readonly and name not in editable:
+                    previous = node.get('readonly', 'False')
+                    node.set('readonly', '(%s) or transit_sent_at' % previous)
+        return arch, view
 
     state = fields.Selection(selection_add=[('transit', 'В транзиті'), ('done',)],
                              ondelete={'transit': prevent_active_uninstall})

@@ -1,7 +1,7 @@
 {
     'name': 'Транзит внутрішніх переміщень Vataga',
     'description': 'Двоетапне підтвердження внутрішніх переміщень зі збереженням резерву на джерелі.',
-    'version': '17.0.1.0.5',
+    'version': '17.0.1.0.6',
     'category': 'Inventory/Inventory',
     'license': 'LGPL-3',
     'author': 'Vataga',

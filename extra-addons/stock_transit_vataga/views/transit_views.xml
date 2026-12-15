@@ -38,24 +38,6 @@
             <xpath expr="(//header/field[@name='state'])[2]" position="attributes">
                 <attribute name="invisible" add="transit_required" separator=" or "/>
             </xpath>
-            <xpath expr="//field[@name='location_id']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='location_dest_id']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='partner_id']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='scheduled_date']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='origin']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='move_ids_without_package']" position="attributes">
-                <attribute name="readonly" add="transit_sent_at" separator=" or "/>
-            </xpath>
             <xpath expr="//notebook/page[1]" position="before">
                 <page string="Транзит" name="vataga_transit" invisible="not transit_sent_at">
                     <div class="alert alert-info" role="alert" invisible="state != 'transit'">
