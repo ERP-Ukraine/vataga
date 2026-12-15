@@ -140,10 +140,19 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         self.assertTrue(operator.vataga_purchase_terms_readonly)
         with self.assertRaises(AccessError):
             operator.write({'reason': 'TEST changed agreed reason'})
-        operator.action_approve()
-        self.assertEqual(request.request_status, 'approved')
+        # Assignment does not manufacture the native approver write ACL.
         with self.assertRaises(AccessError):
-            operator.write({'reason': 'TEST changed approved reason'})
+            operator.action_approve()
+        native_actor = new_test_user(self.env, login='vataga_access_native_approver',
+            groups='base.group_user,purchase.group_purchase_manager,approvals.group_approval_user')
+        second = self.new_request()
+        second.approver_ids.unlink()
+        second.write({'approver_ids': [Command.create({'user_id': native_actor.id, 'required': True})]})
+        second.action_confirm()
+        second.with_user(native_actor).action_approve()
+        self.assertEqual(second.request_status, 'approved')
+        with self.assertRaises(AccessError):
+            second.with_user(native_actor).write({'reason': 'TEST changed approved reason'})
 
     def test_admin_deletes_previously_approved_returned_request_without_rfq(self):
         request = self.approved().with_user(self.approval_admin)

@@ -402,6 +402,22 @@ class ApprovalProductLine(models.Model):
                                 self.env.context.get('_vataga_delete_parent_ids', ())))
         if any(l.approval_request_id._vataga_is_locked() for l in purchases) and not deleting_parents:
             raise UserError(_('Видаляти позиції надісланої або обробленої заявки заборонено.'))
+        if deleting_parents and self.env.user.has_group('approvals.group_approval_manager'):
+            # Native child rule permits unlink only while the parent is cancel;
+            # it otherwise defeats the explicit admin new/returned exception.
+            # Elevate ONLY these children of the already checked parent unlink,
+            # never standalone/RPC deletion or any unrelated category/record.
+            parents = purchases.approval_request_id
+            parents._vataga_check_access('unlink')
+            purchases.check_access_rights('unlink')
+            if any(not r._vataga_delete_allowed() for r in parents):
+                raise AccessError(_('Видалення цієї закупочної заявки заборонено.'))
+            if any(l.company_id and l.company_id not in self.env.companies for l in purchases):
+                raise AccessError(_('Товарні позиції належать недоступній компанії.'))
+            remaining = self - purchases
+            if remaining:
+                super(ApprovalProductLine, remaining).unlink()
+            return super(ApprovalProductLine, purchases.sudo()).unlink()
         return super().unlink()
 
     def _vataga_record_approval(self):

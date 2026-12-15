@@ -18,7 +18,7 @@ Approvals administrator = approvals.group_approval_manager. Только для 
 
 История RFQ: исходный маркер либо native purchase_order_line_id либо сохранившаяся reverse связь PO. Последняя проверяется SQL EXISTS, возвращающим только boolean для отказа; Approvals admin не получает PO read ACL. Даты/авторы/история не дописываются. Удаленная до установки история без свидетельств не восстанавливается догадками.
 
-Остальные пользователи сохраняют прежние ограничения и native unlink rules. Покупочная роль сама не разрешает unlink; существующее право владельца никогда не отправленного unlocked draft не отменяется. Удаление всегда проходит native ACL/rules и company check, без sudo unlink. Доступность штатного пункта Delete управляется vataga_can_delete через собственный form controller; чужой js_class не заменяется, серверная защита остается обязательной.
+Остальные пользователи сохраняют прежние ограничения и native unlink rules. Покупочная роль сама не разрешает unlink; существующее право владельца никогда не отправленного unlocked draft не отменяется. Удаление родителя всегда проходит native ACL/rules и company check. Штатное правило удаления строк допускает только cancel и иначе блокирует требуемое удаление возвращенной заявки new даже Approvals admin. Поэтому только внутри проверенного удаления целого родителя его товарные строки удаляются с узким sudo после повторной проверки роли, состояния, отсутствия RFQ, native parent unlink, child ACL и компании. Прямое удаление строк так не разрешается. Доступность штатного пункта Delete управляется vataga_can_delete через собственный form controller; чужой js_class не заменяется, серверная защита остается обязательной.
 
 ## Проверка
 
@@ -35,6 +35,6 @@ Approvals administrator = approvals.group_approval_manager. Только для 
 
 The separate vataga_purchase_terms_readonly flag protects agreed conditions (including reason and ERP fields) for purchase managers who independently have a native approver/owner role. Their native workflow remains available; Approvals administrator authority is preserved.
 
-Native approval.request.unlink explicitly unlinks its product lines. The exception to the line lock uses a process-local REQUEST_DELETE capability scoped to the exact checked parent IDs. RPC booleans/strings cannot reproduce it. Direct locked-line unlink and One2many mutations remain denied. Native parent and child ACL/rules still apply.
+Native approval.request.unlink explicitly unlinks its product lines. The exception uses process-local REQUEST_DELETE scoped to the exact checked parent IDs. RPC booleans/strings cannot reproduce it. Native parent rules and child ACL remain mandatory; the native child cancel-only unlink rule is bypassed solely for this checked Approvals-admin parent deletion. Direct locked-line unlink and One2many mutations remain denied. No record rule, group membership or persistent user privilege is broadened for deletion.
 
 Intermediate deployments: Actions620 / ERP-UA4187 and Actions621 / ERP-UA4188 reached running. Actions622 failed with HTTP exit22 at rebuild request before a build ID was returned. Final runtime verification follows successful publication of the complete fix.
