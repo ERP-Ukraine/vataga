@@ -45,6 +45,15 @@ class Warehouse(models.Model):
         return self.sudo().materially_responsible_employee_id.user_id.filtered('active')
 
 
+class PickingType(models.Model):
+    _inherit = 'stock.picking.type'
+
+    # Native Odoo 17 has no reverse picking relation. A domain-based reverse
+    # relation keeps record-rule evaluation live, without cached lists of IDs.
+    transit_picking_ids = fields.One2many('stock.picking', 'picking_type_id', readonly=True,
+                                         string='Документи для перевірки доступу транзиту')
+
+
 class Picking(models.Model):
     _inherit = 'stock.picking'
 

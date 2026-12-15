@@ -34,6 +34,12 @@ class TestTransit(TransactionCase):
         cls.dest.materially_responsible_employee_id = cls.env['hr.employee.public'].browse(cls.receiver_employee.id)
         cls.stock_admin = user('stock_admin', cls.env['stock.warehouse'])
         cls.stock_admin.write({'groups_id': [Command.link(cls.env.ref('stock.group_stock_manager').id)]})
+        cls.env['ir.rule'].create({
+            'name': 'Test staging operation type access rule',
+            'model_id': cls.env.ref('stock.model_stock_picking_type').id,
+            'groups': [Command.link(group.id)],
+            'domain_force': "['|', ('warehouse_id', '=', False), ('warehouse_id', 'in', user.x_allowed_warehouse_ids.ids)]",
+        })
         # Reproduce the actual staging rule without installing Studio metadata.
         cls.env['ir.rule'].create({
             'name': 'Test staging warehouse access rule',
@@ -275,6 +281,8 @@ class TestTransit(TransactionCase):
         p.action_send_transit()
         p.with_user(self.receiver).check_access_rule('read')
         p.with_user(self.receiver).check_access_rule('write')
+        self.source.int_type_id.with_user(self.receiver).check_access_rule('read')
+        self.assertBlocked(lambda: self.source.int_type_id.with_user(self.receiver).check_access_rule('write'))
         self.assertBlocked(lambda: self.env['stock.picking'].with_user(self.receiver).create({
             'picking_type_id': self.source.int_type_id.id,
             'location_id': self.source.lot_stock_id.id, 'location_dest_id': self.dest.lot_stock_id.id,

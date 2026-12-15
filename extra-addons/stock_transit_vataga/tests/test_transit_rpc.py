@@ -24,6 +24,11 @@ class TestTransitRPC(HttpCase):
         employee = self.env['hr.employee'].create({'name': 'RPC receiver', 'user_id': receiver.id})
         dest.materially_responsible_employee_id = self.env['hr.employee.public'].browse(employee.id)
         self.env['ir.rule'].create({
+            'name': 'RPC fixture of staging type rule', 'model_id': self.env.ref('stock.model_stock_picking_type').id,
+            'groups': [Command.link(group.id)],
+            'domain_force': "['|', ('warehouse_id', '=', False), ('warehouse_id', 'in', user.x_allowed_warehouse_ids.ids)]",
+        })
+        self.env['ir.rule'].create({
             'name': 'RPC fixture of staging picking rule', 'model_id': self.env.ref('stock.model_stock_picking').id,
             'groups': [Command.link(group.id)],
             'domain_force': "['|', '|', ('picking_type_id.warehouse_id', 'in', user.x_allowed_warehouse_ids.ids), ('location_id.warehouse_id', 'in', user.x_allowed_warehouse_ids.ids), ('location_dest_id.warehouse_id', 'in', user.x_allowed_warehouse_ids.ids)]",

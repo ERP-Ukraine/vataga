@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="transit_receiver_type_rule" model="ir.rule">
+        <field name="name">Транзит: читання типу операції отримувачем</field>
+        <field name="model_id" ref="stock.model_stock_picking_type"/>
+        <field name="groups" eval="[(4, ref('stock.group_stock_user'))]"/>
+        <field name="domain_force">[('transit_picking_ids.transit_sent_at', '!=', False), ('transit_picking_ids.transit_destination_id.materially_responsible_employee_id.user_id', '=', user.id)]</field>
+        <field name="perm_read" eval="True"/><field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/><field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="transit_admin_type_rule" model="ir.rule">
+        <field name="name">Транзит: читання типу операції адміністратором складу</field>
+        <field name="model_id" ref="stock.model_stock_picking_type"/>
+        <field name="groups" eval="[(4, ref('stock.group_stock_manager'))]"/>
+        <field name="domain_force">['|', ('code', '=', 'internal'), '|', ('warehouse_id.transit_out', '=', True), ('warehouse_id.transit_in', '=', True)]</field>
+        <field name="perm_read" eval="True"/><field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/><field name="perm_unlink" eval="False"/>
+    </record>
     <!-- Intersects existing global company rules. These group rules grant only
          read/write on transit documents; existing create/unlink remain intact.
          No user groups or warehouse access assignments are changed. -->
