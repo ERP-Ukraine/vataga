@@ -4,7 +4,10 @@
         <field name="name">Транзит: читання типу операції отримувачем</field>
         <field name="model_id" ref="stock.model_stock_picking_type"/>
         <field name="groups" eval="[(4, ref('stock.group_stock_user'))]"/>
-        <field name="domain_force">[('transit_picking_ids.transit_sent_at', '!=', False), ('transit_picking_ids.transit_destination_id.materially_responsible_employee_id.user_id', '=', user.id)]</field>
+        <!-- Bind both conditions to one sent document. A dotted != False
+             across all children disagrees with Odoo's Python access check
+             as soon as an unsent/cancelled sibling exists. -->
+        <field name="domain_force">[('transit_picking_ids', 'any', [('transit_sent_at', '!=', False), ('transit_destination_id.materially_responsible_employee_id.user_id', '=', user.id)])]</field>
         <field name="perm_read" eval="True"/><field name="perm_write" eval="False"/>
         <field name="perm_create" eval="False"/><field name="perm_unlink" eval="False"/>
     </record>

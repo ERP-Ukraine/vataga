@@ -281,6 +281,11 @@ class TestTransit(TransactionCase):
         self.assertBlocked(p.action_receive_transit)
 
     def test_receiving_rule_does_not_grant_creation_or_early_access(self):
+        # A real operation type also contains unsent and cancelled documents.
+        # Python record-rule checks must agree with SQL search in that case.
+        self.picking(quantity=1)
+        cancelled = self.picking(quantity=1)
+        cancelled.action_cancel()
         p = self.picking()
         self.assertBlocked(lambda: p.with_user(self.receiver).check_access_rule('read'))
         p.action_send_transit()
