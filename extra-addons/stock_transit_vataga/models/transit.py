@@ -199,7 +199,14 @@ class Picking(models.Model):
                             and isinstance(command[2], dict)
                             and set(command[2]) == {'transit_received_qty'}
                             for command in commands))
-                if not receipt_edit:
+                # Enterprise Barcode calls _setUser before Validate. It claims
+                # the document for the current operator, without touching stock.
+                # Only the already-authorized receiver may claim it for themself.
+                barcode_claim = (
+                    len(self) == 1 and self.state == 'transit'
+                    and set(vals) == {'user_id'} and vals['user_id'] == self.env.uid
+                    and self._transit_receiver_allowed())
+                if not (receipt_edit or barcode_claim):
                     raise UserError(_('Відправлене переміщення заблоковано для редагування.'))
         return super().write(vals)
 

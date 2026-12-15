@@ -365,6 +365,13 @@ class TestTransit(TransactionCase):
     def test_receipt_form_parent_one2many_save(self):
         p = self.sent().with_user(self.receiver)
         line = p.move_line_ids
+        # Exact native Barcode _setUser payload, after opening as a receiver.
+        self.assertBlocked(lambda: p.with_user(self.sender).write({'user_id': self.sender.id}))
+        self.assertBlocked(lambda: p.write({'user_id': self.stranger.id}))
+        p.write({'user_id': self.receiver.id})
+        self.assertEqual(p.user_id, self.receiver)
+        self.assertEqual(p.state, 'transit')
+        self.assertEqual(line.quantity, 5)
         p.write({'move_line_ids': [Command.update(line.id, {'transit_received_qty': 5})]})
         self.assertEqual(line.transit_received_qty, 5)
         self.assertBlocked(lambda: p.write({'move_line_ids': [Command.update(line.id, {'quantity': 6})]}))
