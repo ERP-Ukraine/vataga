@@ -286,7 +286,8 @@ class ApprovalProductLine(models.Model):
         # removing it restores native document access, including a specifically
         # assigned approver's authorized request outside the general registry.
         return (self.env.context.get('vataga_purchase_registry')
-                and not self.env.user.has_group('approvals.group_approval_user'))
+                and not self.env.user.has_group('approvals.group_approval_user')
+                and not self.env.user.has_group('purchase.group_purchase_manager'))
 
     @api.model
     def _search(self, domain, offset=0, limit=None, order=None, access_rights_uid=None):

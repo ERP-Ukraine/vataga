@@ -62,7 +62,8 @@ class TestV10Contracts(unittest.TestCase):
         self.assertNotEqual(node.get('required'), '1')
         field = request_module.ApprovalRequest.vataga_project_account_id
         self.assertEqual(field.comodel_name, 'account.analytic.account')
-        self.assertEqual(field.groups, 'analytic.group_analytic_accounting')
+        self.assertEqual(set(field.groups.split(',')),
+                         {'analytic.group_analytic_accounting', 'purchase.group_purchase_manager'})
         self.assertIn('vataga_project_account_id', request_module.REQUEST_INPUT)
 
     def test_lineage_is_noncopy_readonly_and_not_a_native_fk(self):

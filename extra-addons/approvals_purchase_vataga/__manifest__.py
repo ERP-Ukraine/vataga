@@ -1,6 +1,6 @@
 {
     'name': 'Закупочні затвердження Vataga',
-    'version': '17.0.1.0.11',
+    'version': '17.0.1.0.12',
     'category': 'Human Resources/Approvals',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
@@ -8,6 +8,7 @@
     'depends': ['approvals', 'approvals_purchase', 'purchase', 'hr', 'analytic'],
     'data': [
         'security/ir.model.access.csv',
+        'security/purchase_manager_rules.xml',
         'data/ir_sequence.xml',
         'wizard/approval_product_resolve_views.xml',
         'views/approval_request_views.xml',
@@ -25,6 +26,7 @@
             'approvals_purchase_vataga/static/src/registry_cells.xml',
             'approvals_purchase_vataga/static/src/product_editor.js',
             'approvals_purchase_vataga/static/src/purchase_approval.js',
+            'approvals_purchase_vataga/static/src/request_access.js',
             'approvals_purchase_vataga/static/src/purchase_approval.xml',
             'approvals_purchase_vataga/static/src/registry.scss',
         ],

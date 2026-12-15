@@ -290,6 +290,8 @@ class TestOdooContracts(unittest.TestCase):
                 return True
             def _vataga_lock(self):
                 pass
+            def _vataga_check_workflow_access(self):
+                pass
             def _vataga_validate_lines(self):
                 pass
             def action_confirm(self):

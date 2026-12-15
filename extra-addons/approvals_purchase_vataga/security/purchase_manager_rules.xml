@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Group rules are additive. Never grant all-category access or unlink,
+         and never modify native Approvals rules or implied groups. -->
+    <record id="rule_purchase_manager_request_read" model="ir.rule">
+        <field name="name">Vataga purchase manager: read purchase requests</field>
+        <field name="model_id" ref="approvals.model_approval_request"/>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+        <field name="domain_force">[('approval_type', '=', 'purchase'), ('company_id', 'in', company_ids)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_purchase_manager_request_process" model="ir.rule">
+        <field name="name">Vataga purchase manager: process approved purchases</field>
+        <field name="model_id" ref="approvals.model_approval_request"/>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+        <field name="domain_force">[('approval_type', '=', 'purchase'), ('request_status', '=', 'approved'), ('company_id', 'in', company_ids)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_purchase_manager_line_read" model="ir.rule">
+        <field name="name">Vataga purchase manager: read purchase positions</field>
+        <field name="model_id" ref="approvals.model_approval_product_line"/>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+        <field name="domain_force">[('approval_request_id.approval_type', '=', 'purchase'), ('company_id', 'in', company_ids)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_purchase_manager_line_process" model="ir.rule">
+        <field name="name">Vataga purchase manager: fill approved purchase positions</field>
+        <field name="model_id" ref="approvals.model_approval_product_line"/>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+        <field name="domain_force">[('approval_request_id.approval_type', '=', 'purchase'), ('approval_request_id.request_status', '=', 'approved'), ('company_id', 'in', company_ids)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_purchase_manager_approver_read" model="ir.rule">
+        <field name="name">Vataga purchase manager: read purchase route</field>
+        <field name="model_id" ref="approvals.model_approval_approver"/>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_manager'))]"/>
+        <field name="domain_force">[('request_id.approval_type', '=', 'purchase'), ('company_id', 'in', company_ids)]</field>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+</odoo>

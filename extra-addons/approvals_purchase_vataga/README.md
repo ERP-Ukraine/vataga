@@ -1,6 +1,8 @@
 # Закупочні затвердження Vataga
 
-Odoo 17 Enterprise / ERP-UA, версия **17.0.1.0.11**. Зависимости: `approvals`, `approvals_purchase`, `purchase`, `hr`, `analytic`.
+Odoo 17 Enterprise / ERP-UA, версия **17.0.1.0.12**. Зависимости: `approvals`, `approvals_purchase`, `purchase`, `hr`, `analytic`.
+
+**17.0.1.0.12:** purchase.group_purchase_manager получает доступ к закупочным заявкам разрешенных компаний, заполнению товаров и RFQ без Approvals-роли; роль не дает полномочий workflow/изменения согласованных условий/удаления. Approvals admin может удалять new/cancel без истории RFQ, включая возвращенные заявки. Новых групп нет. [Модель доступа и приемка](docs/PURCHASE_MANAGER_ACCESS_17_0_1_0_12_RU.md). Только staging; публикация и runtime retest выполняются.
 
 **17.0.1.0.11:** точечное исправление зависимостей кеша номеров ЗНКП при переименовании связанной закупки; отображение/export/group используют актуальное имя без ручной invalidation. Новые бизнес-функции/ограничения не добавлены. [Новый заключительный review и регрессионный прогон 02.12.2026](docs/FINAL_REGRESSION_2026_12_02_RU.md): **24 PASS/0 FAIL/3 BLOCKED**, прежние PASS не прибавляются.109 portable/16 URL PASS;114 EE collected, execution BLOCKED. Установлена на staging, Apps Upgrade и post-fix retest PASS. Демонстрация READY; production/отрицательные роли/конкурентность остаются BLOCKED.
 
