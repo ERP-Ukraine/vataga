@@ -1,6 +1,6 @@
 from collections import defaultdict
 
-from odoo import _, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.float_utils import float_compare, float_round
 
@@ -30,9 +30,80 @@ class MrpWorkorder(models.Model):
     _inherit = 'mrp.workorder'
 
     def button_start(self):
+        self._vataga_assert_can_start()
         # Native start fills qty_producing with the entire remaining demand.
         # That is a timer default, not evidence that materials were consumed.
         return super(MrpWorkorder, self.with_context(_vataga_timer_token=_TIMER_TOKEN)).button_start()
+
+    vataga_dispatch_state = fields.Selection(
+        selection=[('pending', 'Очікує попередньої операції'), ('waiting', 'Очікує компонентів'),
+                   ('ready', 'Підготовлено'), ('progress', 'В процесі'),
+                   ('done', 'Завершено'), ('cancel', 'Скасовано')],
+        string='Готовність до роботи', compute='_compute_vataga_dispatch_state',
+        search='_search_vataga_dispatch_state')
+
+    @api.depends('state', 'qty_producing', 'qty_remaining', 'blocked_by_workorder_ids.state',
+                 'time_ids.date_end', 'production_id.move_raw_ids.quantity')
+    def _compute_vataga_dispatch_state(self):
+        cache = {}
+        for workorder in self:
+            if workorder.state in ('done', 'cancel'):
+                state = workorder.state
+            elif workorder.state == 'progress' and any(not line.date_end for line in workorder.time_ids):
+                # A running worker must retain the card and the stop action,
+                # even if materials disappeared while the timer was running.
+                state = 'progress'
+            elif any(previous.state not in ('done', 'cancel') for previous in workorder.blocked_by_workorder_ids):
+                state = 'pending'
+            elif workorder.production_id.state not in ('confirmed', 'progress', 'to_close'):
+                state = 'pending'
+            elif workorder.production_id._vataga_check_component_availability(
+                    workorder.qty_producing or workorder.qty_remaining, workorder=workorder,
+                    lock=False, raise_on_shortage=False, availability_cache=cache):
+                state = 'progress' if workorder.state == 'progress' else 'ready'
+            else:
+                state = 'waiting'
+            workorder.vataga_dispatch_state = state
+
+    def _search_vataga_dispatch_state(self, operator, value):
+        if operator not in ('=', '!=', 'in', 'not in'):
+            raise UserError(_('Непідтримуваний фільтр готовності операції.'))
+        values = set(value if operator in ('in', 'not in') else [value])
+        # The caller supplies its native company/MO/assignment/center scope.
+        # This is only an additional search restriction, never an ACL bypass.
+        scope = self.env.context.get('vataga_dispatch_scope_domain', [])
+        if any(isinstance(term, (tuple, list)) and term and term[0] == 'vataga_dispatch_state' for term in scope):
+            raise UserError(_('Некоректний фільтр готовності операції.'))
+        candidates = self.search(list(scope) + [('production_id.state', 'in', ['confirmed', 'progress', 'to_close'])])
+        negative = operator in ('!=', 'not in')
+        ids = candidates.filtered(lambda wo: (wo.vataga_dispatch_state in values) != negative).ids
+        return [('id', 'in', ids)]
+
+    def _vataga_assert_can_start(self):
+        self.check_access_rights('write')
+        self.check_access_rule('write')
+        for workorder in self:
+            if any(previous.state not in ('done', 'cancel') for previous in workorder.blocked_by_workorder_ids):
+                raise UserError(_('Спочатку завершіть попередню робочу операцію.'))
+            workorder.production_id._vataga_check_component_availability(
+                workorder.qty_producing or workorder.qty_remaining, workorder=workorder)
+
+    def start_employee(self, *args, **kwargs):
+        self._vataga_assert_can_start()
+        return super().start_employee(*args, **kwargs)
+
+    def action_shop_floor_components(self):
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        production = self.production_id
+        production.check_access_rights('read')
+        production.check_access_rule('read')
+        view = self.env.ref('mrp_vataga.stock_move_shop_floor_components_tree')
+        return {'type': 'ir.actions.act_window', 'name': _('Компоненти — %s', production.name),
+                'res_model': 'stock.move', 'view_mode': 'tree', 'views': [(view.id, 'tree')],
+                'domain': [('raw_material_production_id', '=', production.id), ('state', '!=', 'cancel')],
+                'target': 'new', 'context': dict(self.env.context, create=False, edit=False, delete=False)}
 
     def _vataga_stage_moves(self):
         self.ensure_one()
@@ -73,13 +144,16 @@ class MrpWorkorder(models.Model):
 class MrpProduction(models.Model):
     _inherit = 'mrp.production'
 
-    def _vataga_check_component_availability(self, quantity, workorder=None, prepared=False):
+    def _vataga_check_component_availability(self, quantity, workorder=None, prepared=False,
+                                             lock=True, raise_on_shortage=True, availability_cache=None):
         """Read native quants/reservations; never repair them or post stock here."""
         self.ensure_one()
-        self.check_access_rights('write')
-        self.check_access_rule('write')
-        self.flush_recordset()
-        self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [self.id])
+        mode = 'write' if lock else 'read'
+        self.check_access_rights(mode)
+        self.check_access_rule(mode)
+        if lock:
+            self.flush_recordset()
+            self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [self.id])
         moves = self.move_raw_ids.filtered(lambda move:
             move.state not in ('done', 'cancel') and move.product_id.type == 'product'
             and move.location_id.usage == 'internal')
@@ -87,12 +161,18 @@ class MrpProduction(models.Model):
             due = workorder._vataga_stage_moves()
             moves = moves.filtered(lambda move: move in due or move.workorder_id.state == 'done')
         if not moves:
-            return
+            return True
 
         Quant = self.env['stock.quant'].sudo()
-        pools = {move.id: Quant._gather(move.product_id, move.location_id) for move in moves}
+        cache = availability_cache if availability_cache is not None else {}
+        pools = {}
+        for move in moves:
+            pool_key = (move.product_id.id, move.location_id.id)
+            if pool_key not in cache:
+                cache[pool_key] = Quant._gather(move.product_id, move.location_id)
+            pools[move.id] = cache[pool_key]
         quants = Quant.browse(sorted({quant.id for pool in pools.values() for quant in pool}))
-        if quants:
+        if quants and lock:
             quants.flush_recordset(['quantity', 'reserved_quantity'])
             self.env.cr.execute('SELECT id FROM stock_quant WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(quants.ids)])
             quants.invalidate_recordset(['quantity', 'reserved_quantity'])
@@ -149,10 +229,12 @@ class MrpProduction(models.Model):
                     limits[k] = limits.get(k, 0) - take
                     budgets[k] = budgets.get(k, 0) - take
                     remaining -= take
-        if shortages:
+        if shortages and raise_on_shortage:
             raise UserError(_('Недостатньо компонентів для цієї кількості.\n%s\n'
                               'Зареєструйте фактично доступну кількість і створіть додаткове замовлення на залишок '
                               'або дочекайтеся забезпечення / завершення попереднього виробництва.') % '\n'.join(shortages))
+
+        return not shortages
 
     def pre_button_mark_done(self):
         for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')):

@@ -9,12 +9,13 @@
         'mrp',
         'mrp_workorder',
     ],
-    'version': '1.4.7',
+    'version': '1.4.8',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],
     'data': [
         'views/mrp_workorder_views.xml',
+        'views/shop_floor_components_views.xml',
         'security/ir.model.access.csv',
         'data/mail_message_subtype.xml',
         'wizard/component_availability_views.xml',
@@ -26,6 +27,8 @@
         'web.assets_backend': [
             'mrp_vataga/static/src/shop_floor/employee_progress.js',
             'mrp_vataga/static/src/shop_floor/employee_progress.xml',
+            'mrp_vataga/static/src/shop_floor/dispatch.js',
+            'mrp_vataga/static/src/shop_floor/dispatch.xml',
             'mrp_vataga/static/src/chatter/bom_chatter.xml',
             'mrp_vataga/static/src/chatter/bom_chatter.js',
             'mrp_vataga/static/src/chatter/bom_chatter.scss',

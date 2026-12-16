@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="stock_move_shop_floor_components_tree" model="ir.ui.view">
+        <field name="name">stock.move.shop.floor.components.readonly</field>
+        <field name="model">stock.move</field>
+        <field name="arch" type="xml">
+            <tree string="Компоненти" create="false" edit="false" delete="false" import="false" export_xlsx="false">
+                <field name="product_id" string="Код і назва компонента" options="{'no_open': True}"/>
+                <field name="product_uom_qty" string="Необхідна кількість"/>
+                <field name="product_uom" string="Одиниця вимірювання" options="{'no_open': True}"/>
+            </tree>
+        </field>
+    </record>
+</odoo>

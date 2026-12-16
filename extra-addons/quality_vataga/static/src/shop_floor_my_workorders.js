@@ -69,10 +69,10 @@ export function createShopFloorReloader(display, isAlive = () => true) {
     };
 }
 
-export function workorderDomain(config, scope, { mine = false, center = false } = {}) {
+export function workorderDomain(config, scope, { mine = false, center = false, dispatch = true } = {}) {
     const parts = [
         [["production_id", "any", config.domain]],
-        [["state", scope.states.length ? "in" : "!=", scope.states.length ? scope.states : "cancel"]],
+        dispatch ? [["vataga_dispatch_state", scope.states.length ? "in" : "!=", scope.states.length ? scope.states : "cancel"]] : [],
         scope.workcenters ? [["workcenter_id", "in", scope.workcenters]] : [],
     ];
     if (mine) {
@@ -96,7 +96,9 @@ export async function loadWorkorderPage(model, config, scope) {
     });
     const limit = config.limit || model.initialLimit;
     const search = (offset) => model.orm.webSearchRead("mrp.workorder", domain, {
-        specification: { production_id: {} }, order: "production_id, date_start, id", offset, limit, context,
+        specification: { production_id: {} }, order: "production_id, date_start, id", offset, limit,
+        context: { ...context, vataga_dispatch_scope_domain: workorderDomain(config, scope, {
+            mine: scope.workcenter === -1, center: scope.workcenter > 0, dispatch: false }) },
     });
     config.offset ||= 0;
     config.limit = limit;
@@ -130,10 +132,12 @@ export async function loadShopFloorData(model, config, scope, nativeLoad) {
     const [page, groups, moCount, myCount] = await Promise.all([
         isMO ? nativeLoad(config) : loadWorkorderPage(model, config, scope),
         model.orm.readGroup("mrp.workorder", workorderDomain(config, scope),
-            ["workcenter_id"], ["workcenter_id"], { lazy: false, context }),
+            ["workcenter_id"], ["workcenter_id"], { lazy: false, context: { ...context,
+                vataga_dispatch_scope_domain: workorderDomain(config, scope, { dispatch: false }) } }),
         isMO ? null : model.orm.searchCount("mrp.production", config.domain, { context }),
         isMine ? null : model.orm.searchCount("mrp.workorder",
-            workorderDomain(config, scope, { mine: true }), { context }),
+            workorderDomain(config, scope, { mine: true }), { context: { ...context,
+                vataga_dispatch_scope_domain: workorderDomain(config, scope, { mine: true, dispatch: false }) } }),
     ]);
     const centers = Object.fromEntries(groups.filter((g) => g.workcenter_id)
         .map((g) => [g.workcenter_id[0], g.__count]));
@@ -272,7 +276,9 @@ patch(MrpDisplay.prototype, {
     },
 
     get filteredWorkorders() {
-        const workorders = super.filteredWorkorders;
+        const states = this.shopFloorScope.states;
+        const workorders = this.workorders.filter((wo) => !states.length
+            || states.includes(wo.data.vataga_dispatch_state || wo.data.state));
         const page = this.model.root?.config.qualityShopFloorPage;
         if (!page || this.model.root.config.groupBy?.length) {
             return workorders;

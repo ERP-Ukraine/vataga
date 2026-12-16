@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="mrp_vataga.OrderComponentsDialog">
+        <Dialog title="props.action.name" size="'lg'"><View t-props="viewProps"/>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Закрити</button></t>
+        </Dialog>
+    </t>
+    <t t-name="mrp_vataga.WorkcenterOperatorDialog">
+        <Dialog title="'Додати оператора'" size="'md'">
+            <label for="vataga_operator_search" class="form-label">Ім’я або прізвище</label>
+            <AutoComplete id="'vataga_operator_search'" value="state.query" sources="sources"
+                onSelect.bind="select" placeholder="'Пошук серед операторів цього центру'"
+                dropdown="false" autoSelect="false" autofocus="true"/>
+            <p t-if="state.message" class="text-muted mt-3" role="status" t-esc="state.message"/>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Закрити</button></t>
+        </Dialog>
+    </t>
+    <t t-inherit="mrp_workorder.MrpDisplayRecord" t-inherit-mode="extension">
+        <xpath expr="(//div)[1]" position="inside">
+            <div t-if="!props.demoRecord and props.record.resModel === 'mrp.workorder'" class="border-top px-2 pb-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" t-on-click.stop="openOrderComponents">Компоненти</button>
+            </div>
+        </xpath>
+    </t>
+</templates>

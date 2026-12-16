@@ -1,5 +1,6 @@
 from odoo import Command
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
+from odoo.tests.common import new_test_user
 from odoo.tests import TransactionCase, tagged
 
 
@@ -56,3 +57,70 @@ class TestComponentStageGuard(TransactionCase):
         self.production.move_raw_ids.procure_method = 'make_to_order'
         with self.assertRaises(UserError):
             self.production._vataga_check_component_availability(1, workorder=self.last)
+
+    def test_queue_uses_current_stage_and_native_dependencies(self):
+        self.assertEqual(self.first.vataga_dispatch_state, 'ready')
+        self.assertEqual(self.last.vataga_dispatch_state, 'pending')
+        self.first.button_finish()
+        self.last.invalidate_recordset(['vataga_dispatch_state'])
+        self.assertEqual(self.last.vataga_dispatch_state, 'waiting')
+        found = self.env['mrp.workorder'].with_context(vataga_dispatch_scope_domain=[
+            ('production_id', '=', self.production.id)]).search([('vataga_dispatch_state', '=', 'ready')])
+        self.assertNotIn(self.last, found)
+
+    def test_server_start_refuses_shortage_without_creating_time_or_reserve(self):
+        self.first.button_finish()
+        before = self.production.move_raw_ids.read(['quantity', 'picked'])
+        with self.assertRaises(UserError):
+            self.last.button_start()
+        self.assertFalse(self.last.time_ids)
+        self.assertEqual(self.production.move_raw_ids.read(['quantity', 'picked']), before)
+
+    def test_partial_quantity_can_start_and_stop_after_stock_changes(self):
+        self.first.button_finish()
+        self.production.qty_producing = 80
+        self.last.button_start()
+        self.env['stock.quant']._update_available_quantity(self.component, self.production.location_src_id, -1)
+        self.last.button_pending()
+        self.assertFalse(self.last.time_ids.filtered(lambda line: not line.date_end))
+        self.last.invalidate_recordset(['vataga_dispatch_state'])
+        self.assertEqual(self.last.vataga_dispatch_state, 'waiting')
+
+    def test_supplied_materials_become_ready_without_custom_reserve_repair(self):
+        self.first.button_finish()
+        self.env['stock.quant']._update_available_quantity(self.component, self.production.location_src_id, 20)
+        self.last.invalidate_recordset(['vataga_dispatch_state'])
+        self.assertEqual(self.last.vataga_dispatch_state, 'ready')
+        self.assertEqual(self.production.move_raw_ids.quantity, 80, 'readiness never forces reserves to 100')
+
+    def test_scoped_operator_search_and_minimal_data_for_manufacturing_user(self):
+        first, second, outsider = self.env['hr.employee'].create([
+            {'name': name, 'company_id': self.env.company.id}
+            for name in ['Guard Olena First', 'Guard Ivan Second', 'Guard Outsider']])
+        self.center.employee_ids = [Command.set((first | second).ids)]
+        user = new_test_user(self.env, login='guard_operator', groups='mrp.group_mrp_user')
+        result = self.env['mrp.workcenter'].with_user(user).get_shop_floor_operators(self.center.id, 'olena first')
+        self.assertEqual(result['employees'], [{'id': first.id, 'name': first.name}])
+        all_rows = self.env['mrp.workcenter'].with_user(user).get_shop_floor_operators(self.center.id)['employees']
+        self.assertEqual({row['id'] for row in all_rows}, {first.id, second.id})
+        self.assertTrue(all(set(row) == {'id', 'name'} for row in all_rows))
+        self.assertNotIn(outsider.id, {row['id'] for row in all_rows})
+        restricted = new_test_user(self.env, login='guard_non_mrp', groups='base.group_user')
+        with self.assertRaises(AccessError):
+            self.env['mrp.workcenter'].with_user(restricted).get_shop_floor_operators(self.center.id)
+
+    def test_unconfigured_operator_list_is_empty_and_explained(self):
+        result = self.center.get_shop_floor_operators(self.center.id)
+        self.assertEqual(result['employees'], [])
+        self.assertIn('Дозволені співробітники', result['message'])
+
+    def test_components_use_actual_move_product_and_no_cost_fields(self):
+        actual = self.env['product.product'].create({'name': 'Actual selected analogue', 'type': 'product'})
+        self.production.move_raw_ids.product_id = actual
+        action = self.first.action_shop_floor_components()
+        rows = self.env['stock.move'].search(action['domain'])
+        self.assertEqual(rows.product_id, actual)
+        self.assertFalse(action['context']['edit'])
+        view = self.env['ir.ui.view'].browse(action['views'][0][0])
+        self.assertNotIn('price_unit', view.arch_db)
+        self.assertNotIn('cost', view.arch_db)

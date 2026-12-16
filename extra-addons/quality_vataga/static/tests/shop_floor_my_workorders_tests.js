@@ -40,6 +40,9 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
             state: i === 247 ? "cancel" : "ready",
             employee_assigned_ids: i >= 243 && i < 248 ? [7, 8] : i === 248 ? [8] : [],
         }));
+        rows.forEach((row) => Object.defineProperty(row, "vataga_dispatch_state", {
+            get: () => row.dispatch_state || row.state,
+        }));
         const calls = [];
         function matches(row, domain) {
             // Domain.contains handles ordinary operators. Resolve the relational
@@ -103,7 +106,10 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.deepEqual(calls.find((c) => c.method === "parents").ids, [61, 62, 63]);
         assert.strictEqual(calls.filter((c) => c.method === "parents").length, 1);
         assert.strictEqual(calls[0].kwargs.order, "production_id, date_start, id", "ORM uses native production priority before pagination");
-        assert.deepEqual(calls[0].kwargs.context, { allowed_company_ids: [1], current_company_id: 1 });
+        assert.deepEqual(calls[0].kwargs.context.allowed_company_ids, [1]);
+        assert.strictEqual(calls[0].kwargs.context.current_company_id, 1);
+        assert.notOk(calls[0].kwargs.context.vataga_dispatch_scope_domain.some((leaf) =>
+            Array.isArray(leaf) && leaf[0] === "vataga_dispatch_state"), "candidate scope cannot recurse into dispatch search");
     });
 
     QUnit.test("a center pages WOs, not forty parent MOs, and never leaks siblings", async (assert) => {
@@ -118,6 +124,21 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         display.model.root.records = [{ data: { workorder_ids: { records: [wo(180, 1), wo(181, 2), wo(221, 2)] } } }];
         display.model.root.config.qualityShopFloorPage = { ...config.qualityShopFloorPage, key: display.shopFloorScope.key };
         assert.deepEqual(display.filteredWorkorders.map((r) => r.resId), [181]);
+    });
+
+    QUnit.test("physical shortage removes a native-ready WO from both page and center count", async (assert) => {
+        const { model, config, rows } = fixture();
+        rows[180].dispatch_state = "waiting";
+        rows[181].dispatch_state = "waiting";
+        await loadShopFloorData(model, config, scope({ workcenter: 2 }), () => {});
+        assert.strictEqual(config.qualityShopFloorPage.counts.centers[2], 67);
+        assert.notOk(config.qualityShopFloorPage.ids.includes(181));
+        const waiting = await loadWorkorderPage(model, config, scope({ states: ["waiting"], workcenter: 2 }));
+        assert.deepEqual(waiting.ids, [181, 182]);
+        rows[180].dispatch_state = "ready";
+        config.offset = 0;
+        await loadShopFloorData(model, config, scope({ workcenter: 2 }), () => {});
+        assert.strictEqual(config.qualityShopFloorPage.counts.centers[2], 68, "normal refresh picks up supplied materials");
     });
 
     QUnit.test("all inactive counts are complete and independent of current page", async (assert) => {
