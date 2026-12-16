@@ -2,6 +2,7 @@
 
 import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
+import { MrpMenuDialog } from "@mrp_workorder/mrp_display/dialog/mrp_menu_dialog";
 import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
 import { EmployeeRegistrationDialog } from "@mrp_vataga/shop_floor/employee_progress";
 import { browser } from "@web/core/browser/browser";
@@ -59,7 +60,7 @@ patch(MrpDisplayAction.prototype, {
         return {
             ...fields,
             "mrp.production": [...fields["mrp.production"], "priority", "quality_shop_floor_registration_required",
-                "quality_has_production_defect", "quality_shop_floor_can_print_labels",
+                "quality_has_production_defect", "quality_shop_floor_can_print_labels", "quality_native_operations",
                 "quality_native_can_scrap", "quality_native_can_unbuild", "quality_native_can_repair"],
             "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage"],
         };
@@ -257,5 +258,16 @@ patch(MrpDisplayRecord.prototype, {
             && checks.every(({ data }) =>
                 data.quality_quarantine_deferred || ["pass", "fail"].includes(data.quality_state)
             );
+    },
+});
+
+
+patch(MrpMenuDialog.prototype, {
+    get qualityCanScrap() {
+        const record = this.props.record;
+        const production = record.resModel === "mrp.production" ? record
+            : record.model.root.records.find((row) => row.resId === record.data.production_id?.[0]);
+        const data = production?.data;
+        return !data?.quality_native_operations || Boolean(data.quality_native_can_scrap);
     },
 });

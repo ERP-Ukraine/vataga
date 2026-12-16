@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
     <t t-inherit="mrp_workorder.MrpDisplayRecord" t-inherit-mode="extension">
         <xpath expr="(//div)[1]" position="inside">
-            <div t-if="!props.demoRecord and qualityMatrixChecks.length"
+            <div t-if="!props.demoRecord and (qualityMatrixChecks.length or props.production.data.quality_native_can_scrap or props.production.data.quality_native_can_unbuild or props.production.data.quality_native_can_repair or props.production.data.quality_has_production_defect or props.production.data.quality_shop_floor_can_print_labels)"
                  class="o_quality_shop_floor_matrix border-top p-2 d-flex flex-wrap gap-2">
                 <button t-if="props.production.data.quality_shop_floor_registration_required"
                         type="button" class="btn btn-outline-primary"
@@ -23,13 +23,18 @@
                         class="btn btn-outline-secondary" t-on-click="() => this.openNativeDefectOperation('repair')">Ремонт</button>
                 <button t-if="props.production.data.quality_has_production_defect" type="button"
                         class="btn btn-outline-secondary" t-on-click="() => this.openQualityDefectDocument()">
-                    Сповіщення про якість / обробка браку
+                    Сповіщення про якість
                 </button>
                 <button t-if="props.production.data.quality_shop_floor_can_print_labels" type="button"
                         class="btn btn-outline-secondary" t-on-click="() => this.printQualityLabels()">
                     Друк етикеток
                 </button>
             </div>
+        </xpath>
+    </t>
+    <t t-inherit="mrp_workorder.MrpDisplayMenuDialog" t-inherit-mode="extension">
+        <xpath expr="//button[contains(@t-on-click, 'button_scrap')]" position="attributes">
+            <attribute name="t-if" add="qualityCanScrap" separator=" and "/>
         </xpath>
     </t>
 </templates>

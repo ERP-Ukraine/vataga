@@ -554,7 +554,7 @@ class ProductionNativeDefectNavigation(models.Model):
     quality_native_can_repair = fields.Boolean(compute='_compute_has_native_quality_document')
     quality_native_operations = fields.Boolean(compute='_compute_has_native_quality_document')
 
-    @api.depends('state', 'quality_all_production_case_ids', 'quality_all_production_case_ids.production_native_operations',
+    @api.depends('state', 'quality_production_case_enabled', 'quality_all_production_case_ids', 'quality_all_production_case_ids.production_native_operations',
                  'quality_all_production_case_ids.production_route', 'quality_all_production_case_ids.quality_native_can_scrap',
                  'quality_all_production_case_ids.quality_native_can_unbuild', 'quality_all_production_case_ids.quality_native_can_repair')
     @api.depends_context('uid', 'allowed_company_ids')
@@ -568,7 +568,8 @@ class ProductionNativeDefectNavigation(models.Model):
             roots = production.sudo().quality_production_case_ids
             cases = (production.sudo().quality_all_production_case_ids.filtered(
                 lambda case: case.production_case_held_qty > 0).sorted('id', reverse=True)[:1] or roots).with_user(self.env.user)
-            production.quality_native_operations = bool(roots.filtered('production_native_operations'))
+            production.quality_native_operations = bool(roots.filtered('production_native_operations')
+                or production.quality_production_case_enabled and production.state == 'done' and not roots)
             for kind in ('scrap', 'unbuild', 'repair'):
                 production['quality_native_can_' + kind] = bool(len(cases) == 1 and cases['quality_native_can_' + kind])
             production.quality_has_production_defect = (production.id in visible
@@ -624,14 +625,29 @@ class ProductionNativeDefectNavigation(models.Model):
         return self._native_defect_case().action_open_native_repair()
 
     def button_scrap(self):
-        if len(self) == 1 and self.sudo().quality_production_case_ids.filtered('production_native_operations'):
+        if len(self) == 1 and self.quality_native_operations:
             return self.action_open_defect_scrap()
         return super().button_scrap()
 
     def button_unbuild(self):
-        if len(self) == 1 and self.sudo().quality_production_case_ids.filtered('production_native_operations'):
+        if len(self) == 1 and self.quality_native_operations:
             return self.action_open_defect_unbuild()
         return super().button_unbuild()
+
+
+class WorkorderNativeDefectNavigation(models.Model):
+    _inherit = 'mrp.workorder'
+
+    def button_scrap(self):
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        production = self.production_id
+        if production.state == 'done' and production.sudo().quality_production_case_enabled:
+            # The native WO menu does not call the MO method itself. Reuse its
+            # existing quarantine/legacy routing, ACLs and quantity protection.
+            return production.button_scrap()
+        return super().button_scrap()
 
 
 class NativeUnbuildSelection(models.Model):

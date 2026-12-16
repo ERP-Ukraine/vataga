@@ -175,3 +175,38 @@ class TestDirectDefectOperations(TransactionCase):
                                             lot_id=repair.lot_id, strict=True)
         repair.action_repair_done()
         self.assertEqual(repair.state, 'done')
+
+
+    def test_fully_good_controlled_order_cannot_enter_native_disposal(self):
+        production, units, _quarantine, stock = self._unit_released_order(quantity=1)
+        self.assertTrue(production.quality_production_case_enabled)
+        self.assertFalse(production.quality_production_case_ids)
+        self.assertTrue(production.quality_native_operations)
+        self.assertFalse(production.quality_native_can_scrap)
+        for method in (production.button_scrap, production.button_unbuild,
+                       production.workorder_ids[:1].button_scrap):
+            with self.assertRaises(UserError), self.env.cr.savepoint():
+                method()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            self.env['stock.scrap'].create({
+                'product_id': production.product_id.id, 'production_id': production.id,
+                'lot_id': production.lot_producing_id.id, 'scrap_qty': 1,
+                'location_id': stock.id,
+            })
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            self.env['mrp.unbuild'].create({
+                'product_id': production.product_id.id, 'mo_id': production.id,
+                'bom_id': production.bom_id.id, 'product_qty': 1,
+                'product_uom_id': production.product_uom_id.id,
+                'location_id': stock.id, 'lot_id': production.lot_producing_id.id,
+            })
+
+    def test_workorder_scrap_reuses_the_same_native_bad_scope(self):
+        values, case = self._case()
+        workorder = values[0].workorder_ids[:1].with_user(self.operator)
+        action = workorder.button_scrap()
+        scrap = self.env['stock.scrap'].browse(action['res_id'])
+        self.assertEqual(scrap.quality_production_case_id, case)
+        self.assertEqual(workorder.button_scrap()['res_id'], scrap.id)
+        self.assertFalse(scrap.move_ids)
+        self.assertFalse(case.production_current_decision_id)

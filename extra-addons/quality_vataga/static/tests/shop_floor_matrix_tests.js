@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { MrpRegisterProductionDialog } from "@mrp_workorder/mrp_display/dialog/mrp_register_production_dialog";
+import { MrpMenuDialog } from "@mrp_workorder/mrp_display/dialog/mrp_menu_dialog";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 import { QualityOutputRegistrationDialog } from "@quality_vataga/quality_quarantine_shop_floor";
 
@@ -165,4 +166,20 @@ QUnit.module("quality_vataga registration lot refresh", () => {
             assert.strictEqual(instance.onClickCloseProduction(),undefined);
         }
     });
+});
+
+
+QUnit.test("quality native menu hides disposal without available bad stock", (assert) => {
+    const production = {resId: 31, resModel: "mrp.production", data: {
+        quality_native_operations: true, quality_native_can_scrap: false}};
+    const menu = Object.create(MrpMenuDialog.prototype);
+    menu.props = {record: production};
+    assert.false(menu.qualityCanScrap, "fully good or exhausted scope has no scrap action");
+    menu.props.record = {resModel: "mrp.workorder", data: {production_id: [31]},
+        model: {root: {records: [production]}}};
+    assert.false(menu.qualityCanScrap, "WO menu uses the same parent scope");
+    production.data.quality_native_can_scrap = true;
+    assert.true(menu.qualityCanScrap, "available confirmed bad stock retains native entry");
+    production.data = {};
+    assert.true(menu.qualityCanScrap, "ordinary production keeps standard scrap");
 });

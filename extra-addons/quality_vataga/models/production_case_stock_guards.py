@@ -7,7 +7,10 @@ from .production_residual_stock import case_internal
 
 def has_production_case(productions):
     controlled = productions.sudo().filtered('quality_production_case_enabled')
-    return bool(controlled and controlled.env['quality.alert'].search_count([
+    # A fully passed controlled MO has no alert. It still must not enter
+    # the unrestricted finished-product disposal path. Active MO scrap stays native.
+    return bool(controlled.filtered(lambda production: production.state == 'done')
+        or controlled and controlled.env['quality.alert'].search_count([
         ('production_case_mo_id', 'in', controlled.ids)], limit=1))
 
 
@@ -36,7 +39,7 @@ class ProductionCaseScrap(models.Model):
                    | move_productions((self.sudo().picking_id | picking).move_ids))
         if (values.get('quality_production_case_id') or self.sudo().quality_production_case_id
                 or has_production_case(sources)):
-            raise UserError(_('Списання виробничого випадку C виконується лише з підтвердженого рішення цього випадку.'))
+            raise UserError(_('Відкрийте «Брак» із завершеного виробництва. Списувати можна лише підтверджений брак із карантину.'))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -97,7 +100,7 @@ class ProductionCaseUnbuild(models.Model):
     def _check_production_case(self, values=None):
         production = self.env['mrp.production'].browse((values or {}).get('mo_id'))
         if has_production_case(self.sudo().mo_id | production):
-            raise UserError(_('Створіть розбирання з погодженого рішення щодо браку. Джерелом має бути карантин, а не придатні запаси.'))
+            raise UserError(_('Відкрийте «Розбирання» із завершеного виробництва. Джерелом має бути підтверджений брак із карантину.'))
 
     @api.model_create_multi
     def create(self, vals_list):
