@@ -333,8 +333,10 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         const display = makeDisplay();
         display.state.activeWorkcenter = 0;
         display.state.activeResModel = "mrp.production";
-        display._relevantRecords = [{ resId: 41 }];
-        display.model.root.records = [{ resId: 42 }];
+        // Native relational records always carry data, including the WO
+        // relation used by the existing priority-preserving selector.
+        display._relevantRecords = [{ resId: 41, data: { priority: "0", workorder_ids: { records: [] } } }];
+        display.model.root.records = [{ resId: 42, data: { priority: "0", workorder_ids: { records: [] } } }];
         display.model.root.config.qualityShopFloorPage = { key: display.shopFloorScope.key, ids: null };
         assert.deepEqual(display.relevantRecords.map((record) => record.resId), [42],
             "one counted MO must display its actual card rather than stale native demo placeholders");
