@@ -54,8 +54,12 @@ QUnit.module("mrp_vataga operator center transition", () => {
         const display = Object.create(MrpDisplay.prototype);
         let finishSelection;
         const calls = [];
+        // These are native computed getters, not assignable instance fields.
+        Object.defineProperties(display, {
+            productions: {value: []}, relevantRecords: {value: []},
+        });
         Object.assign(display, {
-            state: {activeWorkcenter: 106}, productions: [], relevantRecords: [],
+            state: {activeWorkcenter: 106},
             vatagaWorkcenterSelection: new Promise((resolve) => { finishSelection = resolve; }),
             orm: {call: async (model, method, args) => {
                 calls.push([model, method, args]);
