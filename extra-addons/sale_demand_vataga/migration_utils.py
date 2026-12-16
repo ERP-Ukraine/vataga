@@ -80,8 +80,8 @@ def prepare_relation(cr, kind, batch_size=10000, diagnostic=False):
                 SELECT DISTINCT t.line_id, a.id AS contract_id
                 FROM targets t JOIN account_analytic_account a ON a.id = t.account_id
             ), removed AS (
-                DELETE FROM {relation} r USING lines l
-                WHERE r.line_id = l.id AND NOT EXISTS (
+                DELETE FROM {relation} r
+                WHERE r.line_id > %s AND r.line_id <= %s AND NOT EXISTS (
                     SELECT 1 FROM expected e
                     WHERE e.line_id = r.line_id AND e.contract_id = r.contract_id
                 ) RETURNING 1
@@ -92,7 +92,7 @@ def prepare_relation(cr, kind, batch_size=10000, diagnostic=False):
             )
             SELECT (SELECT count(*) FROM expected),
                    (SELECT count(*) FROM added), (SELECT count(*) FROM removed)
-        """, (last_id, ids[-1]))
+        """, (last_id, ids[-1], last_id, ids[-1]))
         expected_count, inserted_count, deleted_count = cr.fetchone()
         pairs += expected_count
         inserted += inserted_count

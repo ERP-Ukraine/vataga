@@ -25,6 +25,8 @@ class Cursor:
             last, size = params
             self.rows = [(i,) for i in range(last + 1, min(last + size, self.total) + 1)]
         elif 'INSERT INTO' in query:
+            assert params[0:2] == params[2:4], 'cleanup must use the same bounded ID range'
+            assert 'WHERE r.line_id > %s AND r.line_id <= %s' in query
             self.rowcount = params[1] - params[0]
             self.rows = [(self.rowcount, 0 if self.existing else self.rowcount, 0)]
 
