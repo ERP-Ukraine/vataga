@@ -205,6 +205,7 @@ class TestDirectDefectOperations(TransactionCase):
         values, case = self._case()
         workorder = values[0].workorder_ids[:1].with_user(self.operator)
         action = workorder.button_scrap()
+        self.assertEqual(action['views'], [(False, 'form')])
         scrap = self.env['stock.scrap'].browse(action['res_id'])
         self.assertEqual(scrap.quality_production_case_id, case)
         self.assertEqual(workorder.button_scrap()['res_id'], scrap.id)

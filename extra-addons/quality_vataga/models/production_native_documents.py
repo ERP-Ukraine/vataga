@@ -646,7 +646,12 @@ class WorkorderNativeDefectNavigation(models.Model):
         if production.state == 'done' and production.sudo().quality_production_case_enabled:
             # The native WO menu does not call the MO method itself. Reuse its
             # existing quarantine/legacy routing, ACLs and quantity protection.
-            return production.button_scrap()
+            action = production.button_scrap()
+            if action.get('type') == 'ir.actions.act_window':
+                # Native MrpMenuDialog invokes doAction on this dictionary,
+                # without the object-button controller's action cleanup.
+                action.setdefault('views', [(False, mode) for mode in action.get('view_mode', 'form').split(',')])
+            return action
         return super().button_scrap()
 
 
