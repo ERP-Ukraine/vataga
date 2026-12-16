@@ -16,6 +16,7 @@ extra-addons/approvals_purchase_vataga/docs/PURCHASE_MANAGER_ACCESS_17_0_1_0_12_
 extra-addons/approvals_purchase_vataga/docs/SAFE_EVAL_DIAGNOSTIC_RU.md
 extra-addons/approvals_purchase_vataga/docs/STUDIO_INTEGRATION_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_10_RU.md
+extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_13_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_4_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_6_RU.md

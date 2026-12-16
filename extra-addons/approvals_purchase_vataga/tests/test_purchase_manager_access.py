@@ -215,13 +215,20 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         empty.with_user(self.approval_admin).unlink()
         self.assertTrue(request.product_line_ids)
 
-    def test_admin_one2many_delete_unlink_and_clear_do_not_unlock_edits(self):
+    def test_admin_one2many_delete_keeps_detach_and_clear_restrictions(self):
         for command in ((2,), (3,), (5,)):
             request = self.approved().with_user(self.approval_admin)
             line = request.product_line_ids
             payload = [(command[0], line.id, 0)] if command[0] != 5 else [(5, 0, 0)]
-            request.write({'product_line_ids': payload})
-            self.assertFalse(line.exists())
+            if command[0] == 2:
+                request.write({'product_line_ids': payload})
+                self.assertFalse(line.exists())
+            else:
+                # Native detach/clear sets the parent FK to False; preserve
+                # the existing anti-transfer policy rather than leave orphans.
+                with self.assertRaises(UserError):
+                    request.write({'product_line_ids': payload})
+                self.assertTrue(line.exists())
             self.assertTrue(self.product.exists())
             self.assertEqual(request.request_status, 'approved')
             with self.assertRaises(UserError): request.unlink()
