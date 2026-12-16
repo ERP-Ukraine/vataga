@@ -63,7 +63,18 @@ patch(MrpDisplay.prototype, {
         // and all connected employees and their timers across center switches.
         this.useEmployee.popupAddEmployee = () => this.openWorkcenterOperators();
     },
-    openWorkcenterOperators() {
+    selectWorkcenter(...args) {
+        // Native selection awaits validation and employee-session refresh
+        // before changing activeWorkcenter. A fast Add/scan must not capture
+        // the previous center while that native operation is still pending.
+        const selection = Promise.resolve(super.selectWorkcenter(...args));
+        this.vatagaWorkcenterSelection = selection;
+        return selection.finally(() => {
+            if (this.vatagaWorkcenterSelection === selection) this.vatagaWorkcenterSelection = null;
+        });
+    },
+    async openWorkcenterOperators() {
+        await this.vatagaWorkcenterSelection;
         const workcenterId = Number(this.state.activeWorkcenter);
         if (workcenterId <= 0) {
             this.notification.add(_t("Спочатку виберіть конкретний робочий центр."), { type: "warning" });
@@ -90,6 +101,7 @@ patch(MrpDisplay.prototype, {
             || this.relevantRecords.some((wo) => wo.resModel === "mrp.workorder" && wo.data.barcode === barcode)) {
             return super._onBarcodeScanned(barcode);
         }
+        await this.vatagaWorkcenterSelection;
         const center = Number(this.state.activeWorkcenter);
         if (center <= 0) return;
         const employeeId = await this.orm.call("mrp.workcenter", "get_employee_barcode", [center, barcode]);
