@@ -41,6 +41,26 @@ class TestVendorStorno(AccountTestInvoicingCommon):
     def _payable_lines(self, move):
         return move.line_ids.filtered(lambda line: line.account_id.account_type == 'liability_payable')
 
+    def test_reversal_keeps_line_distribution_instead_of_header(self):
+        plan = self.env.ref('analytic_vataga.account_analytic_plan_seller_contract')
+        contracts = self.env['account.analytic.account'].create([
+            {'name': 'Storno allocation A', 'plan_id': plan.id},
+            {'name': 'Storno allocation B', 'plan_id': plan.id},
+        ])
+        bill = self._vendor_move(seller_contract_id=contracts[0].id)
+        distribution = {str(contracts[0].id): 50, str(contracts[1].id): 50}
+        bill.invoice_line_ids.analytic_distribution = distribution
+        bill.action_post()
+        wizard = self.env['account.move.reversal'].with_context(
+            active_model='account.move', active_ids=bill.ids,
+        ).create({'journal_id': bill.journal_id.id})
+        wizard.refund_moves()
+        refund = wizard.new_move_ids
+        self.assertEqual(refund.reversed_entry_id, bill)
+        self.assertEqual(refund.invoice_line_ids.analytic_distribution, distribution)
+        refund.action_post()
+        self.assertEqual(refund.invoice_line_ids.analytic_distribution, distribution)
+
     def _register_payment(self, move):
         return self.env['account.payment.register'].with_context(
             active_model='account.move', active_ids=move.ids,

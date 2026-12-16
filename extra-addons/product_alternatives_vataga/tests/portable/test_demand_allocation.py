@@ -261,8 +261,49 @@ class TestAllocation(unittest.TestCase):
                     strings = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
                     self.assertFalse(any('seller_move_line_ids' in s or 'seller_purchase_line_ids' in s for s in strings))
 
+    def test_reversal_create_preserves_split_and_normal_header_initialization(self):
+        class Lines(Records):
+            def filtered(self, predicate):
+                return Lines(super().filtered(predicate))
+
+            def _compute_analytic_distribution(self):
+                for record in self:
+                    record.analytic_distribution = {'1': 100}
+
+        class Moves(Records):
+            def filtered(self, predicate):
+                return Moves(super().filtered(predicate))
+
+            @property
+            def invoice_line_ids(self):
+                return Lines(line for move in self for line in move.invoice_line_ids)
+
+        class Base:
+            def create(self, vals_list):
+                return self.moves
+
+        tree = ast.parse((ROOT / 'account_vataga/models/account_move.py').read_text(encoding='utf-8'))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'AccountMove')
+        create = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'create')
+        create.decorator_list = []
+        cls.bases = [ast.Name(id='Base', ctx=ast.Load())]
+        cls.body = [create]
+        scope = {'Base': Base}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])), 'account_move.py', 'exec'), scope)
+        model = scope['AccountMove']()
+        split = {'1,91': 50, '2,91': 50}
+        reversed_line = NS(display_type='product', analytic_distribution=split.copy())
+        regular_line = NS(display_type='product', analytic_distribution={})
+        model.moves = Moves([
+            NS(_has_analytic_header=lambda: True, reversed_entry_id=True, invoice_line_ids=Lines([reversed_line])),
+            NS(_has_analytic_header=lambda: True, reversed_entry_id=False, invoice_line_ids=Lines([regular_line])),
+        ])
+        model.create([{}, {}])
+        self.assertEqual(reversed_line.analytic_distribution, split)
+        self.assertEqual(regular_line.analytic_distribution, {'1': 100})
+
     def test_all_changed_python_parses(self):
-        for module in ['sale_demand_vataga', 'purchase_demand_vataga', 'product_alternatives_vataga']:
+        for module in ['sale_demand_vataga', 'purchase_demand_vataga', 'product_alternatives_vataga', 'account_vataga']:
             for path in (ROOT / module).rglob('*.py'):
                 ast.parse(path.read_text(encoding='utf-8'), str(path))
 
