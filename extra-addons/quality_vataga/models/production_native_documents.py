@@ -35,8 +35,18 @@ class NativeDefectDocuments(models.Model):
                  'production_c_repair_ids.state', 'production_c_repair_ids.product_qty', 'production_c_repair_ids.quality_c_unit_id')
     def _compute_native_permissions(self):
         for case in self:
-            for kind, allowed in case._native_permissions().items():
-                case['quality_native_can_' + kind] = allowed and case._native_has_available_defect()
+            permissions = case._native_permissions()
+            available = case._native_has_available_defect() if any(permissions.values()) else False
+            documents = case.sudo()
+            pending = {
+                'scrap': documents.quality_native_scrap_ids.filtered(lambda row: row.state == 'draft'),
+                'unbuild': documents.quality_unbuild_ids.filtered(lambda row: row.state == 'draft'),
+                'repair': documents.production_c_repair_ids.filtered(lambda row: row.state not in ('done', 'cancel')),
+            }
+            for kind, allowed in permissions.items():
+                # Reopen the existing native document which owns the claim.
+                # Other operations cannot reuse its quantity or physical IDs.
+                case['quality_native_can_' + kind] = bool(allowed and (available or pending[kind]))
 
     def _native_operations(self):
         self.ensure_one()

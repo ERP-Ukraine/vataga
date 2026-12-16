@@ -15,13 +15,13 @@
                     <button name="action_open_native_unbuild" type="object" string="Розбирання" invisible="not quality_native_can_unbuild" class="btn-secondary"/>
                     <button name="action_open_native_repair" type="object" string="Ремонт" invisible="not quality_native_can_repair" class="btn-secondary"/>
                     <field name="production_native_progress" readonly="1" colspan="2"/>
-                    <field name="quality_native_scrap_ids" readonly="1" nolabel="1" colspan="2" groups="stock.group_stock_user">
+                    <field name="quality_native_scrap_ids" readonly="1" nolabel="1" colspan="2" invisible="not quality_native_scrap_ids" groups="stock.group_stock_user">
                         <tree create="0" delete="0"><field name="name"/><field name="product_id"/><field name="lot_id"/><field name="scrap_qty"/><field name="state"/></tree>
                     </field>
-                    <field name="quality_unbuild_ids" readonly="1" nolabel="1" colspan="2" groups="mrp.group_mrp_user">
+                    <field name="quality_unbuild_ids" readonly="1" nolabel="1" colspan="2" invisible="not quality_unbuild_ids" groups="mrp.group_mrp_user">
                         <tree create="0" delete="0"><field name="name"/><field name="product_qty"/><field name="state"/></tree>
                     </field>
-                    <field name="production_c_repair_ids" readonly="1" nolabel="1" colspan="2" groups="stock.group_stock_user">
+                    <field name="production_c_repair_ids" readonly="1" nolabel="1" colspan="2" invisible="not production_c_repair_ids" groups="stock.group_stock_user">
                         <tree create="0" delete="0"><field name="name"/><field name="quality_c_unit_id"/><field name="state"/><field name="quality_c_check_id"/></tree>
                     </field>
                 </group>

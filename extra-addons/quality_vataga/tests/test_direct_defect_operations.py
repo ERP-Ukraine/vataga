@@ -47,6 +47,11 @@ class TestDirectDefectOperations(TransactionCase):
         self.assertFalse(scrap.quality_native_decision_id)
         self.assertEqual(scrap.scrap_qty, 2)
         self.assertFalse(scrap.move_ids)
+        case.invalidate_recordset()
+        self.assertTrue(case.quality_native_can_scrap, 'Reopen the existing draft claiming all bad stock')
+        self.assertFalse(case.quality_native_can_unbuild)
+        self.assertFalse(case.quality_native_can_repair)
+        self.assertEqual(case.action_open_native_scrap()['res_id'], scrap.id)
         scrap.action_validate()
         before = scrap.move_ids.ids
         scrap.action_validate()
