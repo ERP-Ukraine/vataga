@@ -90,11 +90,16 @@
             </xpath>
             <xpath expr="//tree" position="inside">
                 <field name="vataga_can_resolve" column_invisible="True"/>
+                <field name="vataga_can_delete_line" column_invisible="True"/>
                 <field name="vataga_filled_after_approval" column_invisible="parent.approval_type != 'purchase'" optional="hide"/>
                 <field name="vataga_product_created_from_request" column_invisible="parent.approval_type != 'purchase'" optional="hide"/>
                 <button name="action_vataga_resolve" type="object" string="Створити товар" icon="fa-pencil-square-o"
                         groups="purchase.group_purchase_user" invisible="not vataga_can_resolve"
                         column_invisible="parent.approval_type != 'purchase'"/>
+                <button name="action_vataga_delete_line" type="object" string="Видалити позицію" icon="fa-trash-o"
+                        groups="approvals.group_approval_manager" invisible="not vataga_can_delete_line"
+                        column_invisible="parent.approval_type != 'purchase' or not parent.vataga_lines_locked"
+                        confirm="Видалити цю товарну позицію із заявки? Товар у довіднику буде збережено."/>
             </xpath>
         </field>
     </record>
@@ -108,6 +113,7 @@
                 <field name="vataga_product_url"/>
                 <field name="vataga_approval_type"/>
                 <field name="vataga_can_resolve"/>
+                <field name="vataga_can_delete_line"/>
             </xpath>
             <xpath expr="//t[@t-name='kanban-box']/div" position="inside">
                 <div t-if="record.vataga_approval_type.raw_value == 'purchase'">
@@ -116,6 +122,11 @@
                     <button name="action_vataga_resolve" type="object" class="btn btn-link"
                             t-if="record.vataga_can_resolve.raw_value" groups="purchase.group_purchase_user">
                         Створити товар
+                    </button>
+                    <button name="action_vataga_delete_line" type="object" class="btn btn-link"
+                            t-if="record.vataga_can_delete_line.raw_value" groups="approvals.group_approval_manager"
+                            confirm="Видалити цю товарну позицію із заявки? Товар у довіднику буде збережено.">
+                        Видалити позицію
                     </button>
                 </div>
             </xpath>

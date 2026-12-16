@@ -117,18 +117,17 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         request.action_approve()
         self.assertEqual(request.request_status, 'approved')
 
-    def test_admin_parent_delete_does_not_allow_direct_locked_line_unlink(self):
+    def test_admin_line_deletion_preserves_whole_request_deletion(self):
         request = self.new_request()
         request.action_confirm()
         request = request.with_user(self.approval_admin)
         request.action_cancel()
         request.action_draft()
-        with self.assertRaises(UserError):
-            request.product_line_ids.unlink()
-        with self.assertRaises(UserError):
-            request.product_line_ids.with_context(
+        with self.assertRaises((UserError, AccessError)):
+            request.product_line_ids.with_user(self.operator).with_context(
                 _vataga_request_delete=True, _vataga_delete_parent_ids=request.ids).unlink()
         lines = request.product_line_ids
+        lines.unlink()
         request.unlink()
         self.assertFalse(lines.exists())
 
@@ -187,3 +186,78 @@ class TestPurchaseManagerAccess(PurchaseApprovalCase):
         registry = self.env['approval.product.line'].with_user(self.operator).with_context(
             vataga_purchase_registry=True, allowed_company_ids=self.operator.company_ids.ids)
         self.assertFalse(registry.search([('approval_request_id', '=', request.id)]))
+
+    def test_admin_deletes_filled_and_missing_lines_in_every_approval_state(self):
+        for state in ('new', 'pending', 'approved', 'refused', 'cancel', 'returned'):
+            request = self.new_request()
+            request.write({'product_line_ids': [Command.create(self.line_values(missing=True))]})
+            if state != 'new': request.action_confirm()
+            if state in ('approved', 'returned'): request.with_user(self.approval_admin).action_approve()
+            if state == 'refused': request.with_user(self.approval_admin).action_refuse()
+            if state in ('cancel', 'returned'): request.with_user(self.approval_admin).action_cancel()
+            if state == 'returned': request.with_user(self.approval_admin).action_draft()
+            status = request.request_status
+            lines = request.product_line_ids.with_user(self.approval_admin)
+            self.assertTrue(all(lines.mapped('vataga_can_delete_line')))
+            self.assertEqual(lines[0].action_vataga_delete_line(), {'type': 'ir.actions.client', 'tag': 'reload'})
+            self.assertTrue(self.product.exists())
+            lines[1:].unlink()
+            self.assertFalse(request.product_line_ids)
+            self.assertEqual(request.request_status, status)
+            self.assertTrue(request.exists())
+            self.assertFalse(request.vataga_can_create_rfq)
+
+    def test_admin_deletes_empty_draft_line_without_product(self):
+        request = self.new_request()
+        request.write({'product_line_ids': [Command.create({'quantity': 0})]})
+        empty = request.product_line_ids.filtered(lambda l: not l.product_id)
+        self.assertTrue(empty.with_user(self.approval_admin).vataga_can_delete_line)
+        empty.with_user(self.approval_admin).unlink()
+        self.assertTrue(request.product_line_ids)
+
+    def test_admin_one2many_delete_keeps_detach_and_clear_restrictions(self):
+        for command in ((2,), (3,), (5,)):
+            request = self.approved().with_user(self.approval_admin)
+            line = request.product_line_ids
+            payload = [(command[0], line.id, 0)] if command[0] != 5 else [(5, 0, 0)]
+            if command[0] == 2:
+                request.write({'product_line_ids': payload})
+                self.assertFalse(line.exists())
+            else:
+                # Native detach/clear sets the parent FK to False; preserve
+                # the existing anti-transfer policy rather than leave orphans.
+                with self.assertRaises(UserError):
+                    request.write({'product_line_ids': payload})
+                self.assertTrue(line.exists())
+            self.assertTrue(self.product.exists())
+            self.assertEqual(request.request_status, 'approved')
+            with self.assertRaises(UserError): request.unlink()
+
+    def test_rfq_history_protects_all_lines_and_atomic_mixed_unlink(self):
+        clean = self.approved()
+        processed = self.approved()
+        self.add_vendor()
+        processed.with_user(self.operator).action_create_purchase_orders()
+        lines = (clean.product_line_ids | processed.product_line_ids).with_user(self.approval_admin)
+        with self.assertRaises(UserError): lines.unlink()
+        self.assertTrue(clean.product_line_ids.exists())
+        self.assertFalse(processed.product_line_ids.with_user(self.approval_admin).vataga_can_delete_line)
+        with self.assertRaises(UserError): processed.product_line_ids.with_user(self.approval_admin).action_vataga_delete_line()
+
+    def test_historical_native_rfq_link_without_new_audit_marker_protects_lines(self):
+        from ..internal import INTERNAL
+        request = self.approved()
+        self.add_vendor()
+        request.with_user(self.operator).action_create_purchase_orders()
+        # Isolated EE fixture only: simulate records predating our audit fields.
+        request.with_context(_vataga_internal=INTERNAL).write({'vataga_rfq_created': False,
+            'vataga_rfq_created_at': False, 'vataga_rfq_created_by_id': False})
+        self.assertTrue(request.product_line_ids.purchase_order_line_id)
+        with self.assertRaises(UserError): request.product_line_ids.with_user(self.approval_admin).unlink()
+
+    def test_purchase_manager_cannot_use_admin_line_action_or_remove_approved_line(self):
+        request = self.approved().with_user(self.operator)
+        self.assertFalse(request.product_line_ids.vataga_can_delete_line)
+        with self.assertRaises(AccessError): request.product_line_ids.action_vataga_delete_line()
+        with self.assertRaises((AccessError, UserError)): request.product_line_ids.unlink()
+        with self.assertRaises((AccessError, UserError)): request.write({'product_line_ids': [(5, 0, 0)]})
