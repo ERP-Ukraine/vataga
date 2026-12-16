@@ -31,11 +31,17 @@ class DemandAllocationMixin(models.AbstractModel):
 
     def _compute_demand_contract_ids(self):
         Account = self.env['account.analytic.account']
+        shares_by_line = {line.id: line._get_demand_contract_shares() for line in self}
+        # One existence query per ORM batch, rather than one per accounting line.
+        valid_ids = set(Account.browse({
+            account_id for shares in shares_by_line.values()
+            for account_id, share in shares.items() if share
+        }).exists().ids)
         for line in self:
-            shares = line._get_demand_contract_shares()
+            shares = shares_by_line[line.id]
             line.demand_contract_ids = Account.browse([
-                account_id for account_id, share in shares.items() if share
-            ]).exists()
+                account_id for account_id, share in shares.items() if share and account_id in valid_ids
+            ])
 
 
 class AccountMoveLine(models.Model):

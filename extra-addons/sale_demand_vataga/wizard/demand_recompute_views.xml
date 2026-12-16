@@ -6,6 +6,7 @@
         <field name="arch" type="xml">
             <form string="Перерахунок забезпечення попиту">
                 <p>Спочатку виконайте перевірку без збереження. Застосування оновлює лише показники забезпечення існуючих рядків. Для наступної групи використайте ID з next_first_id. Починайте з 25 рядків.</p>
+                <p>Перевірка холодного оновлення читає всі рядки проводок і закупівель та заповнює лише тимчасові таблиці зв'язків. Показники звіту й реальні зв'язки не перераховуються.</p>
                 <group>
                     <field name="before_date"/>
                     <field name="first_id"/>
@@ -17,6 +18,7 @@
                 <field name="result" nolabel="1"/>
                 <footer>
                     <button name="action_preview" type="object" string="Перевірити без збереження" class="btn-primary"/>
+                    <button name="action_upgrade_probe" type="object" string="Перевірити холодне оновлення"/>
                     <button name="action_apply" type="object" string="Застосувати перерахунок"
                         invisible="not preview_signature"
                         confirm="Оновити показники забезпечення перевірених рядків? Операція буде зафіксована після успішної перевірки цілісності."/>

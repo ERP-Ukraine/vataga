@@ -6,6 +6,8 @@ import time
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError
 
+from ..migration_utils import prepare_relation, RELATIONS
+
 
 class DemandRecomputeWizard(models.TransientModel):
     _name = 'demand.recompute.wizard'
@@ -176,3 +178,73 @@ class DemandRecomputeWizard(models.TransientModel):
 
     def action_apply(self):
         return self._run(apply=True)
+
+    def action_upgrade_probe(self):
+        """Exercise a cold relation backfill on staging-sized real source data.
+
+        New TEMP tables disappear at the end of this request. Existing M2Ms,
+        source documents and report metrics are never written by this probe.
+        """
+        self._check_operator()
+        rows = self._selected_rows()
+        if not rows:
+            raise UserError(_('No existing report rows match these settings.'))
+        total_start = time.perf_counter()
+        scope = self._source_scope(rows)
+        before = self._snapshot(rows, scope)
+        result = {'mode': 'COLD_UPGRADE_TEMP_TABLES_ONLY', 'relations': {}}
+        with self.env.cr.savepoint():
+            for kind, (relation, source, parent, parent_field) in RELATIONS.items():
+                model_name = source.replace('_', '.')
+                if 'demand_contract_ids' not in self.env[model_name]._fields:
+                    result['relations'][kind] = {'skipped': 'demand extension not installed'}
+                    continue
+                # purchase_order_line/account_move_line correspond exactly to
+                # these Odoo model names; no user-supplied model/table is used.
+                data = prepare_relation(self.env.cr, kind, diagnostic=True)
+                probe = data['relation']
+                self.env.cr.execute(f"""
+                    SELECT count(*) FROM (
+                        (SELECT line_id, contract_id FROM {probe}
+                         EXCEPT SELECT line_id, contract_id FROM {relation})
+                        UNION ALL
+                        (SELECT line_id, contract_id FROM {relation}
+                         EXCEPT SELECT line_id, contract_id FROM {probe})
+                    ) differences
+                """)
+                data['pairs_different_from_current_stored_field'] = self.env.cr.fetchone()[0]
+                self.env.cr.execute(f"""
+                    (SELECT DISTINCT line_id FROM {probe} ORDER BY line_id LIMIT 100)
+                    UNION (SELECT DISTINCT line_id FROM {probe} ORDER BY line_id DESC LIMIT 100)
+                """)
+                sample_ids = [item[0] for item in self.env.cr.fetchall()]
+                self.env.cr.execute(f'SELECT line_id, contract_id FROM {probe} WHERE line_id = ANY(%s)', (sample_ids,))
+                sql_pairs = set(self.env.cr.fetchall())
+                expected_pairs = set()
+                lines = self.env[model_name].browse(sample_ids)
+                shares_by_line = {line.id: line._get_demand_contract_shares() for line in lines}
+                account_ids = {identifier for shares in shares_by_line.values()
+                               for identifier, share in shares.items() if share}
+                valid_ids = set(self.env['account.analytic.account'].browse(account_ids).exists().ids)
+                for line_id, shares in shares_by_line.items():
+                    expected_pairs.update((line_id, identifier) for identifier, share in shares.items()
+                                          if share and identifier in valid_ids)
+                data['sample_rows_compared_to_python'] = len(sample_ids)
+                data['sample_pairs_equal_python'] = sql_pairs == expected_pairs
+                if sql_pairs != expected_pairs:
+                    raise UserError(_('Cold-upgrade SQL differs from the allocation calculation.'))
+                result['relations'][kind] = data
+            after = self._snapshot(rows, scope)
+            if before != after:
+                raise UserError(_('The probe detected changes to report/source data. No probe changes were saved.'))
+        self.env.cr.execute("""SELECT name, latest_version, state FROM ir_module_module
+            WHERE name IN ('sale_demand_vataga', 'purchase_demand_vataga',
+                           'product_alternatives_vataga', 'account_vataga') ORDER BY name""")
+        result['database_module_versions'] = self.env.cr.dictfetchall()
+        result['report_and_sources_unchanged'] = before == after
+        result['report_identity_and_demand'] = before['report_identity_and_demand']
+        result['total_elapsed_ms'] = round((time.perf_counter() - total_start) * 1000, 3)
+        self.write({'result': json.dumps(result, ensure_ascii=False, indent=2),
+                    'preview_signature': False})
+        return {'type': 'ir.actions.act_window', 'res_model': self._name,
+                'res_id': self.id, 'view_mode': 'form', 'target': 'new'}
