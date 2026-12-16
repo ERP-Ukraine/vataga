@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="warehouse_form_transit" model="ir.ui.view">
+        <field name="name">stock.warehouse.transit</field>
+        <field name="model">stock.warehouse</field>
+        <field name="inherit_id" ref="stock.view_warehouse"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="before">
+                <group string="Транзит" groups="stock.group_stock_manager">
+                    <field name="transit_out"/><field name="transit_in"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="picking_form_transit" model="ir.ui.view">
+        <field name="name">stock.picking.transit</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="transit_required" invisible="1"/>
+                <field name="transit_sent_at" invisible="1"/>
+                <field name="transit_can_send" invisible="1"/>
+                <field name="transit_can_receive" invisible="1"/>
+                <button name="action_send_transit" string="Відправити в транзит" type="object" class="oe_highlight" invisible="not transit_can_send"/>
+                <button name="action_receive_transit" string="Підтвердити отримання" type="object" class="oe_highlight" invisible="not transit_can_receive"/>
+                <field name="state" widget="statusbar" statusbar_visible="draft,confirmed,assigned,transit,done" invisible="not transit_required"/>
+            </xpath>
+            <xpath expr="(//button[@name='button_validate'])[1]" position="attributes">
+                <attribute name="invisible" add="transit_required" separator=" or "/>
+            </xpath>
+            <xpath expr="(//button[@name='button_validate'])[2]" position="attributes">
+                <attribute name="invisible" add="transit_required" separator=" or "/>
+            </xpath>
+            <xpath expr="(//header/field[@name='state'])[1]" position="attributes">
+                <attribute name="invisible" add="transit_required" separator=" or "/>
+            </xpath>
+            <xpath expr="(//header/field[@name='state'])[2]" position="attributes">
+                <attribute name="invisible" add="transit_required" separator=" or "/>
+            </xpath>
+            <xpath expr="//notebook/page[1]" position="before">
+                <page string="Транзит" name="vataga_transit" invisible="not transit_sent_at">
+                    <div class="alert alert-info" role="alert" invisible="state != 'transit'">
+                        Товар залишається в резерві на складі відправлення до підтвердження отримання.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="not transit_can_receive">
+                        Перевірте товари та зазначте фактично отриману кількість у кожному рядку. Потім натисніть «Підтвердити отримання».
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'transit' or transit_can_receive">
+                        Отримання підтверджує відповідальний менеджер складу-отримувача або адміністратор складу. Відправник без прав адміністратора не може підтвердити власне отримання.
+                    </div>
+                    <group><group><field name="transit_sender_id"/><field name="transit_sent_at"/><field name="transit_source_id"/></group>
+                    <group><field name="transit_receiver_id"/><field name="transit_received_at"/><field name="transit_destination_id"/></group></group>
+                    <field name="move_line_ids" readonly="not transit_can_receive">
+                        <tree create="0" delete="0" editable="bottom">
+                            <field name="product_id" readonly="1"/><field name="lot_id" readonly="1"/>
+                            <field name="product_uom_id" readonly="1"/><field name="transit_sent_qty"/>
+                            <field name="transit_received_qty"/>
+                        </tree>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+    <record id="picking_search_transit" model="ir.ui.view">
+        <field name="name">stock.picking.search.transit</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_internal_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='available']" position="after">
+                <filter name="vataga_transit" string="В транзиті" domain="[('state', '=', 'transit')]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
