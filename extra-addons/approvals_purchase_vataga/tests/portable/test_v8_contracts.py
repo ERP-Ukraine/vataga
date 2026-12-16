@@ -24,6 +24,8 @@ class TestV8Contracts(unittest.TestCase):
                 return Records(record for record in self if predicate(record))
             def _vataga_lock(self):
                 pass
+            def _vataga_check_workflow_access(self):
+                pass
             def _vataga_validate_subject(self):
                 return request_module.ApprovalRequest._vataga_validate_subject(self)
         records = Records([SimpleNamespace(approval_type='purchase', request_status='new',

@@ -12,6 +12,7 @@ extra-addons/approvals_purchase_vataga/docs/FINAL_STUDIO_COMPATIBILITY_17_0_1_0_
 extra-addons/approvals_purchase_vataga/docs/FOLLOWUP_ACCEPTANCE_RU.md
 extra-addons/approvals_purchase_vataga/docs/IMPLEMENTATION_REPORT_RU.md
 extra-addons/approvals_purchase_vataga/docs/PRODUCTION_FIRST_INSTALL_CHECKLIST_RU.md
+extra-addons/approvals_purchase_vataga/docs/PURCHASE_MANAGER_ACCESS_17_0_1_0_12_RU.md
 extra-addons/approvals_purchase_vataga/docs/SAFE_EVAL_DIAGNOSTIC_RU.md
 extra-addons/approvals_purchase_vataga/docs/STUDIO_INTEGRATION_17_0_1_0_5_RU.md
 extra-addons/approvals_purchase_vataga/docs/UAT_17_0_1_0_10_RU.md
@@ -103,6 +104,7 @@ extra-addons/approvals_purchase_vataga/scripts/test_registry_purchase_links_sql.
 extra-addons/approvals_purchase_vataga/scripts/test_rfq_rpc_concurrency.py
 extra-addons/approvals_purchase_vataga/scripts/validate_local.py
 extra-addons/approvals_purchase_vataga/security/ir.model.access.csv
+extra-addons/approvals_purchase_vataga/security/purchase_manager_rules.xml
 extra-addons/approvals_purchase_vataga/static/src/calendar_date_field.js
 extra-addons/approvals_purchase_vataga/static/src/product_editor.js
 extra-addons/approvals_purchase_vataga/static/src/purchase_approval.js
@@ -110,6 +112,7 @@ extra-addons/approvals_purchase_vataga/static/src/purchase_approval.xml
 extra-addons/approvals_purchase_vataga/static/src/registry.scss
 extra-addons/approvals_purchase_vataga/static/src/registry_cells.js
 extra-addons/approvals_purchase_vataga/static/src/registry_cells.xml
+extra-addons/approvals_purchase_vataga/static/src/request_access.js
 extra-addons/approvals_purchase_vataga/static/src/url_field.js
 extra-addons/approvals_purchase_vataga/static/src/url_policy.js
 extra-addons/approvals_purchase_vataga/static/tests/readonly_resolve_tests.js
@@ -126,6 +129,7 @@ extra-addons/approvals_purchase_vataga/tests/portable/test_odoo_contracts.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_policy.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_production_studio_xml.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_purchase_links.py
+extra-addons/approvals_purchase_vataga/tests/portable/test_purchase_manager_access.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_registry_layout.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_rfq_projection.py
 extra-addons/approvals_purchase_vataga/tests/portable/test_studio_fields.py
@@ -137,6 +141,7 @@ extra-addons/approvals_purchase_vataga/tests/portable/test_workflow_bridge.py
 extra-addons/approvals_purchase_vataga/tests/test_production_studio.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_approval.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_links.py
+extra-addons/approvals_purchase_vataga/tests/test_purchase_manager_access.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_registry.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_rfq.py
 extra-addons/approvals_purchase_vataga/tests/test_purchase_rpc.py

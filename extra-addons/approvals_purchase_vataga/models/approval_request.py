@@ -2,7 +2,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import SQL
 
-from ..internal import INTERNAL, RFQ, WORKFLOW, clean_defaults, public_result, refreshable_fields
+from ..internal import INTERNAL, RFQ, WORKFLOW, REQUEST_DELETE, clean_defaults, public_result, refreshable_fields
 from ..policy import line_errors
 from ..studio_fields import EMPLOYEE_FIELDS, employee_form_arch, validate_employee_fields
 from ..project_contract import PROJECT_FIELD, project_spec
@@ -45,8 +45,14 @@ class ApprovalRequest(models.Model):
     vataga_rfq_block_reason = fields.Char(string='Готовність до закупівлі', compute='_compute_vataga_rfq')
     vataga_lines_locked = fields.Boolean(compute='_compute_vataga_lines_locked')
     vataga_project_supported = fields.Boolean(compute='_compute_vataga_project_supported')
+    vataga_purchase_operator_only = fields.Boolean(
+        compute='_compute_vataga_purchase_operator_only', compute_sudo=False)
+    vataga_purchase_terms_readonly = fields.Boolean(
+        compute='_compute_vataga_purchase_operator_only', compute_sudo=False)
+    vataga_can_delete = fields.Boolean(compute='_compute_vataga_can_delete', compute_sudo=False)
     vataga_project_account_id = fields.Many2one(
-        'account.analytic.account', string='Проект', groups='analytic.group_analytic_accounting',
+        'account.analytic.account', string='Проект',
+        groups='analytic.group_analytic_accounting,purchase.group_purchase_manager',
         domain=lambda self: (project_spec(self.env) or {}).get('domain', [('id', '=', False)]))
 
     def _compute_vataga_project_supported(self):
@@ -58,7 +64,8 @@ class ApprovalRequest(models.Model):
     def _vataga_validate_project(self, project_id, company):
         if not project_id:
             return False
-        if not self.env.user.has_group('analytic.group_analytic_accounting'):
+        if not (self.env.user.has_group('analytic.group_analytic_accounting')
+                or self.env.user.has_group('purchase.group_purchase_manager')):
             raise AccessError(_('Недостатньо прав для вибору проекту.'))
         spec = project_spec(self.env)
         if not spec:
@@ -75,7 +82,8 @@ class ApprovalRequest(models.Model):
     def _vataga_project_for_purchase(self, company=None):
         self.ensure_one()
         self._vataga_check_access()
-        if self.env.user.has_group('analytic.group_analytic_accounting'):
+        if (self.env.user.has_group('analytic.group_analytic_accounting')
+                or self.env.user.has_group('purchase.group_purchase_manager')):
             return self._vataga_validate_project(self.vataga_project_account_id.id, company or self.company_id)
         # Denial only: never return a protected project ID/name, or silently
         # discard a project selected by an authorized author. No elevated read.
@@ -85,6 +93,88 @@ class ApprovalRequest(models.Model):
         if self.env.cr.fetchone()[0]:
             raise AccessError(_('Недостатньо прав для перенесення проекту заявки.'))
         return False
+
+    @api.depends('approval_type', 'request_owner_id', 'approver_ids.user_id',
+                 'category_id.manager_approval', 'vataga_lines_locked')
+    @api.depends_context('uid', 'allowed_company_ids')
+    def _compute_vataga_purchase_operator_only(self):
+        """Purchase processing is independent of native approval authority.
+
+        Preserve native actors (owner, assigned approver, configured manager)
+        and native Approvals roles. This is only an extra denial for the new
+        purchasing access; every workflow still calls the complete native MRO.
+        """
+        buyer = (not self.env.su
+                 and self.env.user.has_group('purchase.group_purchase_manager')
+                 and not self.env.user.has_group('approvals.group_approval_user')
+                 and not self.env.user.has_group('approvals.group_approval_manager'))
+        candidates = self.filtered(lambda r: buyer and r.approval_type == 'purchase')
+        actors = [('request_owner_id', '=', self.env.uid), ('approver_ids.user_id', '=', self.env.uid)]
+        # Same configured-manager branch as the installed native Approvals
+        # rule. Searching the relation avoids reading private employee data.
+        if 'parent_id' in self.env['res.users']._fields:
+            domain = ['|', '|', *actors, '&',
+                      ('category_id.manager_approval', 'in', ['approver', 'required']),
+                      ('request_owner_id.parent_id.user_id', '=', self.env.uid)]
+        else:
+            domain = ['|', *actors]
+        persisted = candidates.filtered(lambda r: isinstance(r.id, int))
+        native_actors = self.search([('id', 'in', persisted.ids)] + domain) if persisted else self.browse()
+        actor_ids = set(native_actors.ids)
+        for request in self:
+            request.vataga_purchase_operator_only = bool(
+                request in candidates and request.request_owner_id.id != self.env.uid
+                and request.id not in actor_ids)
+            request.vataga_purchase_terms_readonly = bool(
+                request.vataga_purchase_operator_only
+                or (not self.env.su and request.approval_type == 'purchase'
+                    and self.env.user.has_group('purchase.group_purchase_manager')
+                    and not self.env.user.has_group('approvals.group_approval_manager')
+                    and request.vataga_lines_locked))
+
+    def _vataga_check_workflow_access(self):
+        purchases = self.filtered(lambda r: r.approval_type == 'purchase')
+        purchases._vataga_check_access()
+        if any(r.vataga_purchase_operator_only for r in purchases):
+            raise AccessError(_('Права закупщика дозволяють обробку закупки, але не зміну погодження.'))
+
+    def _vataga_has_purchase_history(self):
+        self.ensure_one()
+        if self._vataga_is_processed():
+            return True
+        # Boolean denial evidence only, including a surviving special-copy
+        # relation. An Approvals admin need not have PO read rights to be
+        # prevented from deleting an already procured request. No PO disclosure.
+        self.flush_recordset(['vataga_origin_purchase_order_ids'])
+        self.env.cr.execute(SQL('SELECT EXISTS (SELECT 1 FROM vataga_po_approval_rel '
+                                'WHERE request_id = %s)', self.id))
+        return self.env.cr.fetchone()[0]
+
+    def _vataga_delete_allowed(self):
+        self.ensure_one()
+        if self.approval_type != 'purchase' and not self.vataga_purchase_managed:
+            return True
+        if self._vataga_has_purchase_history():
+            return False
+        if (self.env.user.has_group('approvals.group_approval_manager')
+                and self.request_status in ('new', 'cancel')):
+            return True
+        return not self._vataga_is_locked()
+
+    @api.depends('request_status', 'approval_type', 'vataga_purchase_managed',
+                 'vataga_approved_once', 'vataga_legacy_locked', 'vataga_rfq_created',
+                 'product_line_ids.purchase_order_line_id', 'vataga_origin_purchase_order_ids')
+    @api.depends_context('uid', 'allowed_company_ids')
+    def _compute_vataga_can_delete(self):
+        for request in self:
+            if not isinstance(request.id, int):
+                request.vataga_can_delete = False
+                continue
+            try:
+                request._vataga_check_access('unlink')
+                request.vataga_can_delete = bool(request.id and request._vataga_delete_allowed())
+            except AccessError:
+                request.vataga_can_delete = False
     # Inverse of purchase.order.vataga_origin_approval_ids, on the EXISTING
     # relation table. Odoo's native inverse-field triggers invalidate the
     # nonstored count on link creation/removal, including order deletion.
@@ -155,6 +245,23 @@ class ApprovalRequest(models.Model):
                 node.set('domain', "(%s) + (['|', ('company_id', '=', False), "
                          "('company_id', 'parent_of', [company_id])] if company_id else [])" % domain)
                 node.set('context', repr(spec['context'] if spec else {}))
+            # Modifiers use a user-dependent field, never a caller context flag.
+            # Keep every inherited ERP/Studio condition and existing controller.
+            from lxml import etree
+            for name in ('vataga_purchase_operator_only', 'vataga_purchase_terms_readonly', 'vataga_can_delete'):
+                if not arch.xpath(".//field[@name='%s']" % name):
+                    arch.append(etree.Element('field', name=name, invisible='1'))
+            for node in arch.xpath('.//field[not(ancestor::field)]'):
+                field = self._fields.get(node.get('name'))
+                if field and not field.readonly:
+                    node.set('readonly', 'vataga_purchase_terms_readonly or (%s)' % node.get('readonly', 'False'))
+            workflow = {'action_confirm', 'action_approve', 'action_refuse',
+                        'action_cancel', 'action_draft', 'action_withdraw'}
+            for node in arch.xpath('.//button'):
+                if node.get('name') in workflow:
+                    node.set('invisible', 'vataga_purchase_operator_only or (%s)' % node.get('invisible', 'False'))
+            if not arch.get('js_class'):
+                arch.set('js_class', 'vataga_purchase_request_access')
         return arch, view
 
     @api.constrains('name', 'category_id')
@@ -310,6 +417,11 @@ class ApprovalRequest(models.Model):
             purchases = self
         if purchases:
             purchases._vataga_lock()
+            if (vals and any(r.vataga_purchase_terms_readonly for r in purchases)
+                    and not (internal and set(vals) <= REQUEST_AUDIT)
+                    and not (self.env.context.get('_vataga_workflow') is WORKFLOW
+                             and not any(r.vataga_purchase_operator_only for r in purchases))):
+                raise AccessError(_('Закупщик не може змінювати реквізити чужої закупочної заявки.'))
             if not internal and self.env.context.get('_vataga_workflow') is not WORKFLOW:
                 self._vataga_check_derived_input(vals)
             for request in purchases:
@@ -346,9 +458,16 @@ class ApprovalRequest(models.Model):
         for request in self:
             if request._vataga_is_purchase():
                 request._vataga_lock()
-                if request._vataga_is_locked():
+                if not request._vataga_delete_allowed():
                     raise UserError(_('Не можна видалити надіслану або оброблену закупочну заявку.'))
-        return super().unlink()
+        # Native unlink explicitly removes product lines. Carry a process-local
+        # capability scoped to these checked parents, never an RPC boolean.
+        purchases = self.filtered(lambda r: r._vataga_is_purchase())
+        if not purchases:
+            return super().unlink()
+        purchases._vataga_check_access('unlink')
+        return super(ApprovalRequest, self.with_context(
+            _vataga_request_delete=REQUEST_DELETE, _vataga_delete_parent_ids=tuple(purchases.ids))).unlink()
 
     def _vataga_validate_lines(self):
         errors = []
@@ -368,6 +487,7 @@ class ApprovalRequest(models.Model):
             raise ValidationError('\n'.join(errors))
 
     def action_confirm(self):
+        self._vataga_check_workflow_access()
         purchases = self.filtered(lambda r: r._vataga_is_purchase())
         if not purchases:
             return super().action_confirm()
@@ -384,6 +504,7 @@ class ApprovalRequest(models.Model):
             return public_result(result)
 
     def action_approve(self, *args, **kwargs):
+        self._vataga_check_workflow_access()
         from ..workflow_bridge import approval_scope
         purchases = self.filtered(lambda r: r.approval_type == 'purchase')
         if not purchases:
@@ -421,6 +542,7 @@ class ApprovalRequest(models.Model):
                 request.with_context(_vataga_internal=INTERNAL).write({'vataga_approved_once': True})
 
     def action_refuse(self, *args, **kwargs):
+        self._vataga_check_workflow_access()
         if not any(r._vataga_is_purchase() for r in self):
             return super().action_refuse(*args, **kwargs)
         self.filtered(lambda r: r._vataga_is_purchase())._vataga_lock()
@@ -428,6 +550,7 @@ class ApprovalRequest(models.Model):
         return public_result(super(ApprovalRequest, self.with_context(_vataga_workflow=WORKFLOW)).action_refuse(*args, **kwargs))
 
     def action_cancel(self, *args, **kwargs):
+        self._vataga_check_workflow_access()
         if not any(r._vataga_is_purchase() for r in self):
             return super().action_cancel(*args, **kwargs)
         self.filtered(lambda r: r._vataga_is_purchase())._vataga_lock()
@@ -435,6 +558,7 @@ class ApprovalRequest(models.Model):
         return public_result(super(ApprovalRequest, self.with_context(_vataga_workflow=WORKFLOW)).action_cancel(*args, **kwargs))
 
     def action_draft(self, *args, **kwargs):
+        self._vataga_check_workflow_access()
         if not any(r._vataga_is_purchase() for r in self):
             return super().action_draft(*args, **kwargs)
         self.filtered(lambda r: r._vataga_is_purchase())._vataga_lock()
@@ -447,6 +571,7 @@ class ApprovalRequest(models.Model):
         return public_result(super(ApprovalRequest, self.with_context(_vataga_workflow=WORKFLOW)).action_draft(*args, **kwargs))
 
     def action_withdraw(self, *args, **kwargs):
+        self._vataga_check_workflow_access()
         if not any(r._vataga_is_purchase() for r in self):
             return super().action_withdraw(*args, **kwargs)
         self.filtered(lambda r: r._vataga_is_purchase())._vataga_lock()
