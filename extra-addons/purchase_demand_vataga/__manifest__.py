@@ -1,6 +1,6 @@
 {
     'name': 'Purchase Demand Vataga',
-    'version': '1.8',
+    'version': '1.9',
     'category': 'Inventory/Purchase',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',

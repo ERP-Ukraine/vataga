@@ -26,6 +26,7 @@ class Cursor:
             self.rows = [(i,) for i in range(last + 1, min(last + size, self.total) + 1)]
         elif 'INSERT INTO' in query:
             self.rowcount = params[1] - params[0]
+            self.rows = [(self.rowcount, 0 if self.existing else self.rowcount, 0)]
 
     def fetchone(self):
         return self.rows[0]
@@ -46,12 +47,17 @@ class TestDemandUpgrade(unittest.TestCase):
             self.assertFalse(any(query.lstrip().upper().startswith(('UPDATE ', 'DELETE ', 'TRUNCATE '))
                                  for query, params in cr.calls))
             self.assertFalse(hasattr(cr, 'commit'))
+            inserts = [i for i, (query, params) in enumerate(cr.calls) if 'INSERT INTO' in query]
+            fk_checks = [i for i, (query, params) in enumerate(cr.calls) if query.startswith('ALTER TABLE')]
+            self.assertGreater(fk_checks[0], max(inserts))
 
-    def test_existing_relation_is_preserved_without_backfill(self):
+    def test_existing_relation_is_checked_without_recreating_schema(self):
         cr = Cursor(existing=True)
         result = upgrade.prepare_relation(cr, 'invoice')
-        self.assertTrue(result['skipped_existing'])
-        self.assertEqual(len(cr.calls), 1)
+        self.assertFalse(result['created'])
+        self.assertEqual(result['scanned'], 25001)
+        self.assertEqual((result['inserted'], result['deleted']), (0, 0))
+        self.assertFalse(any(query.startswith(('CREATE TABLE', 'ALTER TABLE')) for query, params in cr.calls))
 
     def test_probe_only_creates_temporary_relations(self):
         cr = Cursor(total=2)

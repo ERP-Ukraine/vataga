@@ -29,23 +29,15 @@ def prepare_relation(cr, kind, batch_size=10000, diagnostic=False):
     else:
         cr.execute('SELECT to_regclass(%s)', (relation,))
         created = cr.fetchone()[0] is None
-        if not created:
-            # A previous successful install/upgrade already populated the field.
-            # Do not silently rebuild existing relations or touch report values.
-            return {'relation': relation, 'created': False, 'skipped_existing': True,
-                    'elapsed_ms': round((time.perf_counter() - started) * 1000, 3)}
-        cr.execute(f'CREATE TABLE {relation} '
-                   '(line_id INTEGER NOT NULL, contract_id INTEGER NOT NULL, '
-                   'PRIMARY KEY (line_id, contract_id))')
-    cr.execute(f'CREATE INDEX {relation}_contract_line_idx ON {relation} (contract_id, line_id)')
-    if not diagnostic:
-        # Match Odoo's M2M schema, including cascades. The ORM still reflects the
-        # relation and checks its foreign keys after model initialisation.
-        cr.execute(f'ALTER TABLE {relation} ADD FOREIGN KEY (line_id) '
-                   f'REFERENCES {source}(id) ON DELETE CASCADE, '
-                   'ADD FOREIGN KEY (contract_id) REFERENCES account_analytic_account(id) ON DELETE CASCADE')
+        if created:
+            cr.execute(f'CREATE TABLE {relation} '
+                       '(line_id INTEGER NOT NULL, contract_id INTEGER NOT NULL, '
+                       'PRIMARY KEY (line_id, contract_id))')
+    # Use Odoo's default reverse-index name to avoid a duplicate on warm upgrades.
+    cr.execute(f'CREATE INDEX IF NOT EXISTS {relation}_contract_id_line_id_idx '
+               f'ON {relation} (contract_id, line_id)')
 
-    last_id = scanned = pairs = batches = 0
+    last_id = scanned = pairs = batches = inserted = deleted = 0
     while True:
         cr.execute(f'SELECT id FROM {source} WHERE id > %s ORDER BY id LIMIT %s',
                    (last_id, batch_size))
@@ -84,19 +76,41 @@ def prepare_relation(cr, kind, batch_size=10000, diagnostic=False):
                 FROM lines
                 WHERE analytic_distribution IS NULL OR analytic_distribution = '{{}}'::jsonb
                       OR analytic_distribution IN ('false'::jsonb, 'null'::jsonb)
+            ), expected AS MATERIALIZED (
+                SELECT DISTINCT t.line_id, a.id AS contract_id
+                FROM targets t JOIN account_analytic_account a ON a.id = t.account_id
+            ), removed AS (
+                DELETE FROM {relation} r USING lines l
+                WHERE r.line_id = l.id AND NOT EXISTS (
+                    SELECT 1 FROM expected e
+                    WHERE e.line_id = r.line_id AND e.contract_id = r.contract_id
+                ) RETURNING 1
+            ), added AS (
+                INSERT INTO {relation} (line_id, contract_id)
+                SELECT line_id, contract_id FROM expected ON CONFLICT DO NOTHING
+                RETURNING 1
             )
-            INSERT INTO {relation} (line_id, contract_id)
-            SELECT DISTINCT t.line_id, a.id
-            FROM targets t JOIN account_analytic_account a ON a.id = t.account_id
-            ON CONFLICT DO NOTHING
+            SELECT (SELECT count(*) FROM expected),
+                   (SELECT count(*) FROM added), (SELECT count(*) FROM removed)
         """, (last_id, ids[-1]))
-        pairs += cr.rowcount
+        expected_count, inserted_count, deleted_count = cr.fetchone()
+        pairs += expected_count
+        inserted += inserted_count
+        deleted += deleted_count
         scanned += len(ids)
         last_id = ids[-1]
         batches += 1
+    if created and not diagnostic:
+        # Validate FKs once after filling, instead of a trigger lookup per pair.
+        # On existing tables the original FK constraints remain in place.
+        cr.execute(f'ALTER TABLE {relation} ADD FOREIGN KEY (line_id) '
+                   f'REFERENCES {source}(id) ON DELETE CASCADE, '
+                   'ADD FOREIGN KEY (contract_id) REFERENCES account_analytic_account(id) ON DELETE CASCADE')
     cr.execute(f'ANALYZE {relation}')
     result = {'relation': relation, 'created': created, 'skipped_existing': False,
               'scanned': scanned, 'pairs': pairs, 'batches': batches,
+              'inserted': inserted, 'deleted': deleted,
+              'foreign_key_validation_included': not diagnostic,
               'elapsed_ms': round((time.perf_counter() - started) * 1000, 3)}
     _logger.info('Demand allocation relation initialisation: %s', result)
     return result
