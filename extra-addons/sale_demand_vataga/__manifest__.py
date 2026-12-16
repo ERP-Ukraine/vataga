@@ -1,6 +1,6 @@
 {
     'name': 'Sale Demand Vataga',
-    'version': '2.15',
+    'version': '2.16',
     'category': 'Sales/Sales',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
@@ -22,6 +22,7 @@
         'views/product_views.xml',
         'views/account_analytic_account_views.xml',
         'views/sale_order_views.xml',
+        'wizard/demand_recompute_views.xml',
     ],
     'post_init_hook': 'post_init_hook',
     'assets': {

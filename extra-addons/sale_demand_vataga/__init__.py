@@ -1,4 +1,4 @@
-from . import models, controllers
+from . import models, controllers, wizard
 
 def post_init_hook(env):
     sale_order_lines = env['sale.order.line'].search([])

@@ -4,6 +4,11 @@ Run: python -m unittest discover -s extra-addons/product_alternatives_vataga/tes
 The small record doubles stand in for ORM records, never for allocation code.
 """
 import ast
+import contextlib
+import hashlib
+import json
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
@@ -306,6 +311,59 @@ class TestAllocation(unittest.TestCase):
         for module in ['sale_demand_vataga', 'purchase_demand_vataga', 'product_alternatives_vataga', 'account_vataga']:
             for path in (ROOT / module).rglob('*.py'):
                 ast.parse(path.read_text(encoding='utf-8'), str(path))
+
+    def test_recompute_ui_preview_guard_and_integrity_failure(self):
+        loaded = methods('sale_demand_vataga', 'wizard/demand_recompute.py',
+                         'DemandRecomputeWizard', ['_run', '_signature', '_check_operator'])
+        for method in loaded.values():
+            method.__globals__.update({
+                'time': time, 'threading': threading, 'hashlib': hashlib, 'json': json,
+                'UserError': ValueError, 'AccessError': PermissionError, '_': lambda s: s,
+                'fields': NS(Date=NS(to_string=str)),
+            })
+        class Wizard:
+            _run = loaded['_run']
+            _signature = loaded['_signature']
+            _check_operator = loaded['_check_operator']
+            ensure_one = lambda self: None
+            _selected_rows = lambda self: NS(ids=[1, 2])
+            _source_scope = lambda self, rows: {}
+            def _snapshot(self, rows, scope):
+                return self.snapshot
+            def write(self, vals):
+                for key, value in vals.items():
+                    setattr(self, key, value)
+        calls = []
+        wizard = Wizard()
+        wizard.id, wizard._name = 1, 'demand.recompute.wizard'
+        wizard.row_limit, wizard.first_id, wizard.last_id = 25, 1, 0
+        wizard.before_date, wizard.preview_signature = '2026-12-16', False
+        wizard.snapshot = {'report_identity_and_demand': 1, 'selected_report': 2, 'sources': 3}
+        model = NS(_recompute_demand_allocations=lambda *a, **kw: calls.append(kw) or {'changed': 0})
+        class Env(dict):
+            pass
+        wizard.env = Env({'product.analytic': model})
+        wizard.env.user = NS(has_group=lambda group: True)
+        wizard.env.cr = NS(savepoint=contextlib.nullcontext)
+        with self.assertRaisesRegex(ValueError, 'preview'):
+            wizard._run(True)
+        self.assertFalse(calls)
+        wizard._run(False)
+        self.assertTrue(calls[-1]['dry_run'])
+        self.assertTrue(wizard.preview_signature)
+        wizard._run(True)
+        self.assertFalse(calls[-1]['dry_run'])
+        self.assertFalse(wizard.preview_signature)
+        wizard._run(False)
+        def corrupt(*args, **kwargs):
+            wizard.snapshot = dict(wizard.snapshot, sources=999)
+            return {'changed': 1}
+        model._recompute_demand_allocations = corrupt
+        with self.assertRaisesRegex(ValueError, 'Integrity check failed'):
+            wizard._run(True)
+        wizard.env.user = NS(has_group=lambda group: False)
+        with self.assertRaises(PermissionError):
+            wizard._run(False)
 
 
 if __name__ == '__main__':
