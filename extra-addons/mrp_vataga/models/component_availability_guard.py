@@ -74,10 +74,17 @@ class MrpWorkorder(models.Model):
         scope = self.env.context.get('vataga_dispatch_scope_domain', [])
         if any(isinstance(term, (tuple, list)) and term and term[0] == 'vataga_dispatch_state' for term in scope):
             raise UserError(_('Некоректний фільтр готовності операції.'))
-        candidates = self.search(list(scope) + [('production_id.state', 'in', ['confirmed', 'progress', 'to_close'])])
+        terminal = {'done', 'cancel'}
+        if values <= terminal:
+            # Terminal readiness is exactly the native state, including WOs of
+            # closed MOs. No material calculation or historical scan is needed.
+            return list(scope) + [('state', operator, value)]
+        candidates = self.search(list(scope) + [('state', 'not in', sorted(terminal))])
         negative = operator in ('!=', 'not in')
         ids = candidates.filtered(lambda wo: (wo.vataga_dispatch_state in values) != negative).ids
-        return [('id', 'in', ids)]
+        included_terminal = terminal - values if negative else terminal & values
+        domain = [('id', 'in', ids)]
+        return list(scope) + (['|', ('state', 'in', sorted(included_terminal))] + domain if included_terminal else domain)
 
     def _vataga_assert_can_start(self):
         self.check_access_rights('write')

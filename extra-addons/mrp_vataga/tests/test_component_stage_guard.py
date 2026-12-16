@@ -124,3 +124,36 @@ class TestComponentStageGuard(TransactionCase):
         view = self.env['ir.ui.view'].browse(action['views'][0][0])
         self.assertNotIn('price_unit', view.arch_db)
         self.assertNotIn('cost', view.arch_db)
+
+    def test_closed_production_operations_remain_searchable_and_counted(self):
+        finished = self.env['mrp.production'].create({
+            'product_id': self.component.id, 'product_qty': 1,
+            'workorder_ids': [Command.create({'name': name, 'workcenter_id': self.center.id})
+                              for name in ['Closed preparation', 'Closed assembly']],
+        })
+        finished.action_confirm()
+        finished.workorder_ids.button_finish()
+        finished.qty_producing = 1
+        finished.button_mark_done()
+        self.assertEqual(finished.state, 'done')
+        scoped = self.env['mrp.workorder'].with_context(vataga_dispatch_scope_domain=[
+            ('production_id', '=', finished.id)])
+        domain = [('production_id', '=', finished.id), ('vataga_dispatch_state', '=', 'done')]
+        self.assertEqual(scoped.search(domain), finished.workorder_ids)
+        groups = scoped.read_group(domain, ['workcenter_id'], ['workcenter_id'])
+        self.assertEqual(sum(group['workcenter_id_count'] for group in groups), 2)
+        self.assertFalse(scoped.search([('production_id', '=', finished.id),
+                                       ('vataga_dispatch_state', '!=', 'done')]))
+
+    def test_cancelled_and_mixed_dispatch_filters_preserve_native_scope(self):
+        cancelled = self.production.copy()
+        cancelled.action_confirm()
+        cancelled.action_cancel()
+        scope = [('production_id', 'in', (cancelled | self.production).ids)]
+        scoped = self.env['mrp.workorder'].with_context(vataga_dispatch_scope_domain=scope)
+        self.assertEqual(scoped.search(scope + [('vataga_dispatch_state', '=', 'cancel')]),
+                         cancelled.workorder_ids)
+        mixed = scoped.search(scope + [('vataga_dispatch_state', 'in', ['cancel', 'ready'])])
+        self.assertEqual(set(mixed.ids), set((cancelled.workorder_ids | self.first).ids))
+        self.assertEqual(scoped.search(scope + [('vataga_dispatch_state', 'not in', ['cancel', 'ready'])]),
+                         self.last)
