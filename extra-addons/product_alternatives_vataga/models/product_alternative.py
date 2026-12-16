@@ -670,14 +670,7 @@ class PurchaseOrderLine(models.Model):
 
     def _has_demand_report_seller_contract(self, contract):
         self.ensure_one()
-        return bool(
-            contract
-            and (
-                self.seller_contract_id == contract
-                or self.order_id.seller_contract_id == contract
-                or contract.id in self._get_analytic_distribution_account_ids()
-            )
-        )
+        return bool(contract and self._get_demand_contract_share(contract))
 
     def _get_analog_rollup_product_analytic_pairs(self):
         target_pairs = set()
@@ -1123,19 +1116,20 @@ class ProductAnalytic(models.Model):
         'product_id.product_tmpl_id.analog_line_ids.is_primary_link',
         'product_id.analog_source_line_ids',
         'product_id.analog_source_line_ids.is_primary_link',
-        'sale_contract_id.seller_move_line_ids',
-        'sale_contract_id.seller_move_line_ids.product_id',
-        'sale_contract_id.seller_move_line_ids.analog_original_product_id',
-        'sale_contract_id.seller_move_line_ids.analytic_distribution',
-        'sale_contract_id.seller_move_line_ids.seller_contract_id',
-        'sale_contract_id.seller_move_line_ids.move_id.state',
-        'sale_contract_id.seller_move_line_ids.move_id.move_type',
-        'sale_contract_id.seller_move_line_ids.move_id.seller_contract_id',
-        'sale_contract_id.seller_purchase_line_ids',
-        'sale_contract_id.seller_purchase_line_ids.product_id',
-        'sale_contract_id.seller_purchase_line_ids.analog_original_product_id',
-        'sale_contract_id.seller_purchase_line_ids.seller_contract_id',
-        'sale_contract_id.seller_purchase_line_ids.order_id.state',
+        'sale_contract_id.demand_move_line_ids',
+        'sale_contract_id.demand_move_line_ids.product_id',
+        'sale_contract_id.demand_move_line_ids.analog_original_product_id',
+        'sale_contract_id.demand_move_line_ids.analytic_distribution',
+        'sale_contract_id.demand_move_line_ids.seller_contract_id',
+        'sale_contract_id.demand_move_line_ids.move_id.state',
+        'sale_contract_id.demand_move_line_ids.move_id.move_type',
+        'sale_contract_id.demand_move_line_ids.move_id.seller_contract_id',
+        'sale_contract_id.demand_purchase_line_ids',
+        'sale_contract_id.demand_purchase_line_ids.product_id',
+        'sale_contract_id.demand_purchase_line_ids.analog_original_product_id',
+        'sale_contract_id.demand_purchase_line_ids.seller_contract_id',
+        'sale_contract_id.demand_purchase_line_ids.analytic_distribution',
+        'sale_contract_id.demand_purchase_line_ids.order_id.state',
     )
     def _compute_demand_comment(self):
         for product_analytic in self:
@@ -1244,7 +1238,9 @@ class ProductAnalytic(models.Model):
             keep_legacy_ambiguous=line.order_id.state in ('purchase', 'done'),
         )
 
-    def _get_related_invoice_lines_for_products(self, products, rollup_product=False):
+    def _get_related_invoice_lines_for_products(
+        self, products, rollup_product=False, all_contracts=False,
+    ):
         self.ensure_one()
         if not products:
             return self.env['account.move.line']
@@ -1257,7 +1253,7 @@ class ProductAnalytic(models.Model):
             ]
         )
         return invoice_lines.filtered(
-            lambda line: self._has_related_sale_contract(line)
+            lambda line: (all_contracts or self._has_related_sale_contract(line))
             and self._is_invoice_line_related_to_rollup_product(
                 line,
                 rollup_product,
@@ -1327,25 +1323,29 @@ class ProductAnalytic(models.Model):
         for line in self._get_related_invoice_lines_for_products(
             products,
             rollup_product,
+            all_contracts=True,
         ).sorted('id'):
             quantity = line.product_uom_id._compute_quantity(
                 line.quantity,
                 target_uom,
                 round=False,
             )
+            share = line._get_demand_contract_share(self.sale_contract_id)
             if line.move_type == 'in_invoice':
-                total_quantity += quantity
+                total_quantity += quantity * share
                 continue
 
             if line.move_type == 'in_refund' and line.move_id.reversed_entry_id:
                 # An explicit reversal cancels the bill quantity independently
                 # of stock returns. Do not deduct this credit note twice.
-                total_quantity -= quantity
+                total_quantity -= quantity * share
                 continue
 
             # A credit note alone is not evidence of returned goods. Reuse the
             # purchase links (including historical/multiple-link support), but
             # never guess a purchase from the product or contract alone.
+            # Consume the physical cap across ALL credit notes before applying
+            # this contract's share, including notes allocated to other contracts.
             purchase_lines = line._get_purchase_lines_for_analog_origin().filtered(
                 lambda purchase: purchase.product_id == line.product_id
                 and purchase.company_id == line.company_id
@@ -1372,7 +1372,7 @@ class ProductAnalytic(models.Model):
                         0,
                     )
                 deducted = min(quantity, remaining_returns[move.id])
-                total_quantity -= deducted
+                total_quantity -= deducted * share
                 quantity -= deducted
                 remaining_returns[move.id] -= deducted
                 if not quantity:
@@ -1398,14 +1398,15 @@ class ProductAnalytic(models.Model):
             total_quantity += line.product_uom._compute_quantity(
                 line[quantity_field],
                 target_uom,
-            )
+                round=False,
+            ) * line._get_demand_contract_share(self.sale_contract_id)
         return total_quantity
 
     def _sum_kit_invoice_quantity(self):
         self.ensure_one()
         total_quantity = 0
         for bom in self.kit_bom_ids:
-            for product in bom.product_id + bom.product_tmpl_id.product_variant_ids:
+            for product in bom.product_id or bom.product_tmpl_id.product_variant_ids:
                 kit_products = product._get_analog_rollup_products()
                 kit_total_in_invoice = self._sum_invoice_quantity_for_products(
                     kit_products,
@@ -1417,9 +1418,12 @@ class ProductAnalytic(models.Model):
                 )
                 bom_lines_uom_qty = 0
                 for bom_line in need_bom_lines:
-                    bom_lines_uom_qty += bom_line.product_uom_id._compute_quantity(
-                        bom_line.product_qty,
-                        bom_line.product_id.uom_id,
+                    bom_lines_uom_qty += (
+                        bom_line.product_uom_id._compute_quantity(
+                            bom_line.product_qty, bom_line.product_id.uom_id, round=False,
+                        ) / bom.product_uom_id._compute_quantity(
+                            bom.product_qty, product.uom_id, round=False,
+                        )
                     )
                 total_quantity += kit_total_in_invoice * bom_lines_uom_qty
         return total_quantity
@@ -1428,7 +1432,7 @@ class ProductAnalytic(models.Model):
         self.ensure_one()
         total_quantity = 0
         for bom in self.kit_bom_ids:
-            for product in bom.product_id + bom.product_tmpl_id.product_variant_ids:
+            for product in bom.product_id or bom.product_tmpl_id.product_variant_ids:
                 kit_products = product._get_analog_rollup_products()
                 kit_total_received = self._sum_purchase_quantity_for_products(
                     kit_products,
@@ -1445,25 +1449,28 @@ class ProductAnalytic(models.Model):
                         bom_line.product_uom_id._compute_quantity(
                             bom_line.product_qty,
                             bom_line.product_id.uom_id,
+                            round=False,
                         )
-                        / bom_line.bom_id.product_qty
+                        / bom.product_uom_id._compute_quantity(
+                            bom.product_qty, product.uom_id, round=False,
+                        )
                     )
                 total_quantity += kit_total_received * bom_lines_uom_qty
         return total_quantity
 
     def _get_invoice_quantity_dependencies(self):
         dependencies = [
-            'sale_contract_id.seller_move_line_ids',
-            'sale_contract_id.seller_move_line_ids.product_id',
-            'sale_contract_id.seller_move_line_ids.analog_original_product_id',
-            'sale_contract_id.seller_move_line_ids.quantity',
-            'sale_contract_id.seller_move_line_ids.analytic_distribution',
-            'sale_contract_id.seller_move_line_ids.seller_contract_id',
-            'sale_contract_id.seller_move_line_ids.product_uom_id',
-            'sale_contract_id.seller_move_line_ids.move_type',
-            'sale_contract_id.seller_move_line_ids.move_id.state',
-            'sale_contract_id.seller_move_line_ids.move_id.move_type',
-            'sale_contract_id.seller_move_line_ids.move_id.seller_contract_id',
+            'sale_contract_id.demand_move_line_ids',
+            'sale_contract_id.demand_move_line_ids.product_id',
+            'sale_contract_id.demand_move_line_ids.analog_original_product_id',
+            'sale_contract_id.demand_move_line_ids.quantity',
+            'sale_contract_id.demand_move_line_ids.analytic_distribution',
+            'sale_contract_id.demand_move_line_ids.seller_contract_id',
+            'sale_contract_id.demand_move_line_ids.product_uom_id',
+            'sale_contract_id.demand_move_line_ids.move_type',
+            'sale_contract_id.demand_move_line_ids.move_id.state',
+            'sale_contract_id.demand_move_line_ids.move_id.move_type',
+            'sale_contract_id.demand_move_line_ids.move_id.seller_contract_id',
             'need_to_purchase_ids',
             'need_to_purchase_ids.product_qty',
             'kit_bom_ids',
@@ -1476,8 +1483,13 @@ class ProductAnalytic(models.Model):
         for link in ('purchase_line_id', 'purchase_line_ids'):
             if link not in self.env['account.move.line']._fields:
                 continue
-            prefix = 'sale_contract_id.seller_move_line_ids.' + link
+            prefix = 'sale_contract_id.demand_move_line_ids.' + link
             dependencies.append(prefix)
+            for field in (
+                'quantity', 'product_uom_id', 'analytic_distribution',
+                'move_id.state', 'move_id.move_type', 'move_id.reversed_entry_id',
+            ):
+                dependencies.append(prefix + '.invoice_lines.' + field)
             for move_path in ('.move_ids', '.move_ids.returned_move_ids'):
                 for field in (
                     'state', 'quantity', 'product_uom', 'product_id',
@@ -1505,14 +1517,15 @@ class ProductAnalytic(models.Model):
             )
 
     @api.depends(
-        'sale_contract_id.seller_purchase_line_ids',
-        'sale_contract_id.seller_purchase_line_ids.seller_contract_id',
-        'sale_contract_id.seller_purchase_line_ids.order_id.state',
-        'sale_contract_id.seller_purchase_line_ids.qty_received',
-        'sale_contract_id.seller_purchase_line_ids.product_qty',
-        'sale_contract_id.seller_purchase_line_ids.product_uom',
-        'sale_contract_id.seller_purchase_line_ids.product_id',
-        'sale_contract_id.seller_purchase_line_ids.analog_original_product_id',
+        'sale_contract_id.demand_purchase_line_ids',
+        'sale_contract_id.demand_purchase_line_ids.seller_contract_id',
+        'sale_contract_id.demand_purchase_line_ids.analytic_distribution',
+        'sale_contract_id.demand_purchase_line_ids.order_id.state',
+        'sale_contract_id.demand_purchase_line_ids.qty_received',
+        'sale_contract_id.demand_purchase_line_ids.product_qty',
+        'sale_contract_id.demand_purchase_line_ids.product_uom',
+        'sale_contract_id.demand_purchase_line_ids.product_id',
+        'sale_contract_id.demand_purchase_line_ids.analog_original_product_id',
         'sale_contract_id.seller_purchase_ids',
         'sale_contract_id.seller_purchase_ids.state',
         'sale_contract_id.seller_purchase_ids.order_line',

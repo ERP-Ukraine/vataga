@@ -307,14 +307,60 @@ class ProductAnalytic(models.Model):
                 return True
         return False
 
+    @api.model
+    def _recompute_demand_allocations(self, domain=None, batch_size=500, dry_run=True):
+        """Recalculate existing rows only; caller owns the transaction/commit.
+
+        Dry runs roll back every report write using a savepoint. No source
+        document, BOM, demand line or report row is created by this operation.
+        An unexpected change to demand aborts the whole operation.
+        """
+        if batch_size <= 0:
+            raise ValueError('batch_size must be positive')
+        self.env.flush_all()
+        report_fields = ['in_invoice', 'closed']
+        if 'qty_received' in self._fields:
+            report_fields.append('qty_received')
+        result = {'checked': 0, 'changed': 0, 'dry_run': dry_run, 'last_id': 0}
+
+        class DryRunRollback(Exception):
+            pass
+
+        try:
+            with self.env.cr.savepoint():
+                while True:
+                    rows = self.with_context(active_test=False).search(
+                        list(domain or []) + [('id', '>', result['last_id'])],
+                        order='id', limit=batch_size,
+                    )
+                    if not rows:
+                        break
+                    before = {row.id: (row.demand, tuple(row[f] for f in report_fields))
+                              for row in rows}
+                    rows._compute_numbers()
+                    if 'qty_received' in self._fields:
+                        rows._compute_qty_received()
+                    rows._compute_account_move_ids()
+                    for row in rows:
+                        demand, quantities = before[row.id]
+                        if row.demand != demand:
+                            raise ValueError('Demand changed for report row %s; aborting' % row.id)
+                        result['changed'] += quantities != tuple(row[f] for f in report_fields)
+                    result['checked'] += len(rows)
+                    result['last_id'] = rows[-1].id
+                    # Bound the ORM cache; keep all batches in one transaction.
+                    self.env.flush_all()
+                    self.env.invalidate_all()
+                if dry_run:
+                    raise DryRunRollback()
+        except DryRunRollback:
+            pass
+        _logger.info('Demand allocation recalculation: %s', result)
+        return result
+
     def _has_related_sale_contract(self, line):
         self.ensure_one()
-        move = line.move_id
-        if line.seller_contract_id == self.sale_contract_id:
-            return True
-        if 'seller_contract_id' in move._fields and move.seller_contract_id == self.sale_contract_id:
-            return True
-        return self._has_sale_contract_in_distribution(line)
+        return bool(line._get_demand_contract_share(self.sale_contract_id))
 
     def _get_related_invoice_move_lines(self):
         self.ensure_one()
@@ -340,14 +386,14 @@ class ProductAnalytic(models.Model):
 
     @api.depends(
         'product_id',
-        'sale_contract_id.seller_move_line_ids',
-        'sale_contract_id.seller_move_line_ids.analytic_distribution',
-        'sale_contract_id.seller_move_line_ids.product_id',
-        'sale_contract_id.seller_move_line_ids.move_type',
-        'sale_contract_id.seller_move_line_ids.move_id',
-        'sale_contract_id.seller_move_line_ids.move_id.state',
-        'sale_contract_id.seller_move_line_ids.move_id.move_type',
-        'sale_contract_id.seller_move_line_ids.move_id.seller_contract_id',
+        'sale_contract_id.demand_move_line_ids',
+        'sale_contract_id.demand_move_line_ids.analytic_distribution',
+        'sale_contract_id.demand_move_line_ids.product_id',
+        'sale_contract_id.demand_move_line_ids.move_type',
+        'sale_contract_id.demand_move_line_ids.move_id',
+        'sale_contract_id.demand_move_line_ids.move_id.state',
+        'sale_contract_id.demand_move_line_ids.move_id.move_type',
+        'sale_contract_id.demand_move_line_ids.move_id.seller_contract_id',
         'kit_bom_ids',
     )
     def _compute_account_move_ids(self):
@@ -462,9 +508,12 @@ class ProductAnalytic(models.Model):
             )
 
     @api.depends(
-        'sale_contract_id.seller_move_line_ids.product_id',
-        'sale_contract_id.seller_move_line_ids.quantity',
-        'sale_contract_id.seller_move_line_ids.move_id.state',
+        'sale_contract_id.demand_move_line_ids.product_id',
+        'sale_contract_id.demand_move_line_ids.quantity',
+        'sale_contract_id.demand_move_line_ids.analytic_distribution',
+        'sale_contract_id.demand_move_line_ids.product_uom_id',
+        'sale_contract_id.demand_move_line_ids.move_id.move_type',
+        'sale_contract_id.demand_move_line_ids.move_id.state',
         'need_to_purchase_ids',
         'need_to_purchase_ids.product_qty',
         'kit_bom_ids',
@@ -476,13 +525,13 @@ class ProductAnalytic(models.Model):
             )
 
             product_seller_line_ids = (
-                product_analytic.sale_contract_id.seller_move_line_ids.filtered(
+                product_analytic.sale_contract_id.demand_move_line_ids.filtered(
                     lambda line: line.move_id.state == 'posted'
                     and line.product_id == product_analytic.product_id and line.move_type == 'in_invoice'
                 )
             )
             product_seller_refund_line_ids = (
-                product_analytic.sale_contract_id.seller_move_line_ids.filtered(
+                product_analytic.sale_contract_id.demand_move_line_ids.filtered(
                     lambda line: line.move_id.state == 'posted'
                     and line.product_id == product_analytic.product_id
                     and line.move_type == 'in_refund'
@@ -491,20 +540,20 @@ class ProductAnalytic(models.Model):
             total_in_invoice = 0
             for line in product_seller_line_ids:
                 total_in_invoice += line.product_uom_id._compute_quantity(
-                    line.quantity, line.product_id.uom_id
-                )
+                    line.quantity, line.product_id.uom_id, round=False
+                ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
             for line in product_seller_refund_line_ids:
                 total_in_invoice -= line.product_uom_id._compute_quantity(
-                    line.quantity, line.product_id.uom_id
-                )
+                    line.quantity, line.product_id.uom_id, round=False
+                ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
 
             for bom in product_analytic.kit_bom_ids:
-                for product in bom.product_id + bom.product_tmpl_id.product_variant_ids:
-                    seller_line_ids = product_analytic.sale_contract_id.seller_move_line_ids.filtered(
+                for product in bom.product_id or bom.product_tmpl_id.product_variant_ids:
+                    seller_line_ids = product_analytic.sale_contract_id.demand_move_line_ids.filtered(
                         lambda line: line.product_id == product and line.move_id.state == 'posted' and line.move_type == 'in_invoice'
                     )
                     seller_refund_line_ids = (
-                        product_analytic.sale_contract_id.seller_move_line_ids.filtered(
+                        product_analytic.sale_contract_id.demand_move_line_ids.filtered(
                             lambda line: line.product_id == product
                             and line.move_id.state == 'posted'
                             and line.move_type == 'in_refund'
@@ -513,18 +562,24 @@ class ProductAnalytic(models.Model):
                     kit_total_in_invoice = 0
                     for line in seller_line_ids:
                         kit_total_in_invoice += line.product_uom_id._compute_quantity(
-                            line.quantity, line.product_id.uom_id
-                        )
+                            line.quantity, line.product_id.uom_id, round=False
+                        ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
                     for line in seller_refund_line_ids:
                         kit_total_in_invoice -= line.product_uom_id._compute_quantity(
-                            line.quantity, line.product_id.uom_id
-                        )
+                            line.quantity, line.product_id.uom_id, round=False
+                        ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
                     need_bom_lines = bom.bom_line_ids.filtered(
                         lambda line: line.product_id == product_analytic.product_id
                     )
                     bom_lines_uom_qty = 0
                     for bom_line in need_bom_lines:
-                        bom_lines_uom_qty += bom_line.product_uom_id._compute_quantity(bom_line.product_qty, bom_line.product_id.uom_id)
+                        bom_lines_uom_qty += (
+                            bom_line.product_uom_id._compute_quantity(
+                                bom_line.product_qty, bom_line.product_id.uom_id, round=False,
+                            ) / bom.product_uom_id._compute_quantity(
+                                bom.product_qty, product.uom_id, round=False,
+                            )
+                        )
                     total_in_invoice += kit_total_in_invoice * bom_lines_uom_qty
 
             product_analytic.in_invoice = total_in_invoice
