@@ -63,6 +63,8 @@ class ApprovalProductLine(models.Model):
     vataga_approved_quantity = fields.Float(string='Погоджена кількість', readonly=True, copy=False, digits='Product Unit of Measure')
     vataga_approved_uom_id = fields.Many2one('uom.uom', string='Погоджена одиниця вимірювання', readonly=True, copy=False, ondelete='restrict')
     vataga_can_resolve = fields.Boolean(string='Можна заповнити товар', compute='_compute_vataga_can_resolve')
+    vataga_can_delete_line = fields.Boolean(
+        compute='_compute_vataga_can_delete_line', compute_sudo=False)
     vataga_approval_type = fields.Selection(related='approval_request_id.approval_type', string='Тип затвердження', store=True, index=True, compute_sudo=False)
     vataga_request_status = fields.Selection(related='approval_request_id.request_status', string='Статус погодження', store=True, index=True, compute_sudo=False)
     vataga_request_subject = fields.Char(related='approval_request_id.vataga_display_subject', string='Тема заявки', store=True, compute_sudo=False)
@@ -397,21 +399,26 @@ class ApprovalProductLine(models.Model):
         purchases = self.filtered(lambda l: l.approval_request_id._vataga_is_purchase())
         purchases.approval_request_id._vataga_check_access('write')
         purchases.approval_request_id._vataga_lock()
+        # Protect the entire procured request, not only lines with their own FK.
+        if any(r._vataga_has_purchase_history() for r in purchases.approval_request_id):
+            raise UserError(_('Не можна видаляти позиції заявки з історією ЗНКП.'))
+        admin = self.env.user.has_group('approvals.group_approval_manager')
         deleting_parents = (self.env.context.get('_vataga_request_delete') is REQUEST_DELETE
                             and set(purchases.approval_request_id.ids) <= set(
                                 self.env.context.get('_vataga_delete_parent_ids', ())))
-        if any(l.approval_request_id._vataga_is_locked() for l in purchases) and not deleting_parents:
+        if (any(l.approval_request_id._vataga_is_locked() for l in purchases)
+                and not deleting_parents and not admin):
             raise UserError(_('Видаляти позиції надісланої або обробленої заявки заборонено.'))
-        if deleting_parents and self.env.user.has_group('approvals.group_approval_manager'):
-            # Native child rule permits unlink only while the parent is cancel;
-            # it otherwise defeats the explicit admin new/returned exception.
-            # Elevate ONLY these children of the already checked parent unlink,
-            # never standalone/RPC deletion or any unrelated category/record.
+        if purchases and admin:
+            # Native child unlink rules only permit selected parent states.
+            # The explicit Approvals-admin line exception preserves parent
+            # write/company checks, child ACL and the complete native MRO.
             parents = purchases.approval_request_id
-            parents._vataga_check_access('unlink')
+            if deleting_parents:
+                parents._vataga_check_access('unlink')
+                if any(not r._vataga_delete_allowed() for r in parents):
+                    raise AccessError(_('Видалення цієї закупочної заявки заборонено.'))
             purchases.check_access_rights('unlink')
-            if any(not r._vataga_delete_allowed() for r in parents):
-                raise AccessError(_('Видалення цієї закупочної заявки заборонено.'))
             if any(l.company_id and l.company_id not in self.env.companies for l in purchases):
                 raise AccessError(_('Товарні позиції належать недоступній компанії.'))
             remaining = self - purchases
@@ -419,6 +426,36 @@ class ApprovalProductLine(models.Model):
                 super(ApprovalProductLine, remaining).unlink()
             return super(ApprovalProductLine, purchases.sudo()).unlink()
         return super().unlink()
+
+    @api.depends('company_id', 'approval_request_id.approval_type',
+                 'approval_request_id.vataga_purchase_managed',
+                 'approval_request_id.vataga_rfq_created',
+                 'approval_request_id.product_line_ids.purchase_order_line_id',
+                 'approval_request_id.vataga_origin_purchase_order_ids')
+    @api.depends_context('uid', 'allowed_company_ids')
+    def _compute_vataga_can_delete_line(self):
+        admin = self.env.user.has_group('approvals.group_approval_manager')
+        acl = admin and self.check_access_rights('unlink', raise_exception=False)
+        for line in self:
+            line.vataga_can_delete_line = False
+            request = line.approval_request_id
+            if not acl or not isinstance(line.id, int) or not request._vataga_is_purchase():
+                continue
+            try:
+                request._vataga_check_access('write')
+                line.vataga_can_delete_line = bool(
+                    (not line.company_id or line.company_id in self.env.companies)
+                    and not request._vataga_has_purchase_history())
+            except AccessError:
+                pass
+
+    def action_vataga_delete_line(self):
+        self.ensure_one()
+        if (not self.env.user.has_group('approvals.group_approval_manager')
+                or not self.approval_request_id._vataga_is_purchase()):
+            raise AccessError(_('Видалення позиції цією дією доступне лише адміністратору затверджень.'))
+        self.unlink()
+        return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def _vataga_record_approval(self):
         self.ensure_one()

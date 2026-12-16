@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from lxml import etree
 from support import ROOT
-from test_odoo_contracts import request_module, line_module, workflow_internal, UserError
+from test_odoo_contracts import request_module, line_module, workflow_internal, UserError, AccessError
 
 
 class TestPurchaseManagerPolicy(unittest.TestCase):
@@ -59,14 +59,44 @@ class TestPurchaseManagerPolicy(unittest.TestCase):
             ids = [71]
             def _vataga_check_access(self, mode): pass
             def _vataga_lock(self): pass
-        parent = SimpleNamespace(_vataga_is_purchase=lambda: True, _vataga_is_locked=lambda: True)
+        parent = SimpleNamespace(_vataga_is_purchase=lambda: True, _vataga_is_locked=lambda: True, _vataga_has_purchase_history=lambda: False)
         class Lines(list):
             approval_request_id = Parents([parent])
             def filtered(self, predicate): return self
         for token, ids in [(True, [71]), ('REQUEST_DELETE', [71]),
                            (workflow_internal.REQUEST_DELETE, [72])]:
             lines = Lines([SimpleNamespace(approval_request_id=parent)])
-            lines.env = SimpleNamespace(context={
+            lines.env = SimpleNamespace(user=SimpleNamespace(has_group=lambda name: False), context={
                 '_vataga_request_delete': token, '_vataga_delete_parent_ids': ids})
             with patch.object(line_module, '_', lambda text: text), self.assertRaises(UserError):
                 line_module.ApprovalProductLine.unlink(lines)
+
+    def test_admin_line_delete_flag_is_independent_of_status_and_completeness(self):
+        class Lines(list):
+            def check_access_rights(self, mode, raise_exception=False): return self.acl
+        for status in ('new', 'pending', 'approved', 'refused', 'cancel'):
+            for admin, acl, history, write, expected in (
+                    (True, True, False, True, True), (False, True, False, True, False),
+                    (True, False, False, True, False), (True, True, True, True, False),
+                    (True, True, False, False, False)):
+                def check(mode):
+                    if not write: raise AccessError('No parent permission')
+                parent = SimpleNamespace(request_status=status, _vataga_is_purchase=lambda: True,
+                    _vataga_has_purchase_history=lambda: history, _vataga_check_access=check)
+                line = SimpleNamespace(id=7, approval_request_id=parent, company_id=1)
+                records = Lines([line]); records.acl = acl
+                records.env = SimpleNamespace(user=SimpleNamespace(has_group=lambda name: admin), companies=[1])
+                line_module.ApprovalProductLine._compute_vataga_can_delete_line(records)
+                self.assertEqual(line.vataga_can_delete_line, expected, (status, admin, history, write))
+
+    def test_admin_action_does_not_make_readonly_table_editable(self):
+        from odoo.tools.safe_eval import safe_eval
+        document = etree.parse(str(ROOT/'views/approval_request_views.xml'))
+        button = document.xpath('//button[@name="action_vataga_delete_line" and @icon]')[0]
+        self.assertEqual(button.get('groups'), 'approvals.group_approval_manager')
+        self.assertEqual(button.get('type'), 'object')
+        for kind, locked, hidden in [('purchase', True, False), ('purchase', False, True), (False, True, True)]:
+            self.assertEqual(safe_eval(button.get('column_invisible'), {
+                'parent': SimpleNamespace(approval_type=kind, vataga_lines_locked=locked)}), hidden)
+        readonly = document.xpath('//xpath[@expr="//field[@name=\'product_line_ids\']"]/attribute[@name="readonly"]')[0]
+        self.assertEqual(readonly.get('add'), 'vataga_lines_locked')
