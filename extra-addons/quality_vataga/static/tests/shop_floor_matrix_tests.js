@@ -119,6 +119,7 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         assert.strictEqual(production.data.qty_producing, 2, "existing partial fact is retained");
         calls[1][3].onClose();
         instance.resModel = "mrp.workorder";
+        instance.props.sessionOwner = { id: 580, name: "QA operator" };
         instance.record.qty_remaining = 1;
         instance.registerQualityProduction();
         assert.strictEqual(calls[2][2].qtyToProduce, 1, "native WO remainder takes priority");
@@ -174,12 +175,12 @@ QUnit.test("quality native menu hides disposal without available bad stock", (as
         quality_native_operations: true, quality_native_can_scrap: false}};
     const menu = Object.create(MrpMenuDialog.prototype);
     menu.props = {record: production};
-    assert.false(menu.qualityCanScrap, "fully good or exhausted scope has no scrap action");
+    assert.strictEqual(menu.qualityCanScrap, false, "fully good or exhausted scope has no scrap action");
     menu.props.record = {resModel: "mrp.workorder", data: {production_id: [31]},
         model: {root: {records: [production]}}};
-    assert.false(menu.qualityCanScrap, "WO menu uses the same parent scope");
+    assert.strictEqual(menu.qualityCanScrap, false, "WO menu uses the same parent scope");
     production.data.quality_native_can_scrap = true;
-    assert.true(menu.qualityCanScrap, "available confirmed bad stock retains native entry");
+    assert.strictEqual(menu.qualityCanScrap, true, "available confirmed bad stock retains native entry");
     production.data = {};
-    assert.true(menu.qualityCanScrap, "ordinary production keeps standard scrap");
+    assert.strictEqual(menu.qualityCanScrap, true, "ordinary production keeps standard scrap");
 });
