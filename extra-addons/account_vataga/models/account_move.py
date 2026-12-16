@@ -46,7 +46,11 @@ class AccountMove(models.Model):
     def create(self, vals_list):
         moves = super().create(vals_list)
         # Explicit distributions in incoming line values bypass precompute.
-        moves.filtered(lambda move: move._has_analytic_header()).invoice_line_ids.filtered(
+        # A reversal already copies the source line distributions. Reapplying
+        # its header here would replace a split (e.g. 50/50) with one contract.
+        moves.filtered(
+            lambda move: move._has_analytic_header() and not move.reversed_entry_id
+        ).invoice_line_ids.filtered(
             lambda line: line.display_type == 'product'
         )._compute_analytic_distribution()
         return moves

@@ -91,7 +91,17 @@ class PurchaseOrder(models.Model):
 
 
 class PurchaseOrderLine(models.Model):
-    _inherit = 'purchase.order.line'
+    _name = 'purchase.order.line'
+    _inherit = ['purchase.order.line', 'demand.allocation.mixin']
+
+    demand_contract_ids = fields.Many2many(
+        'account.analytic.account', 'demand_purchase_contract_rel',
+        'line_id', 'contract_id', compute='_compute_demand_contract_ids', store=True,
+    )
+
+    @api.depends('analytic_distribution', 'seller_contract_id', 'order_id.seller_contract_id')
+    def _compute_demand_contract_ids(self):
+        super()._compute_demand_contract_ids()
 
     seller_contract_id = fields.Many2one(
         'account.analytic.account', compute='_compute_seller_contract_id', store=True

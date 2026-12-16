@@ -143,34 +143,38 @@ class ProductAnalytic(models.Model):
         return arch
 
     @api.depends(
-        'sale_contract_id.seller_purchase_line_ids',
-        'sale_contract_id.seller_purchase_line_ids.seller_contract_id',
-        'sale_contract_id.seller_purchase_line_ids.qty_received',
-        'sale_contract_id.seller_purchase_line_ids.product_id',
+        'sale_contract_id.demand_purchase_line_ids',
+        'sale_contract_id.demand_purchase_line_ids.seller_contract_id',
+        'sale_contract_id.demand_purchase_line_ids.qty_received',
+        'sale_contract_id.demand_purchase_line_ids.product_id',
+        'sale_contract_id.demand_purchase_line_ids.analytic_distribution',
+        'sale_contract_id.demand_purchase_line_ids.product_uom',
+        'sale_contract_id.demand_purchase_line_ids.order_id.state',
+        'kit_bom_ids',
     )
     def _compute_qty_received(self):
         for product_analytic in self:
             purchase_lines = (
-                product_analytic.sale_contract_id.seller_purchase_line_ids.filtered(
-                    lambda line: line.product_id == product_analytic.product_id
+                product_analytic.sale_contract_id.demand_purchase_line_ids.filtered(
+                    lambda line: line.product_id == product_analytic.product_id and line.order_id.state in ('purchase', 'done')
                 )
             )
             total_qty_received = 0
             for line in purchase_lines:
                 total_qty_received += line.product_uom._compute_quantity(
-                    line.qty_received, line.product_id.uom_id
-                )
+                    line.qty_received, line.product_id.uom_id, round=False
+                ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
 
             for bom in product_analytic.kit_bom_ids:
-                for product in bom.product_id + bom.product_tmpl_id.product_variant_ids:
-                    kit_purchase_lines = product_analytic.sale_contract_id.seller_purchase_line_ids.filtered(
-                        lambda line: line.product_id == product
+                for product in bom.product_id or bom.product_tmpl_id.product_variant_ids:
+                    kit_purchase_lines = product_analytic.sale_contract_id.demand_purchase_line_ids.filtered(
+                        lambda line: line.product_id == product and line.order_id.state in ('purchase', 'done')
                     )
                     kit_total_in_received = 0
                     for line in kit_purchase_lines:
                         kit_total_in_received += line.product_uom._compute_quantity(
-                            line.qty_received, line.product_id.uom_id
-                        )
+                            line.qty_received, line.product_id.uom_id, round=False
+                        ) * line._get_demand_contract_share(product_analytic.sale_contract_id)
                     need_bom_lines = bom.bom_line_ids.filtered(
                         lambda line: line.product_id == product_analytic.product_id
                     )
@@ -178,9 +182,11 @@ class ProductAnalytic(models.Model):
                     for bom_line in need_bom_lines:
                         bom_lines_uom_qty += (
                             bom_line.product_uom_id._compute_quantity(
-                                bom_line.product_qty, bom_line.product_id.uom_id
+                                bom_line.product_qty, bom_line.product_id.uom_id, round=False
                             )
-                            / bom_line.bom_id.product_qty
+                            / bom.product_uom_id._compute_quantity(
+                                bom.product_qty, product.uom_id, round=False,
+                            )
                         )
                     total_qty_received += kit_total_in_received * bom_lines_uom_qty
             product_analytic.qty_received = total_qty_received
