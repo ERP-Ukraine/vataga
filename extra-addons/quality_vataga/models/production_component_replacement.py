@@ -487,9 +487,9 @@ class ReplacementRepair(models.Model):
             inherit_id=base.id, priority=1700, arch_db=etree.tostring(specs, encoding='unicode'))
         view = self.env.ref('quality_vataga.production_repair_studio_compact', raise_if_not_found=False)
         if view:
-            view.write(values)
+            view.with_context(load_all_views=True).write(values)
         else:
-            view = self.env['ir.ui.view'].create(values)
+            view = self.env['ir.ui.view'].with_context(load_all_views=True).create(values)
             self.env['ir.model.data'].create(dict(module='quality_vataga', name='production_repair_studio_compact',
                 model='ir.ui.view', res_id=view.id, noupdate=True))
 
