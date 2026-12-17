@@ -1,7 +1,7 @@
 {
     'name': 'Параметри якості обладнання Vataga',
     'summary': 'Параметри обладнання та налаштування контролю якості',
-    'version': '17.0.2.133',
+    'version': '17.0.2.134',
     'category': 'Manufacturing/Quality',
     'author': 'Vataga',
     'license': 'LGPL-3',
@@ -66,6 +66,8 @@
             'quality_vataga/static/src/shop_floor_my_workorders.xml',
         ],
         'web.qunit_suite_tests': [
+            'quality_vataga/static/tests/runner_host_setup.js',
+            'quality_vataga/static/tests/runner_host_setup_tests.js',
             'quality_vataga/static/tests/quality_selection_tests.js',
             'quality_vataga/static/tests/measurement_matrix_tests.js',
             'quality_vataga/static/tests/measurement_matrix_queue_tests.js',

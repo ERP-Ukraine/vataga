@@ -351,6 +351,30 @@ QUnit.module("quality_vataga Shop Floor pages and counters", () => {
         assert.strictEqual(display.qualityShopFloorCounts, undefined, "native counters are retained outside WO mode");
     });
 
+    QUnit.test("a workorder entry restores All/Done after a native document without leaking another entry", (assert) => {
+        const display = makeDisplay();
+        const context = {workcenter_id: 106, active_model: "mrp.workorder", active_id: 1213};
+        display.props.context = context;
+        display.state.activeWorkcenter = 0;
+        display.env.searchModel.exportState = () => ({query: [{searchItemId: 12}], searchItems: [[12, {name: "filter_done"}]]});
+        display.env.searchModel.state.workorderFilters = [{name: "done", isActive: true}];
+        const key = shopFloorStorageKey(display.env, context);
+        const action = Object.create(MrpDisplayAction.prototype);
+        Object.assign(action, {env: display.env, props: {action: {context}},
+            withSearchProps: {context, searchModelArgs: {}}});
+        try {
+            assert.strictEqual(action.qualityWithSearchProps, action.withSearchProps, "first entry keeps native defaults");
+            saveShopFloorState(display);
+            const restored = action.qualityWithSearchProps;
+            assert.strictEqual(readShopFloorState(display.env, context).workcenter, 0, "All survives, not the forced default center");
+            assert.deepEqual(JSON.parse(restored.globalState.searchModel), display.env.searchModel.exportState(), "Done/search use native state");
+            assert.deepEqual(restored.searchModelArgs.qualitySavedStates, ["done"]);
+            assert.strictEqual(readShopFloorState(display.env, {...context, active_id: 1214}), null, "another order retains its own defaults");
+            assert.notEqual(key, shopFloorStorageKey(display.env), "normal app storage is separate");
+            assert.notEqual(key, shopFloorStorageKey(display.env, {...context, workcenter_id: 107}));
+        } finally { browser.sessionStorage.removeItem(key); }
+    });
+
     QUnit.test("refresh reuses the native WithSearch state; an explicit dashboard center takes priority", (assert) => {
         const display = makeDisplay();
         const key = shopFloorStorageKey(display.env);

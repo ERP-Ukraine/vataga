@@ -22,14 +22,19 @@ export function completedShopFloorDomain(globalDomain, requestedDomain) {
         ? ['state', 'in', [...term[2], 'done']] : term);
 }
 
-export function shopFloorStorageKey(env) {
+export function shopFloorStorageKey(env, context = {}) {
     const companies = env.services.company?.activeCompanyIds || [];
-    return `${env.localStorageName}.quality_shop_floor.v1.companies_${companies.join("-")}`;
+    // A forced center is the default for a NEW entry, not for every breadcrumb
+    // return. Keep its saved selection/search separate from the general app
+    // and from other workorder/dashboard entries.
+    const entry = context.workcenter_id
+        ? `.entry_${JSON.stringify([context.workcenter_id, context.active_model || "", context.active_id || false])}` : "";
+    return `${env.localStorageName}.quality_shop_floor.v1.companies_${companies.join("-")}${entry}`;
 }
 
-export function readShopFloorState(env) {
+export function readShopFloorState(env, context = {}) {
     try {
-        const value = JSON.parse(browser.sessionStorage.getItem(shopFloorStorageKey(env)));
+        const value = JSON.parse(browser.sessionStorage.getItem(shopFloorStorageKey(env, context)));
         if (value?.version !== 1 || !Number.isInteger(value.workcenter)
             || !Array.isArray(value.states) || typeof value.searchModel !== "string") {
             return null;
@@ -43,7 +48,7 @@ export function readShopFloorState(env) {
 
 export function saveShopFloorState(display) {
     try {
-        browser.sessionStorage.setItem(shopFloorStorageKey(display.env), JSON.stringify({
+        browser.sessionStorage.setItem(shopFloorStorageKey(display.env, display.props.context), JSON.stringify({
             version: 1,
             workcenter: display.state.activeWorkcenter,
             offset: display.model.root.offset,
@@ -62,10 +67,7 @@ export function saveShopFloorState(display) {
 patch(MrpDisplayAction.prototype, {
     get qualityWithSearchProps() {
         const props = this.withSearchProps;
-        if (this.props.action.context.workcenter_id) {
-            return props;
-        }
-        const saved = readShopFloorState(this.env);
+        const saved = readShopFloorState(this.env, this.props.action.context);
         if (!saved) {
             return props;
         }

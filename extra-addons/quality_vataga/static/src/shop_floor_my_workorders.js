@@ -169,7 +169,7 @@ patch(ControlPanelButtons.prototype, {
 patch(MrpDisplay.prototype, {
     setup() {
         super.setup();
-        const saved = !this.props.context.workcenter_id && readShopFloorState(this.env);
+        const saved = readShopFloorState(this.env, this.props.context);
         if (saved && (saved.workcenter === 0 || saved.workcenter === -1
             || this.state.workcenters.some(({ id }) => id === saved.workcenter))) {
             this.state.activeWorkcenter = saved.workcenter;
