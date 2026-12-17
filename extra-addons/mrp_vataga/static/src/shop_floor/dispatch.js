@@ -162,6 +162,17 @@ patch(MrpDisplaySearchModel.prototype, {
         super.setup(...arguments);
         for (const filter of this.state.workorderFilters) filter.string = dispatchCaption(filter.name);
     },
+    _importState() {
+        const result = super._importState(...arguments);
+        // Saved native search state includes captions as well as domains.
+        // Refresh only known captions; retain every query/domain/assignment.
+        const labels = {todo: _t("Незавершені замовлення"), filter_done: _t("Виконані замовлення"),
+            filter_ready: _t("Забезпечені замовлення")};
+        for (const item of Object.values(this.searchItems || {})) {
+            if (labels[item.name]) item.description = labels[item.name];
+        }
+        return result;
+    },
     _getFacets() {
         return super._getFacets().map(facet => facet.groupId === 0 && facet.separator === "or"
             ? {...facet, separator: _t("або")} : facet);

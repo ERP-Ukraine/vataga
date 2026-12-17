@@ -58,6 +58,12 @@
             <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/></xpath>
             <xpath expr="//notebook//field[@name='description']" position="attributes"><attribute name="readonly" add="incoming_hold_id or production_case_mo_id" separator=" or "/><attribute name="invisible" add="production_native_operations and production_route != 'board'" separator=" or "/></xpath>
             <xpath expr="//notebook/page[.//field[@name='description']]" position="attributes"><attribute name="invisible" add="production_native_operations and production_route != 'board'" separator=" or "/></xpath>
+            <xpath expr="//group[field[@name='production_nonconformity']]" position="after">
+                <xpath expr="//notebook[.//field[@name='description']]" position="move"/>
+            </xpath>
+            <xpath expr="//field[@name='title']" position="attributes"><attribute name="invisible" add="production_native_operations and production_route != 'board' and not title" separator=" or "/></xpath>
+            <xpath expr="//field[@name='workcenter_id']" position="attributes"><attribute name="invisible" add="production_native_operations and production_route != 'board' and not workcenter_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="invisible" add="production_native_operations and production_route != 'board' and not picking_id" separator=" or "/></xpath>
             <xpath expr="//field[@name='quality_failure_snapshot']/.." position="attributes"><attribute name="invisible">not quality_failure_snapshot or incoming_hold_id or production_case_mo_id</attribute></xpath>
         </field>
     </record>

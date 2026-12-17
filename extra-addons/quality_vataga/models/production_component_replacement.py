@@ -463,7 +463,9 @@ class ReplacementRepair(models.Model):
         from copy import deepcopy
         from lxml import etree
         base = self.env.ref('repair.view_repair_order_form')
-        combined = base._get_combined_arch()
+        # Odoo excludes database/Studio views during module initialization unless
+        # explicitly requested. Their fields are already loaded at this stage.
+        combined = base.with_context(load_all_views=True)._get_combined_arch()
         specs = etree.Element('data')
         insert = etree.SubElement(specs, 'xpath', expr='//sheet/notebook', position='after')
         details = etree.SubElement(insert, 'details', name='quality_production_repair_properties',

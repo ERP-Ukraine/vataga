@@ -34,7 +34,7 @@
             </div>
         </xpath>
         <xpath expr="//div[hasclass('card-header')]" position="attributes">
-            <attribute name="t-att-title">props.record.resModel === 'mrp.workorder' ? (active ? 'Натисніть, щоб зупинити свій таймер' : (props.record.data.vataga_dispatch_detail || 'Натисніть, щоб розпочати роботу')) : ''</attribute>
+            <attribute name="t-att-title">props.record.resModel === 'mrp.workorder' ? (['done', 'cancel'].includes(props.record.data.state) ? 'Завершена або скасована операція' : active ? 'Натисніть, щоб зупинити свій таймер' : (props.record.data.vataga_dispatch_detail || 'Натисніть, щоб розпочати роботу')) : ''</attribute>
         </xpath>
     </t>
     <t t-inherit="mrp_workorder.MrpDisplayWorkorderFooter" t-inherit-mode="extension">
