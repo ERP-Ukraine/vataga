@@ -13,6 +13,13 @@
             <xpath expr="//page[@name='quality_vataga_measurements']" position="attributes">
                 <attribute name="autofocus">autofocus</attribute>
             </xpath>
+            <xpath expr="//sheet" position="after">
+                <footer>
+                    <button special="save" string="Зберегти" class="btn-primary" invisible="quality_state != 'none'"/>
+                    <button special="cancel" string="Відмінити" class="btn-secondary" invisible="quality_state != 'none'"/>
+                    <button special="cancel" string="Закрити" class="btn-primary" invisible="quality_state == 'none'"/>
+                </footer>
+            </xpath>
         </field>
     </record>
     <record id="quality_check_shop_floor_matrix_readonly_form" model="ir.ui.view">
@@ -21,7 +28,7 @@
         <field name="mode">primary</field><field name="priority">2100</field>
         <field name="arch" type="xml">
             <xpath expr="//form" position="attributes"><attribute name="create">0</attribute><attribute name="edit">0</attribute><attribute name="delete">0</attribute></xpath>
-            <xpath expr="//sheet" position="after"><footer><button special="cancel" string="Закрити" class="btn-primary"/></footer></xpath>
+            <xpath expr="//footer" position="replace"><footer><button special="cancel" string="Закрити" class="btn-primary"/></footer></xpath>
         </field>
     </record>
 </odoo>

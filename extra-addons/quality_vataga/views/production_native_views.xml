@@ -170,7 +170,7 @@
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-wrench"
-                        string="Обробити брак" invisible="not quality_production_case_enabled or (quality_native_operations and not quality_native_can_scrap and not quality_native_can_unbuild and not quality_native_can_repair)"/>
+                        string="Обробити брак" invisible="not quality_production_case_enabled or not quality_has_production_defect or (quality_native_operations and not quality_native_can_scrap and not quality_native_can_unbuild and not quality_native_can_repair)"/>
                 <button name="action_open_native_quality_document" type="object" class="oe_stat_button" icon="fa-history"
                         string="Історія браку" invisible="not quality_native_operations or not quality_has_production_defect or quality_native_can_scrap or quality_native_can_unbuild or quality_native_can_repair"/>
             </xpath>

@@ -38,7 +38,7 @@
                     <field name="quality_c_decision_id" string="Історичне рішення" invisible="not quality_c_decision_id"/><field name="quality_c_alert_id" string="Сповіщення про якість"/>
                     <field name="quality_c_unit_id" invisible="not quality_c_unit_id"/><field name="quality_c_check_id" string="Повторна перевірка" invisible="not quality_c_check_id"/>
                     <field name="quality_c_point_ids" string="Обов’язкові контрольні точки" widget="many2many_tags"/>
-                    <p class="text-muted" invisible="state in ('done', 'cancel')">Виріб залишається у карантині. Нові перевірки створюються після фактичного завершення ремонту. Для нового звичайного ремонту фактичні заміни вводяться безпосередньо у «Частини».</p>
+                    <p colspan="2" class="text-muted" invisible="state in ('done', 'cancel')">Виріб залишається у карантині. Нові перевірки створюються після фактичного завершення ремонту. Для нового звичайного ремонту фактичні заміни вводяться безпосередньо у «Частини».</p>
                 </group>
             </xpath>
             <xpath expr="//header" position="inside">
