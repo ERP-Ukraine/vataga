@@ -264,9 +264,11 @@ export class QualityMeasurementMatrix extends Component {
             }
             this.props.record.model?.bus?.trigger("FIELD_IS_DIRTY", false);
             return true;
-        } catch {
+        } catch (error) {
             // Retain every unsaved draft and block native completion until retry.
             this.state.saveError = "Не вдалося зберегти показники. Введені значення залишено у формі. Повторіть збереження; перевірку ще не можна завершити.";
+            const reason = error?.data?.message || error?.message;
+            if (reason) this.state.saveError += " Причина: " + reason;
             this.notification.add(this.state.saveError, { type: "danger" });
             return false;
         } finally {
