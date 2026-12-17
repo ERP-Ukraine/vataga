@@ -471,6 +471,8 @@ class ReplacementRepair(models.Model):
         details = etree.SubElement(insert, 'details', name='quality_production_repair_properties',
             invisible='not quality_internal_production_repair')
         etree.SubElement(details, 'summary').text = 'Додаткові реквізити'
+        # Self-contained even on the first installation, before the later form extension.
+        etree.SubElement(details, 'field', name='quality_internal_production_repair', invisible='1')
         group = etree.SubElement(details, 'group')
         for name in ('x_studio_finance_top', 'x_studio_technical_poc', 'x_studio_boolean_field_60g_1j60g5uf8'):
             nodes = combined.xpath("//field[@name='%s'][not(ancestor::details[@name='quality_production_repair_properties'])]" % name)
@@ -479,7 +481,11 @@ class ReplacementRepair(models.Model):
             original = deepcopy(nodes[0])
             original.set('invisible', original.get('invisible', 'False').replace('quality_internal_production_repair', 'False'))
             group.append(original)
-            rule = etree.SubElement(specs, 'xpath', expr="//field[@name='%s'][not(ancestor::details[@name='quality_production_repair_properties'])]" % name, position='attributes')
+            target = "//field[@name='%s'][not(ancestor::details[@name='quality_production_repair_properties'])]" % name
+            # Other views are also validated during upgrade with Studio temporarily
+            # excluded. Use the same native hidden-field fallback as ui_cleanup_views.
+            target += " | //field[@name='unreserve_visible'][not(%s)]" % target
+            rule = etree.SubElement(specs, 'xpath', expr=target, position='attributes')
             etree.SubElement(rule, 'attribute', name='invisible', add='quality_internal_production_repair', separator=' or ')
         if not len(group):
             return

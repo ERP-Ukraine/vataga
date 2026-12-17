@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- Refresh the optional persisted Studio extension before any Repair view is validated. -->
+    <function model="repair.order" name="_configure_internal_repair_studio_view"/>
     <record id="quality_check_view_form_measurement_matrix" model="ir.ui.view">
         <field name="name">quality.check.form.measurement.matrix</field>
         <field name="model">quality.check</field>

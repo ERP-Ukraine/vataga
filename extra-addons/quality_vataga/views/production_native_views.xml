@@ -223,5 +223,4 @@
             <xpath expr="//sheet/notebook" position="before"><p class="text-muted" invisible="not quality_native_alert_id or move_ids">Доопрацювання без заміни компонентів. Заповнювати таблицю деталей не потрібно.</p></xpath>
         </field>
     </record>
-    <function model="repair.order" name="_configure_internal_repair_studio_view"/>
 </odoo>
