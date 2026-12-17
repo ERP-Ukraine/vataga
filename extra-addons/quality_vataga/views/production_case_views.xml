@@ -58,10 +58,10 @@
                 <field name="production_current_decision_id" invisible="1"/>
                 <field name="production_d_requested_at" invisible="1"/>
                 <field name="production_residual_operation_ids" invisible="1"/>
-                <group string="Виробничий брак — підтверджений залишок" invisible="not production_case_mo_id">
+                <group string="Виробниче замовлення та результат" invisible="not production_case_mo_id">
                     <group>
                         <field name="production_case_mo_id" string="Виробниче замовлення"/>
-                        <field name="production_disposition_id" string="Розподіл ВТК"/>
+                        <field name="production_disposition_id" string="Розподіл ВТК" invisible="production_native_operations and production_route != 'board'"/>
                         <field name="production_case_status" invisible="production_native_operations and production_route != 'board'"/>
                         <field name="production_route" string="Маршрут обробки" invisible="production_native_operations and production_route != 'board'"/>
                         <field name="production_case_reason" invisible="not production_case_reason or (production_native_operations and production_route != 'board')"/>
@@ -69,9 +69,10 @@
                     <group>
                         <field name="production_case_produced_qty"/>
                         <field name="production_case_released_qty"/>
-                        <field name="production_case_held_qty"/>
-                        <field name="production_case_disposed_qty"/>
+                        <field name="production_case_held_qty" string="Залишок у карантині, шт."/>
+                        <field name="production_case_disposed_qty" invisible="not production_case_disposed_qty"/>
                     </group>
+                    <field name="production_nonconformity" readonly="1" colspan="2" invisible="not production_nonconformity"/>
                     <group string="Відповідальні" colspan="2" invisible="production_native_operations and production_route != 'board'">
                         <field name="production_assignments_missing" invisible="1"/>
                         <field name="production_profile_available" invisible="1"/>
@@ -110,11 +111,11 @@
                         <field name="decision_reason" string="Обґрунтування рішення техради" readonly="not production_case_can_prepare"/>
                         <field name="approval_user_id" readonly="not production_case_can_assign" options="{'no_create': True}"/>
                     </group>
-                    <group string="Наступна дія" colspan="2"><field name="production_next_action" readonly="1" nolabel="1" colspan="2"/></group>
+                    <group string="Наступна дія" colspan="2" invisible="production_native_operations and production_route != 'board'"><field name="production_next_action" readonly="1" nolabel="1" colspan="2"/></group>
                     <details colspan="2"><summary>Потрібен додатковий аналіз техради</summary>
                         <p>Передавайте складні випадки за потреби. Нові звичайні випадки обробляються стандартними документами без попереднього погодження.</p>
                         <p>Для передачі потрібні окрема причина та команда техради з налаштованим колективним погодженням. Передачу виконує інспектор ВТК або призначений майстер.</p>
-                        <group><field name="team_id" string="Команда техради" readonly="not production_case_can_escalate and production_route != 'board'"/>
+                        <group><field name="team_id" string="Команда — оберіть техраду" readonly="not production_case_can_escalate and production_route != 'board'"/>
                             <field name="production_analysis_reason" readonly="not production_case_can_escalate"/>
                         </group>
                         <button name="action_escalate_production_analysis" type="object" string="Передати на аналіз техраді"
@@ -158,13 +159,13 @@
                             invisible="production_route != 'board' or not production_case_ready or not is_approved or not production_case_can_execute or decision_type != 'accept_as_is'"/>
                     <field name="board_transfer_id" readonly="1" invisible="not board_transfer_id"/>
                     <details colspan="2"><summary>Історія рішень, первинні перевірки та складські документи</summary>
-                    <field name="production_decision_ids" readonly="1" nolabel="1">
+                    <field name="production_decision_ids" readonly="1" nolabel="1" invisible="not production_decision_ids">
                         <tree create="0" delete="0"><field name="recorded_at" string="Дата"/><field name="event" string="Подія"/><field name="route" string="Маршрут"/>
                             <field name="actor_id" string="Виконав дію"/><field name="master_id" string="Майстер"/>
                             <field name="executor_id" string="Виконавець"/><field name="reason" string="Підстава"/></tree>
                     </field>
-                    <separator string="Первинні QC — результати збережено"/>
-                    <field name="production_case_check_ids" readonly="1" nolabel="1">
+                    <separator string="Первинні перевірки — результати збережено" invisible="not production_case_check_ids"/>
+                    <field name="production_case_check_ids" readonly="1" nolabel="1" invisible="not production_case_check_ids">
                         <tree create="0" delete="0"><field name="name"/><field name="workorder_id"/>
                             <field name="automatic_sample_lot_id" string="Партія / серійний номер"/><field name="automatic_sample_count" string="Кількість зразків"/><field name="quality_state"/></tree>
                     </field>
@@ -173,6 +174,7 @@
                             <field name="executed_by_id"/><field name="executed_at"/></tree>
                     </field>
                     </details>
+                    <details colspan="2"><summary>Первинний опис та історичні відомості</summary><field name="description" readonly="1" nolabel="1"/></details>
                     <details groups="base.group_system"><summary>Зафіксовані докази FAIL</summary>
                         <field name="production_case_evidence_text" readonly="1" nolabel="1"/>
                     </details>

@@ -10,7 +10,7 @@
                     <field name="quality_native_can_scrap" invisible="1"/>
                     <field name="quality_native_can_unbuild" invisible="1"/>
                     <field name="quality_native_can_repair" invisible="1"/>
-                    <p colspan="2">Акт фіксує невідповідність. Попереднє рішення майстра та окремий виконавець не потрібні. Операції доступні за стандартними правами Odoo після завершення виробництва й обов’язкового контролю.</p>
+                    <p colspan="2" invisible="quality_native_can_scrap or quality_native_can_unbuild or quality_native_can_repair or not production_case_held_qty">Операції доступні після завершення виробництва й обов’язкового контролю за стандартними правами користувача.</p>
                     <button name="action_open_native_scrap" type="object" string="Брак" invisible="not quality_native_can_scrap" class="btn-primary"/>
                     <button name="action_open_native_unbuild" type="object" string="Розбирання" invisible="not quality_native_can_unbuild" class="btn-secondary"/>
                     <button name="action_open_native_repair" type="object" string="Ремонт" invisible="not quality_native_can_repair" class="btn-secondary"/>
@@ -80,6 +80,7 @@
                 <field name="quality_actual_sort_requires_check" invisible="1"/>
                 <field name="quality_actual_sort_has_ids" invisible="1"/>
                 <field name="quality_actual_sort_has_lots" invisible="1"/>
+                <field name="quality_actual_sort_pending" invisible="1"/>
                 <group string="Фактичне повернення" invisible="not quality_actual_return or state != 'draft'">
                     <p colspan="2" invisible="state != 'draft'">Кількість попередньо запропонована за фактичним загальним споживанням. Уточніть те, що реально повертається з обраного виробу. Розрахунок не є доказом його фізичного складу. Нуль — компонент не повертається.</p>
                     <field name="quality_return_line_ids" nolabel="1" colspan="2" readonly="state != 'draft'">
@@ -91,20 +92,24 @@
                     </field>
                 </group>
                 <group string="Сортування" invisible="not quality_actual_return or state != 'done'">
-                    <p colspan="2">Для звичайних компонентів зазначте придатну та непридатну кількість. Решта залишиться в карантині. Для компонентів з обов’язковим контролем розподіл визначається його результатами.</p>
+                    <p colspan="2" invisible="not quality_actual_sort_pending">Зазначте кількість на склад і на списання. Невизначений залишок лишається в карантині. Обов’язковий контроль застосовується лише до налаштованих компонентів.</p>
+                    <p colspan="2" invisible="quality_actual_sort_pending">Сортування завершено. Фактичні результати та пов’язані документи наведено нижче.</p>
                     <field name="quality_actual_sort_line_ids" nolabel="1" colspan="2" readonly="False" options="{'link': False, 'unlink': False}">
                         <tree editable="bottom" create="0" delete="0">
                             <field name="product_id" readonly="1"/><field name="lot_id" readonly="1" column_invisible="not parent.quality_actual_sort_has_lots"/>
                             <field name="quality_unit_ids" widget="many2many_tags" readonly="1" column_invisible="not parent.quality_actual_sort_has_ids"/>
-                            <field name="quality_sort_remaining_qty" readonly="1"/>
+                            <field name="quantity" string="Повернуто" readonly="1" optional="hide"/>
+                            <field name="quality_sorted_good_qty" string="На складі" readonly="1"/>
+                            <field name="quality_sorted_bad_qty" string="Списано" readonly="1"/>
+                            <field name="quality_sort_remaining_qty" string="Залишок" readonly="1"/>
                             <field name="quality_sort_requires_check" readonly="1" column_invisible="not parent.quality_actual_sort_requires_check"/>
-                            <field name="quality_sort_good_qty" readonly="quality_sort_requires_check"/>
-                            <field name="quality_sort_bad_qty" readonly="quality_sort_requires_check"/>
+                            <field name="quality_sort_good_qty" string="На склад" column_invisible="not parent.quality_actual_sort_pending" readonly="quality_sort_requires_check or quality_sort_remaining_qty &lt;= 0 or not parent.quality_sort_can_execute"/>
+                            <field name="quality_sort_bad_qty" string="На списання" column_invisible="not parent.quality_actual_sort_pending" readonly="quality_sort_requires_check or quality_sort_remaining_qty &lt;= 0 or not parent.quality_sort_can_execute"/>
                             <field name="product_uom_id" readonly="1"/>
                         </tree>
                     </field>
                     <field name="quality_actual_sort_picking_ids" readonly="1" widget="many2many_tags"/>
-                    <field name="quality_component_scrap_ids" readonly="1" invisible="not quality_component_scrap_ids or quality_actual_sort_requires_check"/>
+                    <field name="quality_component_scrap_ids" readonly="1" widget="many2many_tags" string="Списання компонентів" invisible="not quality_component_scrap_ids or quality_actual_sort_requires_check"/>
                 </group>
             </xpath>
         </field>
@@ -206,4 +211,17 @@
         <field name="model_id" ref="model_quality_unbuild_return_line"/>
         <field name="domain_force">[('unbuild_id.company_id', 'in', company_ids)] if user.has_group('quality.group_quality_manager') else [('unbuild_id.company_id', 'in', company_ids), '|', ('unbuild_id.quality_alert_id.production_native_operations', '=', True), '|', '|', ('unbuild_id.quality_alert_id.production_executor_id', '=', user.id), ('unbuild_id.quality_alert_id.production_master_id', '=', user.id), ('unbuild_id.quality_alert_id.approval_user_id', '=', user.id)]</field>
     </record>
+    <record id="quality_internal_repair_compact" model="ir.ui.view">
+        <field name="name">repair.order.internal.production.compact</field><field name="model">repair.order</field>
+        <field name="inherit_id" ref="repair.view_repair_order_form"/><field name="priority">1600</field>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside"><field name="quality_native_alert_id" invisible="1"/><field name="quality_internal_production_repair" invisible="1"/></xpath>
+            <xpath expr="//field[@name='partner_id']" position="attributes"><attribute name="invisible" add="quality_native_alert_id and not partner_id and not under_warranty and not picking_id and not sale_order_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='under_warranty']" position="attributes"><attribute name="invisible" add="quality_native_alert_id and not partner_id and not under_warranty and not picking_id and not sale_order_id" separator=" or "/></xpath>
+            <xpath expr="//field[@name='picking_id']" position="attributes"><attribute name="invisible" add="quality_native_alert_id and not partner_id and not under_warranty and not picking_id and not sale_order_id" separator=" or "/></xpath>
+            <xpath expr="//page[@name='parts']" position="attributes"><attribute name="invisible" add="quality_native_alert_id and state in ('done', 'cancel') and not move_ids" separator=" or "/></xpath>
+            <xpath expr="//sheet/notebook" position="before"><p class="text-muted" invisible="not quality_native_alert_id or move_ids">Доопрацювання без заміни компонентів. Заповнювати таблицю деталей не потрібно.</p></xpath>
+        </field>
+    </record>
+    <function model="repair.order" name="_configure_internal_repair_studio_view"/>
 </odoo>

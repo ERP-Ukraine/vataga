@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, useState } from "@odoo/owl";
+import { Component, useState, useEffect, useRef } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { AutoComplete } from "@web/core/autocomplete/autocomplete";
 import { View } from "@web/views/view";
@@ -8,6 +8,8 @@ import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
 import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action";
+import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
+import { MrpDisplaySearchModel } from "@mrp_workorder/mrp_display/search_model";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 
 export class OrderComponentsDialog extends Component {
@@ -52,7 +54,7 @@ export class WorkcenterOperatorDialog extends Component {
 patch(MrpDisplayAction.prototype, {
     get fieldsStructure() {
         const fields = super.fieldsStructure;
-        fields["mrp.workorder"].push("vataga_dispatch_state");
+        fields["mrp.workorder"].push("vataga_dispatch_state", "vataga_dispatch_detail");
         return fields;
     },
 });
@@ -118,5 +120,50 @@ patch(MrpDisplayRecord.prototype, {
     async openOrderComponents() {
         const action = await this.model.orm.call("mrp.workorder", "action_shop_floor_components", [[this.props.record.resId]]);
         this.dialog.add(OrderComponentsDialog, { action });
+    },
+});
+
+// Presentation only: readiness and all start/registration guards stay on the server.
+export function dispatchCaption(state) {
+    return {ready: _t("Готова до роботи"), progress: _t("У роботі"),
+        pending: _t("Очікує попередньої операції"), waiting: _t("Недостатньо компонентів"),
+        done: _t("Завершена"), cancel: _t("Скасована")}[state] || "";
+}
+patch(MrpDisplayRecord.prototype, {
+    get vatagaReadinessCaption() { return dispatchCaption(this.props.record.data.vataga_dispatch_state); },
+});
+patch(ControlPanelButtons.prototype, {
+    setup() {
+        super.setup();
+        const centers = useRef("vatagaCenters");
+        useEffect(() => {
+            const root = centers.el;
+            const reveal = () => {
+                const selected = root?.querySelector("button.active");
+                if (!selected) return;
+                const container = root.getBoundingClientRect();
+                const item = selected.getBoundingClientRect();
+                if (item.left < container.left) root.scrollLeft += item.left - container.left;
+                else if (item.right > container.right - 42) root.scrollLeft += item.right - container.right + 42;
+            };
+            reveal();
+            const observer = new ResizeObserver(reveal);
+            if (root) observer.observe(root);
+            return () => observer.disconnect();
+        }, () => [this.props.activeWorkcenter, this.props.workcenters.length]);
+    },
+    get workcenterButtons() {
+        return super.workcenterButtons.map(([id, item]) => [id, {...item,
+            name: id === "0" ? _t("Усі замовлення") : id === "-1" ? _t("Мої операції") : item.name}]);
+    },
+});
+patch(MrpDisplaySearchModel.prototype, {
+    setup() {
+        super.setup(...arguments);
+        for (const filter of this.state.workorderFilters) filter.string = dispatchCaption(filter.name);
+    },
+    _getFacets() {
+        return super._getFacets().map(facet => facet.groupId === 0 && facet.separator === "or"
+            ? {...facet, separator: _t("або")} : facet);
     },
 });

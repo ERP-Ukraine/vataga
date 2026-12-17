@@ -3,6 +3,8 @@
 Profiles are authorized by a coordinator. All assignments retain the existing
 company, role and immutable decision checks; this module posts no stock.
 """
+from markupsafe import Markup
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -56,6 +58,16 @@ class WorkcenterResponsibilityProfile(models.Model):
 
 class ProductionCasePresentation(models.Model):
     _inherit = 'quality.alert'
+
+    production_nonconformity = fields.Html(string='Виявлена невідповідність',
+        compute='_compute_nonconformity', compute_sudo=True)
+
+    @api.depends('production_case_evidence')
+    def _compute_nonconformity(self):
+        # Display the preserved evidence, not the historical quarantine instruction.
+        for case in self:
+            case.production_nonconformity = Markup('').join(
+                Markup(row.get('description') or '') for row in (case.production_case_evidence or {}).values())
 
     production_assignments_missing = fields.Boolean(compute='_compute_case_presentation')
     production_profile_available = fields.Boolean(compute='_compute_case_presentation')

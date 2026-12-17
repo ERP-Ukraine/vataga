@@ -37,7 +37,7 @@
 
     table {
         width: 100%;
-        min-width: 900px;
+        min-width: 580px;
         margin-bottom: 0;
     }
 
@@ -75,4 +75,18 @@
     .o_quality_measurement_result {
         text-align: center;
     }
+}
+
+// Only this short, ungrouped equipment list: remove native filler rows.
+.o_quality_equipment_compact {
+    .o_list_renderer { min-height: 0 !important; }
+    tbody > tr:not(.o_data_row):not(.o_field_x2many_list_row_add) { display: none; }
+}
+@media (max-width: 1024px) {
+    .o_quality_measurement_matrix {
+        th, td { min-width: 125px; }
+        .o_quality_measurement_dynamic { min-width: 165px; }
+        .o_quality_measurement_fixed { min-width: 120px; }
+    }
+    .o_quality_shop_floor_matrix .btn { white-space: normal; text-align: left; }
 }

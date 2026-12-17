@@ -62,7 +62,7 @@ patch(MrpDisplayAction.prototype, {
             "mrp.production": [...fields["mrp.production"], "priority", "quality_shop_floor_registration_required",
                 "quality_has_production_defect", "quality_shop_floor_can_print_labels", "quality_native_operations",
                 "quality_native_can_scrap", "quality_native_can_unbuild", "quality_native_can_repair"],
-            "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage"],
+            "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage", "quality_shop_floor_label"],
         };
     },
 });

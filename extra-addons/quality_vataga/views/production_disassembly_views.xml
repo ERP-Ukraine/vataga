@@ -41,7 +41,7 @@
             </xpath>
             <xpath expr="//field[@name='production_decision_ids']" position="after">
                 <field name="quality_unbuild_ids" readonly="1" nolabel="1" groups="mrp.group_mrp_user"
-                       invisible="not quality_unbuild_ids">
+                       invisible="not quality_unbuild_ids or (production_native_operations and production_route != 'board')">
                     <tree create="0" edit="0" delete="0">
                         <field name="name"/><field name="lot_id"/><field name="product_qty"/>
                         <field name="quality_unit_ids" widget="many2many_tags"/><field name="state"/>
@@ -93,7 +93,7 @@
                 <attribute name="readonly">has_tracking == 'serial' or state != 'draft'</attribute>
             </xpath>
             <xpath expr="//sheet/group" position="before">
-                <field name="quality_alert_id" invisible="1"/>
+                <field name="quality_alert_id" invisible="1"/><field name="quality_actual_return" invisible="1"/>
                 <group string="Акт невідповідності та браковані вироби" invisible="not quality_alert_id">
                     <field name="quality_alert_id" force_save="1"/>
                     <field name="quality_disposition_id"/>
@@ -102,7 +102,7 @@
                            domain="[('id', 'in', quality_allowed_unit_ids)]"
                            options="{'no_create': True, 'no_create_edit': True}"/>
                     <field name="quality_cancel_reason" invisible="state == 'done'" readonly="state != 'draft'"/>
-                    <div class="text-muted" colspan="2">Відновлені компоненти залишаються у захищеній зоні до перевірки та сортування. Початковий FAIL не змінюється.</div>
+                    <div class="text-muted" colspan="2" invisible="quality_actual_return and state == 'done'">Відновлені компоненти залишаються у захищеній зоні до перевірки та сортування. Початковий FAIL не змінюється.</div>
                 </group>
                 <group string="Перевірка і сортування компонентів" invisible="not quality_alert_id or state != 'done'">
                     <field name="quality_sort_scope" invisible="1"/>

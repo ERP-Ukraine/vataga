@@ -445,6 +445,73 @@ class ReplacementWizardLine(models.TransientModel):
 class ReplacementRepair(models.Model):
     _inherit = 'repair.order'
 
+    quality_internal_production_repair = fields.Boolean(compute='_compute_internal_production_repair')
+
+    @api.depends('quality_native_alert_id', 'partner_id', 'under_warranty', 'picking_id', 'sale_order_id')
+    def _compute_internal_production_repair(self):
+        for repair in self:
+            repair.quality_internal_production_repair = bool(repair.quality_native_alert_id
+                and not repair.partner_id and not repair.under_warranty and not repair.picking_id and not repair.sale_order_id)
+
+    @api.model
+    def _configure_internal_repair_studio_view(self):
+        """Optional Studio presentation at module update; never creates business data.
+
+        Copy the existing widget/modifiers only if the database has that field.
+        The original field remains in its original position for customer repairs.
+        """
+        from copy import deepcopy
+        from lxml import etree
+        base = self.env.ref('repair.view_repair_order_form')
+        combined = base._get_combined_arch()
+        specs = etree.Element('data')
+        insert = etree.SubElement(specs, 'xpath', expr='//sheet/notebook', position='after')
+        details = etree.SubElement(insert, 'details', name='quality_production_repair_properties',
+            invisible='not quality_internal_production_repair')
+        etree.SubElement(details, 'summary').text = 'Додаткові реквізити'
+        group = etree.SubElement(details, 'group')
+        for name in ('x_studio_finance_top', 'x_studio_technical_poc', 'x_studio_boolean_field_60g_1j60g5uf8'):
+            nodes = combined.xpath("//field[@name='%s'][not(ancestor::details[@name='quality_production_repair_properties'])]" % name)
+            if name not in self._fields or not nodes:
+                continue
+            original = deepcopy(nodes[0])
+            original.set('invisible', original.get('invisible', 'False').replace('quality_internal_production_repair', 'False'))
+            group.append(original)
+            rule = etree.SubElement(specs, 'xpath', expr="//field[@name='%s'][not(ancestor::details[@name='quality_production_repair_properties'])]" % name, position='attributes')
+            etree.SubElement(rule, 'attribute', name='invisible', add='quality_internal_production_repair', separator=' or ')
+        if not len(group):
+            return
+        values = dict(name='repair.order.production.optional.properties', model='repair.order',
+            inherit_id=base.id, priority=1700, arch_db=etree.tostring(specs, encoding='unicode'))
+        view = self.env.ref('quality_vataga.production_repair_studio_compact', raise_if_not_found=False)
+        if view:
+            view.write(values)
+        else:
+            view = self.env['ir.ui.view'].create(values)
+            self.env['ir.model.data'].create(dict(module='quality_vataga', name='production_repair_studio_compact',
+                model='ir.ui.view', res_id=view.id, noupdate=True))
+
+    quality_removed_scrap_complete = fields.Boolean(compute='_compute_removed_scrap_complete')
+
+    @api.depends('state', 'move_ids.state', 'move_ids.move_line_ids')
+    def _compute_removed_scrap_complete(self):
+        for repair in self:
+            sources = repair.move_ids.filtered(lambda move: move.repair_line_type == 'remove').move_line_ids.filtered('quantity')
+            scraps = self.env['stock.scrap'].search([('quality_replacement_source_id', 'in', sources.ids), ('state', '=', 'done')]) if sources and self.env['stock.scrap'].check_access_rights('read', raise_exception=False) else self.env['stock.scrap']
+            repair.quality_removed_scrap_complete = bool(repair.quality_c_alert_id and repair.state == 'done'
+                and sources and set(scraps.quality_replacement_source_id.ids) == set(sources.ids))
+
+    def action_view_removed_component_scraps(self):
+        self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        self.env['stock.scrap'].check_access_rights('read')
+        sources = self.move_ids.filtered(lambda move: move.repair_line_type == 'remove').move_line_ids
+        return {'type': 'ir.actions.act_window', 'name': _('Списання знятих компонентів'),
+                'res_model': 'stock.scrap', 'view_mode': 'tree,form', 'views': [(False, 'tree'), (False, 'form')],
+                'domain': [('quality_replacement_source_id', 'in', sources.ids)]}
+
+
     def _replacement_lock(self):
         # FOR UPDATE alone does not refresh a PostgreSQL repeatable-read
         # snapshot. A flushed native row update forces the standard Odoo

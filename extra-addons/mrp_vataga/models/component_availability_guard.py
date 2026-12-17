@@ -42,28 +42,38 @@ class MrpWorkorder(models.Model):
         string='Готовність до роботи', compute='_compute_vataga_dispatch_state',
         search='_search_vataga_dispatch_state')
 
+    vataga_dispatch_detail = fields.Text(string='Причина готовності', compute='_compute_vataga_dispatch_state')
+
     @api.depends('state', 'qty_producing', 'qty_remaining', 'blocked_by_workorder_ids.state',
                  'time_ids.date_end', 'production_id.move_raw_ids.quantity')
     def _compute_vataga_dispatch_state(self):
         cache = {}
         for workorder in self:
+            details = []
             if workorder.state in ('done', 'cancel'):
                 state = workorder.state
             elif workorder.state == 'progress' and any(not line.date_end for line in workorder.time_ids):
                 # A running worker must retain the card and the stop action,
                 # even if materials disappeared while the timer was running.
                 state = 'progress'
+                workorder.production_id._vataga_check_component_availability(
+                    workorder.qty_producing or workorder.qty_remaining, workorder=workorder,
+                    lock=False, raise_on_shortage=False, availability_cache=cache, shortage_details=details)
             elif any(previous.state not in ('done', 'cancel') for previous in workorder.blocked_by_workorder_ids):
                 state = 'pending'
+                details = [_('Спочатку завершіть попередню операцію: %s', ', '.join(
+                    workorder.blocked_by_workorder_ids.filtered(lambda wo: wo.state not in ('done', 'cancel')).mapped('name')))]
             elif workorder.production_id.state not in ('confirmed', 'progress', 'to_close'):
                 state = 'pending'
+                details = [_('Виробниче замовлення ще не готове до роботи.')]
             elif workorder.production_id._vataga_check_component_availability(
                     workorder.qty_producing or workorder.qty_remaining, workorder=workorder,
-                    lock=False, raise_on_shortage=False, availability_cache=cache):
+                    lock=False, raise_on_shortage=False, availability_cache=cache, shortage_details=details):
                 state = 'progress' if workorder.state == 'progress' else 'ready'
             else:
                 state = 'waiting'
             workorder.vataga_dispatch_state = state
+            workorder.vataga_dispatch_detail = '\n'.join(details)
 
     def _search_vataga_dispatch_state(self, operator, value):
         if operator not in ('=', '!=', 'in', 'not in'):
@@ -152,7 +162,7 @@ class MrpProduction(models.Model):
     _inherit = 'mrp.production'
 
     def _vataga_check_component_availability(self, quantity, workorder=None, prepared=False,
-                                             lock=True, raise_on_shortage=True, availability_cache=None):
+                                             lock=True, raise_on_shortage=True, availability_cache=None, shortage_details=None):
         """Read native quants/reservations; never repair them or post stock here."""
         self.ensure_one()
         mode = 'write' if lock else 'read'
@@ -236,6 +246,8 @@ class MrpProduction(models.Model):
                     limits[k] = limits.get(k, 0) - take
                     budgets[k] = budgets.get(k, 0) - take
                     remaining -= take
+        if shortage_details is not None:
+            shortage_details.extend(shortages)
         if shortages and raise_on_shortage:
             raise UserError(_('Недостатньо компонентів для цієї кількості.\n%s\n'
                               'Зареєструйте фактично доступну кількість і створіть додаткове замовлення на залишок '

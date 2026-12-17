@@ -72,7 +72,8 @@
                     />
 
                     <group
-                        string="Використані ЗВТ"
+                        string="Використані засоби вимірювання"
+                        class="o_quality_equipment_compact"
                         col="1"
                         invisible="not equipment_selection_ids"
                     >

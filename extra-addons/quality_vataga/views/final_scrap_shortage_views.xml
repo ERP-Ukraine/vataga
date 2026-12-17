@@ -9,9 +9,7 @@
                 <button name="action_quality_shortage_retry" type="object" string="Перевірити дефіцит" groups="stock.group_stock_user" invisible="not quality_shortage_retry"/>
             </xpath>
             <xpath expr="//sheet/group" position="after">
-                <group string="Поповнення після остаточного списання" invisible="not quality_shortage_summary">
-                    <field name="quality_shortage_summary" nolabel="1"/>
-                </group>
+                <details invisible="not quality_shortage_summary"><summary>Поповнення після списання</summary><field name="quality_shortage_summary" readonly="1" nolabel="1"/></details>
             </xpath>
         </field>
     </record>

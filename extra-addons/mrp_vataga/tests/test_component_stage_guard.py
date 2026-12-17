@@ -42,6 +42,20 @@ class TestComponentStageGuard(TransactionCase):
         self.assertFalse(self.first._vataga_requires_finished_lot())
         self.assertTrue(self.last._vataga_requires_finished_lot())
 
+    def test_readonly_shortage_explanation_uses_same_guard_and_posts_nothing(self):
+        before = self.production.move_raw_ids.read(['quantity', 'picked', 'state'])
+        details = []
+        self.assertFalse(self.production._vataga_check_component_availability(100,
+            workorder=self.last, lock=False, raise_on_shortage=False, shortage_details=details))
+        self.assertTrue(details)
+        self.assertIn(self.component.display_name, details[0])
+        self.assertIn('100', details[0])
+        self.assertIn('80', details[0])
+        self.assertTrue(self.production._vataga_check_component_availability(80,
+            workorder=self.last, lock=False, raise_on_shortage=False))
+        self.assertEqual(self.production.move_raw_ids.read(['quantity', 'picked', 'state']), before)
+        self.assertFalse(self.last.time_ids)
+
     def test_inflated_own_reservation_does_not_count_as_physical_stock(self):
         self.production.move_raw_ids._set_quantity_done(100)
         with self.assertRaises(UserError):

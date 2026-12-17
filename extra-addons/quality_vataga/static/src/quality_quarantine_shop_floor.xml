@@ -13,7 +13,7 @@
                         type="button" class="btn btn-primary"
                         t-on-click="() => this.openQualityMatrix(check.resId)">
                     <i class="fa fa-table me-1"/>Показники
-                    <t t-if="qualityMatrixChecks.length > 1"> — <t t-esc="check.data.title || check.data.name"/></t>
+                    <span class="text-wrap"> · <t t-esc="check.data.quality_shop_floor_label || check.data.name"/></span>
                 </button>
                 <button t-if="props.production.data.quality_native_can_scrap" type="button"
                         class="btn btn-outline-secondary" t-on-click="() => this.openNativeDefectOperation('scrap')">Брак</button>

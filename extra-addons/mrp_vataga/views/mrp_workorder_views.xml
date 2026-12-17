@@ -10,4 +10,13 @@
             </xpath>
         </field>
     </record>
+    <record id="mrp_production_clear_filter_labels" model="ir.ui.view">
+        <field name="name">mrp.production.clear.filter.labels</field><field name="model">mrp.production</field>
+        <field name="inherit_id" ref="mrp.view_mrp_production_filter"/>
+        <field name="arch" type="xml">
+            <filter name="todo" position="attributes"><attribute name="string">Незавершені замовлення</attribute></filter>
+            <filter name="filter_done" position="attributes"><attribute name="string">Виконані замовлення</attribute></filter>
+            <filter name="filter_ready" position="attributes"><attribute name="string">Забезпечені замовлення</attribute></filter>
+        </field>
+    </record>
 </odoo>

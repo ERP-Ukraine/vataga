@@ -22,4 +22,42 @@
             </div>
         </xpath>
     </t>
+
+    <t t-inherit="mrp_workorder.MrpDisplayRecord" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('card-header')]" position="after">
+            <div t-if="!props.demoRecord and props.record.resModel === 'mrp.workorder' and vatagaReadinessCaption"
+                 class="o_vataga_readiness px-3 py-2 border-bottom" role="status"
+                 t-att-class="{'bg-warning-subtle': props.record.data.vataga_dispatch_detail, 'text-success': props.record.data.vataga_dispatch_state === 'ready'}">
+                <strong t-esc="vatagaReadinessCaption"/>
+                <div t-if="props.record.data.vataga_dispatch_detail" class="small text-wrap" style="white-space: pre-line" t-esc="props.record.data.vataga_dispatch_detail"/>
+                <small t-if="props.record.data.vataga_dispatch_state === 'waiting'">Можна зареєструвати меншу фактичну кількість. Завершення перевіряє наявність компонентів.</small>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('card-header')]" position="attributes">
+            <attribute name="t-att-title">props.record.resModel === 'mrp.workorder' ? (active ? 'Натисніть, щоб зупинити свій таймер' : (props.record.data.vataga_dispatch_detail || 'Натисніть, щоб розпочати роботу')) : ''</attribute>
+        </xpath>
+    </t>
+    <t t-inherit="mrp_workorder.MrpDisplayWorkorderFooter" t-inherit-mode="extension">
+        <xpath expr="//button[@t-on-click='onClickValidateButton']/t[@t-else]" position="replace"><t t-else="">Завершити операцію</t></xpath>
+    </t>
+    <t t-inherit="mrp_workorder.ControlPanelButtons" t-inherit-mode="extension">
+        <xpath expr="(//div)[1]" position="attributes"><attribute name="t-ref">vatagaCenters</attribute></xpath>
+    </t>
+    <t t-inherit="mrp_workorder.MrpDisplay" t-inherit-mode="extension">
+        <xpath expr="//t[@t-if='!relevantRecords.length']" position="replace">
+            <div t-if="!relevantRecords.length" class="o_vataga_empty_queue text-center text-muted p-4" role="status">
+                <h4>Немає завдань за поточними фільтрами</h4>
+                <p>Перевірте вибраний центр і фільтри. Щоб переглянути очікувані завдання, виберіть причину очікування у фільтрах операцій.</p>
+            </div>
+        </xpath>
+        <xpath expr="//h5[hasclass('o_dropdown_title')]" position="replace"><h5 class="o_dropdown_title d-inline">Робочі операції</h5></xpath>
+    </t>
+    <t t-inherit="mrp_workorder.MrpDisplayMenuDialog" t-inherit-mode="extension">
+        <xpath expr="//button[@name='worksheetSuggestion']" position="replace">
+            <button t-if="props.record.resModel == 'mrp.workorder'" class="btn btn-outline-secondary d-flex justify-content-between align-items-center p-3 fs-3" t-on-click="worksheetSuggestion" name="worksheetSuggestion">Запропонувати покращення робочого листка<i class="oi oi-chevron-right"/></button>
+        </xpath>
+        <xpath expr="//button[@name='openMO']" position="replace">
+            <button t-if="props.record.resModel == 'mrp.production'" class="btn btn-outline-secondary d-flex justify-content-between align-items-center p-3 fs-3" t-on-click="openMO" name="openMO">Відкрити виробниче замовлення<i class="oi oi-chevron-right"/></button>
+        </xpath>
+    </t>
 </templates>

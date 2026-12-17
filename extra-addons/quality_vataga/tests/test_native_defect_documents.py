@@ -87,6 +87,9 @@ class TestNativeDefectDocuments(TransactionCase):
         order.action_sort_disassembly_components()
         self.assertEqual(order.quality_sort_picking_id, picking)
         self.assertFalse(order.quality_sort_check_ids)
+        self.assertEqual(line.quality_sorted_good_qty, line.quantity)
+        self.assertEqual(line.quality_sorted_bad_qty, 0)
+        self.assertFalse(order.quality_actual_sort_pending)
 
     def test_quantity_only_output_uses_actual_returns_without_invented_labels(self):
         from ..models.production_release import PRODUCTION_DISPOSITION_CONTEXT, PRODUCTION_DISPOSITION_OPERATION
@@ -146,6 +149,9 @@ class TestNativeDefectDocuments(TransactionCase):
         self.assertEqual(scrap.scrap_qty, line.quantity)
         self.assertEqual(scrap.quality_d_source_line_id.picking_id, picking)
         self.assertEqual(line.quality_unit_ids.state, 'scrapped')
+        self.assertEqual(line.quality_sorted_good_qty, 0)
+        self.assertEqual(line.quality_sorted_bad_qty, line.quantity)
+        self.assertFalse(order.quality_actual_sort_pending)
         order.action_sort_disassembly_components()
         self.assertEqual(order.quality_component_scrap_ids, scrap)
         self.assertEqual(order.quality_sort_picking_id, picking)
@@ -193,6 +199,10 @@ class TestNativeDefectDocuments(TransactionCase):
         scraps = self.env['stock.scrap'].search([('quality_replacement_source_id', 'in', remove.move_line_ids.ids)])
         self.assertEqual(len(scraps), 1)
         self.assertEqual(scraps.state, 'done')
+        self.assertTrue(repair.quality_removed_scrap_complete)
+        view_action = repair.action_view_removed_component_scraps()
+        self.assertEqual(view_action['res_model'], 'stock.scrap')
+        self.assertEqual(self.env['stock.scrap'].search(view_action['domain']), scraps)
         before = (repair.move_ids | repair.move_id).ids
         repair.action_repair_done()
         self.assertEqual((repair.move_ids | repair.move_id).ids, before)

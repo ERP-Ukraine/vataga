@@ -23,10 +23,10 @@
         <t t-if="!props.workorder" t-call="mrp_workorder.MrpRegisterProductionDialog"/>
         <Dialog t-else="" title="props.title" size="'md'">
             <p><strong t-esc="props.employee.name"/></p>
-            <label for="vataga_employee_quantity" class="form-label">Виготовлено мною за цією операцією</label>
+            <label for="vataga_employee_quantity" class="form-label">Мій накопичений підсумок за операцію</label>
             <input id="vataga_employee_quantity" type="text" inputmode="decimal" class="form-control"
                    t-model="employeeState.quantity" t-att-disabled="state.disabled"/>
-            <p class="text-muted mt-2">Вкажіть свій підсумок. Виправлення замінює попереднє значення.</p>
+            <p class="text-muted mt-2">Введіть свій загальний підсумок, не додаткову кількість. Було 40, стало 60 — введіть 60. Виправлення замінює попереднє значення.</p>
             <p>Загальна виготовлена кількість: <strong t-esc="employeeTotal"/> / <t t-esc="recordData.product_qty"/></p>
             <div t-if="recordData.product_tracking !== 'none' and props.requiresLot !== false" class="mt-2">
                 <label class="form-label">Партія / серійний номер</label>

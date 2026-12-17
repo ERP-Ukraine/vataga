@@ -15,4 +15,13 @@
             </xpath>
         </field>
     </record>
+    <record id="quality_check_shop_floor_matrix_readonly_form" model="ir.ui.view">
+        <field name="name">quality.check.shop.floor.matrix.readonly</field><field name="model">quality.check</field>
+        <field name="inherit_id" ref="quality_vataga.quality_check_shop_floor_matrix_form"/>
+        <field name="mode">primary</field><field name="priority">2100</field>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="attributes"><attribute name="create">0</attribute><attribute name="edit">0</attribute><attribute name="delete">0</attribute></xpath>
+            <xpath expr="//sheet" position="after"><footer><button special="cancel" string="Закрити" class="btn-primary"/></footer></xpath>
+        </field>
+    </record>
 </odoo>

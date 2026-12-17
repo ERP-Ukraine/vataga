@@ -13,6 +13,8 @@ class RecoveredComponentLine(models.Model):
 
     quality_sort_good_qty = fields.Float(string='Придатні', digits='Product Unit of Measure', copy=False)
     quality_sort_bad_qty = fields.Float(string='Непридатні', digits='Product Unit of Measure', copy=False)
+    quality_sorted_good_qty = fields.Float(string='Повернуто на склад', compute='_compute_simple_sort')
+    quality_sorted_bad_qty = fields.Float(string='Списано', compute='_compute_simple_sort')
     quality_sort_remaining_qty = fields.Float(string='У карантині', compute='_compute_simple_sort')
     quality_sort_requires_check = fields.Boolean(string='Обов’язковий контроль', compute='_compute_simple_sort')
 
@@ -29,6 +31,13 @@ class RecoveredComponentLine(models.Model):
             order = line._quality_sort_order()
             line.quality_sort_remaining_qty = (max(0, line.quantity - line.product_id.uom_id._compute_quantity(
                 line._quality_sorted_quantity(), line.product_uom_id, round=False)) if order else 0)
+            posted = self.env['stock.move'].sudo().search([
+                ('quality_actual_sort_source_id', '=', line.id), ('state', '=', 'done')]) if order else self.env['stock.move']
+            warehouse = order.mo_id.picking_type_id.warehouse_id
+            for field, destination in [('quality_sorted_good_qty', warehouse.lot_stock_id),
+                                       ('quality_sorted_bad_qty', warehouse.quality_disassembly_defect_location_id)]:
+                amount = sum(posted.filtered(lambda move: move.location_dest_id == destination).move_line_ids.mapped('quantity_product_uom'))
+                line[field] = line.product_id.uom_id._compute_quantity(amount, line.product_uom_id, round=False)
             line.quality_sort_requires_check = bool(order and order.quality_alert_id._component_points(
                 line.product_id, order.mo_id.picking_type_id.warehouse_id, required=False))
 
@@ -84,6 +93,7 @@ class SimpleComponentSorting(models.Model):
     quality_actual_sort_requires_check = fields.Boolean(compute='_compute_actual_sort_lines')
     quality_actual_sort_has_ids = fields.Boolean(compute='_compute_actual_sort_lines')
     quality_actual_sort_has_lots = fields.Boolean(compute='_compute_actual_sort_lines')
+    quality_actual_sort_pending = fields.Boolean(compute='_compute_actual_sort_lines')
 
     def write(self, vals):
         if 'quality_actual_sort_line_ids' in vals:
@@ -112,6 +122,7 @@ class SimpleComponentSorting(models.Model):
             order.quality_actual_sort_requires_check = any(line.quality_sort_requires_check for line in order.quality_actual_sort_line_ids)
             order.quality_actual_sort_has_ids = bool(order.quality_actual_sort_line_ids.quality_unit_ids)
             order.quality_actual_sort_has_lots = bool(order.quality_actual_sort_line_ids.lot_id)
+            order.quality_actual_sort_pending = any(line.quality_sort_remaining_qty > 1e-9 for line in order.quality_actual_sort_line_ids)
 
     def _compute_quality_d_actions(self):
         super()._compute_quality_d_actions()
@@ -231,8 +242,8 @@ class SimpleComponentSorting(models.Model):
                 if scrap.state != 'done':
                     raise UserError(_('Не проведено стандартне списання непридатного компонента.'))
             target.write({'quality_sort_picking_id': picking.id})
-            lines.invalidate_recordset(['quality_sort_remaining_qty'])
-            self.invalidate_recordset(['quality_sort_can_execute', 'quality_actual_sort_picking_ids'])
+            lines.invalidate_recordset(['quality_sort_remaining_qty', 'quality_sorted_good_qty', 'quality_sorted_bad_qty'])
+            self.invalidate_recordset(['quality_sort_can_execute', 'quality_actual_sort_picking_ids', 'quality_actual_sort_pending'])
             target.message_post(body=_('Компоненти відсортовано стандартним переміщенням %s. Непридатні списано, невизначені залишено в карантині.', picking.name))
             return self._quality_sort_picking_action()
 
