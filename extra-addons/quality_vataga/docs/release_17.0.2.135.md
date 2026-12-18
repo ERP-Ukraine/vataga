@@ -30,3 +30,19 @@ expressions. Full Enterprise installation/update validation must be observed
 on staging. Do not run TransactionCase/HttpCase on the shared database.
 
 Publication target is staging1 only; main and production are excluded.
+
+## Observed staging deployment
+
+- Runtime commit: `c826cb4e7443c628c3195391513137048689685d`.
+- [Actions654](https://github.com/ERP-Ukraine/vataga/actions/runs/50310071003),
+  job155185789513: success.
+- ERP-UA build4244: running at2026-12-18T13:59:08Z, native status poll14/60.
+- Internal browser: `/web` redirects to a rendered `/web/login` page;
+  the neutralized test database banner is visible. The former404 is gone.
+- The previous authenticated staging session is no longer available after
+  restore. No credentials/rights were changed. User login is required before
+  verifying stored installed versions, combined view rendering and v14
+  metadata. Those checks remain BLOCKED pending authentication, rather than
+  being inferred from the successful build. No shared-db ORM test suite ran.
+- Six portable tests PASS;105 Python and36 XML files parse; all33 manifest
+  data paths exist. These counts include the new portable test file.
