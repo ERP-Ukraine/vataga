@@ -128,7 +128,7 @@ Actions659 success / ERP-UA4249 running2026-12-18T14:52:08Z. UI retest
 get_views (фактический Community17 source подтверждает lang/*_view_ref only).
 Поэтому sortable=True теперь описывает только наши четыре поля независимо
 от custom context; projection всегда проверяет ACL. Остальные поля, доступ
-и обычные формы не меняются. Runtime retest окончательной корректировки PENDING.
+и обычные формы не меняются. Runtime retest окончательной корректировки см.ниже.
 
 Actions660 success / ERP-UA4250 running2026-12-18T14:55:25Z: четыре
 заголовка стали sortable, нажатия меняют native sort arrows; ошибок нет.
@@ -177,11 +177,13 @@ advance_total_converted_amount=906.55 UAH; после полной суммы43.
 функциональный дефект. Исправлено сравнение company AML.balance с native
 converted total, а PO.amount_total с native advance_total_amount. Currency
 unit regression приведен к подтвержденному фактическому контракту. USD
-runtime retest после публикации PENDING; этот FAIL не объявлен PASS заранее.
+runtime retest:Actions662 success/ERP-UA4252 running2026-12-18T15:10:11Z.
+Оба USD status/date checks PASS, native conversion906.55/1956.45UAH.
+Тестовые суммы и валюта исходной TEST-закупки откатились.
 
 ## Подготовленные изменения
 
-### Метаданные после повторной авторизации
+### Первый срез метаданных после авторизации, до установки .14
 
 Текущая сессия Вадима Герасименко подтверждена, database
 `odoo17-vataga-staging`, выбранная компания1. Создано отдельное TEST server
@@ -260,68 +262,67 @@ unlink ACL=True, search_count=1, форма get_view доступна. Рабо�
    копии. Действующие проверки проекта и компаний сохраняются; пустое
    недоступное поле проекта не отправляется от обычного сотрудника.
 
-## Матрица приемки
+## Актуальная матрица текущей приемки
 
-PASS ниже относится только к указанной проверке; локальный контракт не
-заменяет Enterprise ORM/браузерную приемку. Старые browser PASS не перенесены.
+Результаты только этой приемки восстановленной базы. Portable/Community
+проверки не заменяют Enterprise и проверки отдельных ролей.
 
-| ID | Проверка | Результат | Доказательство/граница |
+| ID | Проверка | Результат | Фактическая граница |
 | --- | --- | --- | --- |
-| L01 | Portable regressions и политики .14 | PASS / SKIP | После восстановления повторно:128 PASS,2 SKIP из130; реальные определения/Query/safe_eval Odoo17 там, где указано тестом; SKIP не считать приемкой |
-| L02 | Python/XML/manifest/ACL/i18n и model definitions | PASS | 67 Python, 13 XML; импорт на Community17; 144 EE-теста только collected |
-| L03 | URL-policy | PASS | 16 cases |
-| L04 | JS syntax и handlers metadata | PASS | 10 JS syntax; 8 actual-handler unit scenarios, включая draft Save/Discard и отказ save |
-| L05 | Native OWL inheritance/compile/render | PASS | 3 шаблона с фактическим OWL Odoo17; textarea value/change/read-only render |
-| L06 | Native purchase/account/stock адаптер | PASS | 19 checks в disposable Community17; реальные bills/payments/stock receipt/return; все изменения rollback |
-| L07 | Отказ доступа к счету без sudo | PASS | Native account reader, реальный ir.rule скрывает TEST bill — финансовая projection пустая |
-| L08 | Projection throughput, не staging performance | PASS | 10 000 evidence rows / один настоящий TEST POL, фильтрация/сортировка четырех колонок, 0.370 s. Бизнес-записи массово не создавались |
-| L09 | Сохранение SQL lock protocol | PASS | 2 concurrent repeatable-read гонки и rollback на local dedicated PostgreSQL; не доказательство полного Enterprise RFQ concurrency |
-| E01 | Версии/поля/Studio/controllers после восстановления | BLOCKED | 404 устранен, но нужна повторная авторизация пользователя; старые metadata и TEST ID не считаются актуальными |
-| A01 | Архив/разархив по всем статусам через UI | BLOCKED | .14 не установлена; нужен скриншот, проверка родительских строк/PO links и реестра |
-| A02 | Комментарии трех ролей, audit/clear/UI | BLOCKED | portable политики PASS, Enterprise и реальный readonly x2many еще не проверены |
-| A03 | Предложение/выбор поставщика, цены/группировка RFQ | BLOCKED | нужен фактический полный MRO ERP-UA и browser flow; supplierinfo не изменять |
-| A04 | `!`, tooltip и исчезновение проблемы | BLOCKED | native OWL compile PASS; полная реактивность и кнопка в ERP-UA UI еще не проверены |
-| A05 | Все четыре колонки, filters/sort/export и частичные состояния | BLOCKED | native адаптер проверен, ERP-UA авансы/Studio semantics и реальный реестр недоступны |
-| A06 | Duplicate обычной/архивной/закупленной заявки через UI | BLOCKED | policies/EE tests подготовлены; fresh numbering/route и source immutability требуют runtime |
-| F01 | Полный browser flow request → approve → vendors → RFQ → registry | BLOCKED | недоступная среда; не заменять скриптом |
-| R01 | Регрессии .13 delete/resolve/project/special copy/other categories/roles | BLOCKED | локальные старые проверки повторно PASS; staging/EE suite не выполнялись |
-| P01 | Производительность реального реестра восстановленной staging | BLOCKED | локальный throughput не доказывает производительность фактического объема и ERP-UA computes |
+| L01 | Portable regressions | PASS / SKIP | 143 total:141 PASS,2 SKIP; архитектура внешних views не передана тестам |
+| L02 | Python/XML/manifest/ACL/PO/model definitions | PASS | 73 Python,13 XML;147 ORM tests collected, не executed |
+| L03 | Client handlers и URL | PASS | 9 JS handler scenarios и16 URL cases |
+| L04 | Native Community17 adapter | PASS | Повторно19 проверок реальных счетов/платежей/поступлений/возврата/hidden bill, dedicated disposable DB, rollback |
+| L05 | SQL projection throughput | PASS | 10k evidence rows,1 real TEST POL,0.492s; не staging benchmark |
+| E01 | Свежая staging DB/версии/Studio/project metadata | PASS | odoo17-vataga-staging,uid64; approvals14,quality135; get_combined_arch без ошибки |
+| E02 | Enterprise/ERP-UA ORM suite147 tests | BLOCKED | Отдельное лицензированное окружение отсутствует; на общей staging suite не запускалась |
+| Q01 | Четыре подтвержденные группы Дмитро uid72 | PASS | Сохранены и перечитаны, quality manager сохранен, компании/склады не изменены |
+| Q02 | Workcenter под фактическими правами uid72 | PASS | Без sudo:read/write/create/unlink ACL=True,1 видимая запись,форма читается; центры не изменялись |
+| A01 | Archive/unarchive | PARTIAL | UI draft/approved и server approved+RFQ сохраняют строки/history/PO; pending/refused/cancel еще PENDING |
+| A02 | Comment/audit | PARTIAL | Current owner/admin:draft add,pending edit,approved clear с old/new/author/date; after RFQ server write PASS. Отдельные роли BLOCKED |
+| A03 | Supplier/native pricing/new RFQ | PARTIAL | Native vendorA→manualB,quantity3,UoMшт.,price12,total43.20; новый P16813,prices unchanged. Mixed grouping еще PENDING |
+| A04 | Индикатор ! и readonly product picker | PASS | Live description/URL/product blockers; approved picker13226 сохранил quantity/URL,индикатор исчез |
+| A05 | Создание нового товара обеими кнопками | BLOCKED | Company1 default supplier пуст. Запрошено отдельное разрешение настройки staging; настройка не менялась |
+| A06 | Registry UI/date/no-bill/receipt/planned date | PASS | TEST151→P16813,not_invoiced/pending,19.12.2026 16:46:06,пустая дата оплаты |
+| A07 | Registry sorting4 cols | PASS | Native sortable metadata и стрелки после4250; серверная SQL projection не падает |
+| A08 | Registry search/export/archive | PASS | TESTV14 filter2 строки; archived filter2259; receipt filter1 строка; штатный CSV только собственной151 со всеми4 колонками |
+| A09 | Native bill→partial→full payment | PASS | Staging normal uid64,rollback:posted unpaid→not_paid;10→partial/date18;33.20→in_payment/date18; ERP totals совпадают |
+| A10 | Prebill UAH→bank settlement→cancel | PASS | После4251:20→partial/date17;43.20→in_payment/date18;bank match→paid/date19;cancel сохраняетpaid/date19,receiptcancel; все rollback |
+| A11 | Prebill USD currency semantics | PASS | После4252:20USD→partial/date17,43.20USD→in_payment/date18;native company totals906.55/1956.45UAH;rollback |
+| A12 | Ручные purchase.advance без payment FK | BLOCKED | Native totals20/43.20 подтверждены. Сами строки не доказывают проведение/банк; нужна согласованная бизнес-семантика |
+| A13 | Duplicate request | PARTIAL | UI draft fresh2259/new/number3/history; server procured copy/new/no PO/audit flags/manual vendor/inputs preserved. Employees/project edge tests PENDING |
+| R01 | Прямые серверные guards | PASS | 8 отказов:qty,description,URL,O2Mqty,supplier after RFQ,line history deletion,parent deletion,repeatRFQ; исходные условия сохранены |
+| R02 | Другие роли/компании/полный concurrency | BLOCKED | Не меняли права текущего пользователя и не действовали за чужие approvals-роли; отдельные сессии отсутствуют |
+| R03 | Full mixed browser request→approval→vendors→RFQs | PASS | TEST2261/TESTV1400005,lines153/154:existing+missing→approve→picker→A/B→P16814/P16815;2 новых RFQ,старыйP16813 не дополнен |
+| P01 | Производительность реального реестра | PENDING | На фактических129 строках UI открывается/сортируется; отдельный серверный замер еще не выполнен |
 
-## Требуется после восстановления
+## Оставшиеся границы
 
-1. Проверить hostname staging, пользователя/компании и свежую базу. Не открывать
-   старый server action по ID 1161 для записи: после восстановления это может
-   быть другой документ. Найти собственный TEST action по имени либо создать
-   новый отдельный TEST read-only action без binding к рабочим моделям.
-2. Выполнить `scripts/v14_staging_metadata.py`. Он safe_eval-совместим, read-only,
-   без imports/SQL/sudo и возвращает только metadata через UserError. Проверить
-   `latest_version` (stored installed version Odoo17), а не только вычисляемую
-   из manifest `installed_version`; затем версии зависимостей, Studio, `active`,
-   PO project и сторонние js_class. Существующие рабочие views не изменять.
-3. В сохраненной старой реальной ERP-UA форме есть `x_studio_payment_status`,
-   `advance_move_line_ids`, `advance_total_amount`,
-   `advance_total_converted_amount`, `purchase_advances`. Их наличие/контракты
-   на восстановленной БД и связь с фактическими платежами пока не проверены.
-   Не считать ручной Studio статус доказательством оплаты и не выводить
-   частичную/полную оплату авансов по догадке. Завершить адаптер по фактическим
-   ERP-UA данным до закрытия A05 и публикации .14.
-4. Согласованные определения native адаптера: receipt — net native quantity
-   с UoM precision (возвраты по native to_refund semantics); отмененные PO
-   исключаются из live receipt/planned date; все отмененные — cancel; плановая
-   дата — последняя дата живых связанных позиций. Несколько native payment
-   states агрегируются без сложения разных валют. ERP/custom mixed states
-   неизвестного значения дают пусто. Дополнительные ERP-UA авансы нельзя
-   считать покрытыми этим native-only адаптером.
-5. После metadata/adaptation выполнить собственную staging-публикацию .14,
-   дождаться реального ERP-UA running и доступности; затем Apps Upgrade только
-   нашего модуля. Не удалять его ради теста. Перепроверить stored installed
-   version после Upgrade и сохранить данные/Studio metadata.
-6. Новые TEST category/requests/products/vendors/RFQs создавать заново. Ручная
-   приемка всех шести функций, полного flow и четырех registry колонок
-   обязательна со скриншотами и TEST-only отрицательными сценариями. Никакие
-   рабочие документы/права не менять. TransactionCase/HttpCase в общей staging
-   не запускать; 144 EE-теста требуют отдельного лицензированного окружения.
+- Завершить USD retest после985c64c1, mixed grouping и employee/project copy.
+- Подтвердить семантику ручных purchase.advance; не выдавать manual date за
+  bank payment date без подтверждения. Posted payment/statement подтверждены.
+- Мастер создания новых товаров требует уже запрошенной staging настройки
+  vataga_default_supplier_id; другие независимые проверки продолжаются.
+- Отдельные approvals-роли, полный Enterprise ORM и полный RFQ concurrency
+  остаются BLOCKED. Права ради тестов не меняются.
+- Production/main не публиковались. Готовность production:НЕТ до завершения
+  staging приемки и разрешения перечисленных границ.
 
-**Готовность к production: НЕТ.** Нет завершенной staging-приемки,
-Apps Upgrade и проверки ERP-UA финансовых контрактов. Перенос в main/
-production не выполняется и этой задачей не разрешен.
+## Дополнительный UI-дефект выбора поставщика
+
+На2259 и2261 повторно воспроизведено: vendor выбирается и сохраняется,
+но click native AutoComplete anchor href="#" переводит наhome action.
+Наш readonly-row wrapper делал stopPropagation, из-за чего событие не
+достигало глобального native preventDefault. Добавлен .prevent только
+в этот wrapper. Native Many2One XPath применен фактическим Odoo17
+apply_inheritance_specs; настоящий OWL компилирует3 шаблона. Event test
+проверяет defaultPrevented и отсутствие row bubbling, comment render/change
+сохранены. Вложенный anchor — явно обозначенная fixture, не имитация
+Enterprise workflow. Portable144 total:142 PASS,2 SKIP. UI retest PENDING.
+
+Mixed UI flow:TEST category18,request2261/TESTV1400005,employee fixtures621/622,
+project выбран из уже доступных native project accounts (не изменялся).
+Approve с missing+existing product PASS; picker первого товара сохраняет3,
+вторая строка2шт. NativeA+manualB создаютP16814 total36.00 иP16815 total28.80.
+Счетчик2 открывает2 документа, обаdraft. СтарыйP16813 не дополнен.
+Остается проверить project/registry/copy и повторить vendor click послеfix.

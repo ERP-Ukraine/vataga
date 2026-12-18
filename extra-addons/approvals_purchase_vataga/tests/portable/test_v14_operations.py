@@ -1,6 +1,8 @@
 """Policy/SQL/UI contracts only; not an Enterprise workflow simulation."""
 from datetime import date, datetime
 import importlib
+import os
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -213,6 +215,19 @@ class TestMetadataPolicy(unittest.TestCase):
             self.assertEqual(xml.xpath("//field[@name='%s']" % name)[0].get('widget'), widget)
         readonly = xml.xpath("//xpath[@expr=\"//field[@name='product_line_ids']\"]/attribute[@name='readonly']")[0]
         self.assertEqual(readonly.get('add'), 'vataga_lines_locked')
+
+    def test_supplier_click_guard_also_cancels_native_autocomplete_anchor_navigation(self):
+        xml = etree.parse(str(ROOT / 'static/src/line_metadata.xml'))
+        guard = xml.xpath("//t[@t-name='approvals_purchase_vataga.LineSupplier']/xpath/attribute[@name='t-on-click.stop.prevent']")
+        self.assertEqual(len(guard), 1)
+        # Native AutoComplete options are anchors with href='#'. Stopping
+        # propagation alone bypasses Odoo's global click prevention and sends
+        # the current form to the home action, despite a successful RPC write.
+        source = os.environ.get('VATAGA_ODOO_SOURCE')
+        if source:
+            native = etree.parse(str(Path(source) /
+                'addons/web/static/src/core/autocomplete/autocomplete.xml'))
+            self.assertTrue(native.xpath("//a[@role='option' and @href='#']"))
 
 
 if __name__ == '__main__':

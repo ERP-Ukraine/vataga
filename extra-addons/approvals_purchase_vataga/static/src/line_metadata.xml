@@ -13,7 +13,7 @@
             <attribute name="t-if">!props.record.data.vataga_can_choose_supplier</attribute>
         </xpath>
         <xpath expr="//div[hasclass('o_field_many2one_selection')]" position="attributes">
-            <attribute name="t-on-click.stop">() => {}</attribute>
+            <attribute name="t-on-click.stop.prevent">() => {}</attribute>
         </xpath>
     </t>
     <t t-name="approvals_purchase_vataga.LineRfqIssue">
