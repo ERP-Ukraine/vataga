@@ -2,18 +2,43 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 
 const path = new URL('../../static/src/line_metadata.js', import.meta.url);
 const source = fs.readFileSync(path, 'utf8').replace(/^import .*;\r?$/gm, '')
     .replaceAll('export class ', 'class ');
+const widgets = {};
+let nativeMany2One = { extractProps: (args, dynamicInfo) => {
+    assert.ok(dynamicInfo, 'native Many2OneField requires dynamicInfo');
+    return { domain: dynamicInfo.domain, context: args.context };
+} };
+if (process.env.VATAGA_ODOO_SOURCE) {
+    const nativeSource = fs.readFileSync(join(process.env.VATAGA_ODOO_SOURCE,
+        'addons/web/static/src/views/fields/many2one/many2one_field.js'), 'utf8');
+    const start = nativeSource.indexOf('export const many2OneField = {');
+    const end = nativeSource.indexOf('\nregistry.category("fields").add("many2one"', start);
+    assert.ok(start >= 0 && end > start, 'native Odoo17 many2one descriptor must be located');
+    nativeMany2One = vm.runInNewContext(nativeSource.slice(start, end).replace('export const ', 'const ')
+        + '\nmany2OneField;', { Many2OneField: class {}, _t: text => text });
+}
 const context = vm.createContext({
     Component: class {}, Many2OneField: class {}, standardFieldProps: {},
-    many2OneField: { extractProps: () => ({}) },
-    registry: { category: () => ({ add() {} }) }, useService: () => {},
+    many2OneField: nativeMany2One,
+    registry: { category: () => ({ add(name, widget) { widgets[name] = widget; } }) }, useService: () => {},
 });
 vm.runInContext(source + '\nthis.handlers = { LineCommentField, LineSupplierField };', context);
 const { LineCommentField, LineSupplierField } = context.handlers;
 let assertions = 0;
+const dynamicDomain = () => [['active', '=', true]];
+const nativeContext = { res_partner_search_mode: 'supplier', allowed_company_ids: [1] };
+const supplierProps = widgets.vataga_line_supplier.extractProps(
+    { attrs: {}, options: {}, context: nativeContext }, { domain: dynamicDomain });
+assert.equal(supplierProps.domain, dynamicDomain);
+assert.equal(supplierProps.context, nativeContext);
+for (const flag of ['canOpen', 'canCreate', 'canWrite', 'canQuickCreate', 'canCreateEdit']) {
+    assert.equal(supplierProps[flag], false);
+}
+assertions++;
 
 function fixture({ locked = false, operator = false, id = 51, dirty = false, saved = true } = {}) {
     const calls = [];

@@ -70,7 +70,7 @@ registry.category('fields').add('vataga_line_comment', {
 registry.category('fields').add('vataga_line_supplier', {
     ...many2OneField, component: LineSupplierField,
     fieldDependencies: [{ name: 'vataga_can_choose_supplier', type: 'boolean' }],
-    extractProps: (args) => ({ ...many2OneField.extractProps(args),
+    extractProps: (args, dynamicInfo) => ({ ...many2OneField.extractProps(args, dynamicInfo),
         canOpen: false, canCreate: false, canWrite: false,
         canQuickCreate: false, canCreateEdit: false }),
 });
