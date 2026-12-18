@@ -36,6 +36,35 @@ workflow не перезапускались. Runtime-код в origin/staging �
 
 ## Подготовленные изменения
 
+### Метаданные после повторной авторизации
+
+Текущая сессия Вадима Герасименко подтверждена, database
+`odoo17-vataga-staging`, выбранная компания1. Создано отдельное TEST server
+action1174 без contextual binding; три диагностических запуска читали только
+метаданные и возвращали UserError. Рабочие документы не изменялись.
+Подтверждены stored installed версии quality17.0.2.135,
+mrp17.0.1.4.12, approvals17.0.1.0.13. У product stored17.0.1.23 при
+manifest17.0.1.22; принудительное понижение/upgrade не выполнялось.
+Date start/end — Date; оба Studio поля — editable stored M2O hr.employee;
+PO project — M2O account.analytic.account; approval.active пока отсутствует.
+Combined arch quality board, approval form и purchase form получены без
+ошибок. Raw Studio условия [9,12] сохраняются в stored arch; это не результат
+runtime employee_form_arch и не новые ID-зависимости бизнес-логики.
+
+ERP-UA: advance_move_line_ids → account.move.line через
+linked_purchase_order_id; purchase_advances → purchase.advance через
+purchase_id. Totals вычисляет `_compute_advance_totals`; источник алгоритма
+не получен. Studio payment status связан с invoice_ids.payment_state и не
+подтверждает предоплату до счета. AML.payment_date зависит от discount_date /
+date_maturity — это НЕ источник фактической даты платежа. Его адаптер не
+использует. account.payment.bank_payment_date зависит от reconciled statement
+lines. Запрошен точный исходник трех ERP-UA методов для завершения адаптера;
+до получения либо фактического подтверждения их контрактов A05 не закрывать.
+
+Отдельное разрешение пользователя: на staging изменены четыре группы одного
+пользователя для quality-тестов. Права текущей сессии и других пользователей
+не менялись; это не разрешение выполнять approvals-сценарии от чужого имени.
+
 1. Стандартный active, Archive/Unarchive только для Approval Admin и purchase.
    Архив исключается из запросов реестра, но не из ACL-проверки видимости
    родителя строк. Поэтому карточка архива и PO provenance сохраняют строки
