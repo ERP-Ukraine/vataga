@@ -339,6 +339,13 @@ class ApprovalProductLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        # A new x2many row round-trips the empty computed/inverse supplier.
+        # It is not a historical flag or a draft vendor choice. Keep nonempty
+        # choices and every audit key subject to the existing create guard.
+        vals_list = [dict(vals) for vals in vals_list]
+        for vals in vals_list:
+            if 'vataga_supplier_id' in vals and vals['vataga_supplier_id'] in (False, None):
+                vals.pop('vataga_supplier_id')
         if any(any(k.startswith('vataga_') and k not in {'vataga_product_url', 'vataga_comment'} for k in vals) for vals in vals_list):
             raise AccessError(_('Історію товарної позиції встановлює лише сервер.'))
         clean = self.with_context(clean_defaults(self.env.context, LINE_AUDIT))

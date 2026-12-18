@@ -44,6 +44,20 @@ class TestPurchaseV14(PurchaseApprovalCase):
             with self.assertRaises(AccessError):
                 request.with_user(user).action_archive()
 
+    def test_inline_new_row_accepts_empty_computed_supplier_and_audits_comment(self):
+        request = self.request(product_line_ids=[])
+        request.with_user(self.owner).write({'product_line_ids': [Command.create({
+            **self.line_values(), 'vataga_supplier_id': False,
+            'vataga_comment': 'TEST inline comment',
+        })]})
+        self.assertEqual(request.product_line_ids.vataga_comment, 'TEST inline comment')
+        self.assertFalse(request.product_line_ids.vataga_selected_supplier_id)
+        self.assertTrue(request.message_ids.filtered(lambda m: 'TEST inline comment' in str(m.body)))
+        with self.assertRaises(AccessError):
+            request.with_user(self.owner).write({'product_line_ids': [Command.create({
+                **self.line_values(), 'vataga_supplier_id': self.vendor.id,
+            })]})
+
     def test_comment_add_edit_clear_audit_any_status_without_unlocking_terms(self):
         self.add_vendor()
         request = self.approve(self.request())

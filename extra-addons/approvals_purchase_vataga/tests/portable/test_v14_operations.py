@@ -7,7 +7,7 @@ import unittest
 from lxml import etree
 
 from support import ROOT, PACKAGE
-from test_odoo_contracts import AccessError, UserError
+from test_odoo_contracts import AccessError, UserError, line_module
 from odoo.tools import SQL
 from odoo.tools.query import Query
 from odoo.tools.safe_eval import test_expr, _SAFE_OPCODES
@@ -71,6 +71,24 @@ class TestProgressPolicy(unittest.TestCase):
 
 
 class TestMetadataPolicy(unittest.TestCase):
+    def test_empty_supplier_from_new_inline_row_reaches_normal_create_validation(self):
+        class NormalCreateReached(Exception):
+            pass
+        def reached(*args, **context):
+            raise NormalCreateReached()
+        obj = SimpleNamespace(env=SimpleNamespace(context={}), with_context=reached)
+        values = {'vataga_supplier_id': False, 'vataga_comment': 'TEST new comment'}
+        with self.assertRaises(NormalCreateReached):
+            line_module.ApprovalProductLine.create(obj, [values])
+        self.assertIn('vataga_supplier_id', values)  # Caller data is not mutated.
+
+    def test_inline_supplier_normalization_does_not_allow_audit_or_vendor_injection(self):
+        obj = SimpleNamespace(env=SimpleNamespace(context={}))
+        for values in ({'vataga_supplier_id': 27}, {'vataga_supplier_id': False, 'vataga_approval_recorded': False},
+                       {'vataga_selected_supplier_id': False}, {'vataga_filled_after_approval': True}):
+            with self.subTest(values=values), self.assertRaises(AccessError):
+                line_module.ApprovalProductLine.create(obj, [values])
+
     def actor(self, owner=False, approval=False, purchase_manager=False, buyer=False,
               readable=True, company=True, history=False, status='approved', kind='purchase', write_acl=True):
         actor = object()

@@ -86,6 +86,7 @@
                 <field name="vataga_product_url" widget="vataga_purchase_url" column_invisible="parent.approval_type != 'purchase'"/>
                 <field name="vataga_comment" widget="vataga_line_comment" column_invisible="parent.approval_type != 'purchase'"/>
                 <field name="vataga_supplier_id" widget="vataga_line_supplier" column_invisible="parent.approval_type != 'purchase'"
+                       readonly="not vataga_can_choose_supplier"
                        options="{'no_create': True, 'no_create_edit': True, 'no_open': True}"/>
                 <field name="vataga_rfq_issue" widget="vataga_rfq_issue" string="!" column_invisible="parent.approval_type != 'purchase'"/>
             </xpath>
