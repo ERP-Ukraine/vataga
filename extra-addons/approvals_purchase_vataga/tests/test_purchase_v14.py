@@ -14,6 +14,14 @@ class TestPurchaseV14(PurchaseApprovalCase):
         cls.approval_admin = new_test_user(cls.env, login='vataga_v14_admin',
                                           groups='base.group_user,approvals.group_approval_manager')
 
+    def test_registry_progress_sorting_is_advertised_to_native_list(self):
+        names = ['vataga_payment_status', 'vataga_receipt_status',
+                 'vataga_planned_receipt_date', 'vataga_payment_date']
+        lines = self.env['approval.product.line'].with_user(self.buyer)
+        self.assertTrue(all(item['sortable'] for item in lines.with_context(
+            vataga_purchase_registry=True).fields_get(names, ['sortable']).values()))
+        self.assertFalse(any(item['sortable'] for item in lines.fields_get(names, ['sortable']).values()))
+
     def test_archive_preserves_approved_history_lines_and_purchase_links(self):
         self.add_vendor()
         request = self.approve(self.request())

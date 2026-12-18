@@ -32,6 +32,18 @@ class ApprovalProductLine(models.Model):
         search='_search_vataga_payment_date', compute_sudo=False)
 
     @api.model
+    def fields_get(self, allfields=None, attributes=None):
+        result = super().fields_get(allfields, attributes)
+        # Odoo marks non-stored fields unsortable by default. These four have
+        # an ACL-aware SQL ordering projection, but the native list renderer
+        # also needs the metadata flag before it will send an order request.
+        if self.env.context.get('vataga_purchase_registry') and (not attributes or 'sortable' in attributes):
+            for name in PROGRESS_FIELDS:
+                if name in result:
+                    result[name]['sortable'] = True
+        return result
+
+    @api.model
     def _selection_vataga_payment_status(self):
         return [('not_invoiced', 'Немає проведеного рахунку'), ('cancel', 'Скасовано')] + [
             item for item in self.env['account.move']._fields['payment_state']._description_selection(self.env)

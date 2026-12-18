@@ -87,6 +87,43 @@ explicit accessible rows нормализован active_test=False. Исход�
 а isolated EE archive test расширен сравнением контекстов. Последний
 Python запуск:133 total,131 PASS,2 SKIP. Повторное открытие реестра PENDING.
 
+Actions658 success / ERP-UA4248 running2026-12-18T14:41:03Z: реестр
+открывается без cache exception. На фактических129 строках доступны четыре
+новые колонки. Фильтр номера TESTV14 дает две собственные строки;
+архивная2259 скрывалась по умолчанию и открылась через «Архівні».
+Подбор существующего TEST product13226 через мастер PASS, количество3,
+описание/URL сохранены, индикатор исчез. Native seller6169 предложен,
+выбран6170; отдельный RFQ17062 / P16813 создан, POL40825 quantity3,
+UoMшт., price12, total43.20 (VAT20%). TEST supplierinfo13626/13627
+остались price10/12, min_qty0. История и блокировка выбора сохраняются.
+Счетчик1 открывает ровно один RFQ; рабочие закупки не менялись.
+
+Два опыта выполнены в собственной unbound TEST action1175 текущим uid64
+без sudo, с явным guard имени БД/автора/TEST fixture и итоговым UserError:
+все учетные изменения откатились. Это не TransactionCase/HttpCase.
+Ручной purchase.advance amount20 дает native totals20/20;43.20 дает43.20/43.20.
+account/payment FK у ручной строки отсутствует; она сама не доказывает
+факт банковского исполнения. Дата ручной строки не выдана за дату платежа.
+Второй опыт: собственный bill с native POL link и native manual payment wizard.
+Draft bill → not_invoiced, totals0; posted unpaid → not_paid, totals0;
+payment10 → partial, residual33.20, native advance totals10;
+payment33.20 → in_payment, residual0, native advance totals43.20.
+AML linked_purchase_order_id установлен на product/tax/payable bill lines,
+а advance_move_line_ids содержит именно связанные payment lines.
+Registry состояния совпали с actual bill.payment_state; дата2026-12-18
+взята из posted account.payment.date, bank_payment_date=False.
+Ни один платеж не экспортировался/не отправлялся, RFQ не подтверждался.
+Полное поведение предоплат до счета и ручных purchase.advance остается
+незакрытым, алгоритмы по названиям полей не предполагаются.
+
+UI выявил четвертый дефект: native fields_get сообщает sortable=False для
+nonstored progress fields, хотя серверная projection поддерживает order.
+Теперь только в контексте нашего реестра четыре поля возвращают
+sortable=True с соблюдением allfields/attributes и field ACL. Прочие поля
+и формы сохраняют native metadata. Native BaseModel contract regression
+PASS; isolated EE test добавлен, не выполнен на shared DB.
+Локально134 total,132 PASS,2 SKIP. UI retest после публикации PENDING.
+
 ## Подготовленные изменения
 
 ### Метаданные после повторной авторизации

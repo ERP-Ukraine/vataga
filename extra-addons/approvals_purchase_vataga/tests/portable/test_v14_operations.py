@@ -3,6 +3,7 @@ from datetime import date, datetime
 import importlib
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from lxml import etree
 
@@ -12,6 +13,7 @@ from odoo.tools import SQL
 from odoo.tools.query import Query
 from odoo.tools.safe_eval import test_expr, _SAFE_OPCODES
 from odoo import api
+from odoo.models import BaseModel
 
 policy = importlib.import_module(PACKAGE + '.progress_policy')
 operations = importlib.import_module('odoo.addons.approvals_purchase_vataga.models.line_operations')
@@ -20,6 +22,23 @@ progress = importlib.import_module('odoo.addons.approvals_purchase_vataga.models
 
 
 class TestProgressPolicy(unittest.TestCase):
+    def test_native_fields_get_exposes_sorting_only_for_registry_projection(self):
+        names = (*progress.PROGRESS_FIELDS, 'description')
+        for context, attributes in [({}, None), ({'vataga_purchase_registry': True}, None),
+                                     ({'vataga_purchase_registry': True}, ['sortable']),
+                                     ({'vataga_purchase_registry': True}, ['string'])]:
+            model = progress.ApprovalProductLine(SimpleNamespace(context=context), (), ())
+            baseline = {name: ({'sortable': False} if attributes != ['string'] else {'string': name})
+                        for name in names}
+            with patch.object(BaseModel, 'fields_get', return_value=baseline):
+                result = model.fields_get(names, attributes)
+            for name in progress.PROGRESS_FIELDS:
+                if attributes == ['string']:
+                    self.assertNotIn('sortable', result[name])
+                else:
+                    self.assertEqual(result[name]['sortable'], bool(context))
+            self.assertEqual(result['description'], baseline['description'])
+
     def test_real_odoo_cache_keys_for_all_scalar_progress_fields(self):
         dependencies = progress.ApprovalProductLine._compute_vataga_progress._depends_context
         for name in progress.PROGRESS_FIELDS:
