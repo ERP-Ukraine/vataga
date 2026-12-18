@@ -6,12 +6,24 @@
 
 ## Состояние среды и публикации
 
-Адреса `https://vataga-staging.erpu.cloud/web` и `/web/login` возвращают
-`404 page not found` во внутреннем браузере. Скриншот сохранен в локальных
-evidence: `.cache/approvals-review-evidence/v14/staging-404.jpg`.
-Пользователь сообщил о сегодняшнем восстановлении staging из production;
-завершение восстановления/запуска не подтверждено. Предыдущие TEST ID,
-настройки и версии установленной БД считать неподтвержденными.
+Ранние проверки `https://vataga-staging.erpu.cloud/web` и `/web/login`
+возвращали404; исторический скриншот сохранен в
+`.cache/approvals-review-evidence/v14/staging-404.jpg`. После установленной
+по traceback ошибки quality_alert_board_form выпущен quality17.0.2.135,
+runtime commit `c826cb4e7443c628c3195391513137048689685d`. Actions654
+успешен, ERP-UA4244 running в2026-12-18T13:59:08Z. Во внутреннем браузере
+`/web` теперь открывает настоящую `/web/login` с баннером нейтрализованной
+тестовой БД. Прежняя авторизованная сессия отсутствует; нужен вход пользователя.
+Предыдущие TEST ID, настройки, installed versions и контракты БД остаются
+неподтвержденными. Успешный build не заменяет их проверку.
+
+Существующая изолированная ветка .14 перебазирована на восстановленный
+origin/staging (quality135), без публикации .14. Локальные проверки повторены:
+130 unittest выполнено —128 PASS,2 SKIP (реальная архитектура представлений
+не предоставлена текущему запуску);16 URL cases PASS;8 client-handler cases
+PASS;67 Python/13 XML и PO/manifest PASS;144 ORM tests только collected.
+Полное Enterprise выполнение по-прежнему BLOCKED. Новые TEST документы
+и server actions после восстановления пока не создавались.
 
 Подготовительный коммит `7ca71a5018597416b7b7260747fd29f2be32100a` содержит
 только read-only диагностику и этот документ. Его staging-публикация:
@@ -73,7 +85,7 @@ PASS ниже относится только к указанной провер
 
 | ID | Проверка | Результат | Доказательство/граница |
 | --- | --- | --- | --- |
-| L01 | Portable regressions и политики .14 | PASS | 130 текущих unittest; реальные определения/Query/safe_eval Odoo17 там, где указано тестом |
+| L01 | Portable regressions и политики .14 | PASS / SKIP | После восстановления повторно:128 PASS,2 SKIP из130; реальные определения/Query/safe_eval Odoo17 там, где указано тестом; SKIP не считать приемкой |
 | L02 | Python/XML/manifest/ACL/i18n и model definitions | PASS | 67 Python, 13 XML; импорт на Community17; 144 EE-теста только collected |
 | L03 | URL-policy | PASS | 16 cases |
 | L04 | JS syntax и handlers metadata | PASS | 10 JS syntax; 8 actual-handler unit scenarios, включая draft Save/Discard и отказ save |
@@ -82,7 +94,7 @@ PASS ниже относится только к указанной провер
 | L07 | Отказ доступа к счету без sudo | PASS | Native account reader, реальный ir.rule скрывает TEST bill — финансовая projection пустая |
 | L08 | Projection throughput, не staging performance | PASS | 10 000 evidence rows / один настоящий TEST POL, фильтрация/сортировка четырех колонок, 0.370 s. Бизнес-записи массово не создавались |
 | L09 | Сохранение SQL lock protocol | PASS | 2 concurrent repeatable-read гонки и rollback на local dedicated PostgreSQL; не доказательство полного Enterprise RFQ concurrency |
-| E01 | Версии/поля/Studio/controllers после восстановления | BLOCKED | staging 404; старые metadata и TEST ID не считаются актуальными |
+| E01 | Версии/поля/Studio/controllers после восстановления | BLOCKED | 404 устранен, но нужна повторная авторизация пользователя; старые metadata и TEST ID не считаются актуальными |
 | A01 | Архив/разархив по всем статусам через UI | BLOCKED | .14 не установлена; нужен скриншот, проверка родительских строк/PO links и реестра |
 | A02 | Комментарии трех ролей, audit/clear/UI | BLOCKED | portable политики PASS, Enterprise и реальный readonly x2many еще не проверены |
 | A03 | Предложение/выбор поставщика, цены/группировка RFQ | BLOCKED | нужен фактический полный MRO ERP-UA и browser flow; supplierinfo не изменять |
