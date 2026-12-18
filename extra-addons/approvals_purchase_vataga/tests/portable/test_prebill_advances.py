@@ -61,8 +61,9 @@ class TestPrebillAdvances(unittest.TestCase):
         currency = SimpleNamespace(rounding=0.01, compare_amounts=lambda a, b:
             float_compare(a, b, precision_rounding=0.01))
         order = SimpleNamespace(id=10, advance_move_line_ids=lines, amount_total=total,
-            advance_total_amount=amount if native_amount is None else native_amount,
-            advance_total_converted_amount=amount, purchase_advances=Records([SimpleNamespace(id=1)] if manual else []),
+            advance_total_amount=amount,
+            advance_total_converted_amount=amount if native_amount is None else native_amount,
+            purchase_advances=Records([SimpleNamespace(id=1)] if manual else []),
             currency_id=currency, company_id=SimpleNamespace(currency_id=currency))
         fields = dict.fromkeys(['advance_move_line_ids', 'advance_total_amount',
                                 'advance_total_converted_amount', 'purchase_advances'])
@@ -106,7 +107,9 @@ class TestPrebillAdvances(unittest.TestCase):
 
     def test_native_conversion_supplies_po_currency_amount(self):
         adapter, orders = self.fixture(amount=800)
-        orders.items[0].advance_total_converted_amount = 20
+        # Actual staging USD experiment: total_amount is PO currency;
+        # converted_amount and AML.balance are company currency.
+        orders.items[0].advance_total_amount = 20
         self.assertEqual(progress.ApprovalProductLine._vataga_visible_prebill_advances(adapter, orders),
                          {10: ('partial', date(2026, 12, 17))})
 

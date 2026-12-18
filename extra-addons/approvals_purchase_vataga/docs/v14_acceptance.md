@@ -164,6 +164,21 @@ checks повторно PASS, projection-only10k benchmark0.492s. Isolated EE/ER
 prebill regression добавлен, на shared DB не запускается. Runtime retest
 нового адаптера PENDING.
 
+Actions661 success / ERP-UA4251 running2026-12-18T15:06:07Z. Runtime
+UAH предоплата: partial/date17 и in_payment/date18 PASS. Native manual bank
+settlement через собственную TEST statement line и reconcile outstanding
+lines дает is_matched=True, bank_payment_date19; реестрpaid/date19 PASS.
+Отмена TEST RFQ сохраняетpaid/date19 и меняетreceipt наcancel. Все откатилось.
+Отдельный USD опыт (существующая активная валюта, без изменения настроек)
+выявил противоположную семантику native totals: advance_total_amount=20 USD,
+advance_total_converted_amount=906.55 UAH; после полной суммы43.20 USD —
+1956.45 UAH. Имена полей/labels недостаточны для вывода валютной семантики.
+Адаптер безопасно оставлялFalse из-за несовпадения ledger coverage, но это
+функциональный дефект. Исправлено сравнение company AML.balance с native
+converted total, а PO.amount_total с native advance_total_amount. Currency
+unit regression приведен к подтвержденному фактическому контракту. USD
+runtime retest после публикации PENDING; этот FAIL не объявлен PASS заранее.
+
 ## Подготовленные изменения
 
 ### Метаданные после повторной авторизации

@@ -34,6 +34,7 @@ try:
         po._fields['advance_total_amount'].currency_field,
         po._fields['advance_total_converted_amount'].currency_field,
     ]
+    payments = env['account.payment']
     for amount, payment_date in [(20, '2026-12-17'), (23.2, '2026-12-18')]:
         payment = env['account.payment'].create({
             'payment_type': 'outbound', 'partner_type': 'supplier',
@@ -44,6 +45,7 @@ try:
         counterpart = payment.move_id.line_ids.filtered(lambda item: item.account_id == payment.destination_account_id)
         counterpart.write({'linked_purchase_order_id': po.id})
         payment.action_post()
+        payments |= payment
         env.flush_all()
         po.invalidate_recordset(['advance_move_line_ids'])
         registry.invalidate_recordset(['vataga_payment_status', 'vataga_payment_date'])
@@ -59,6 +61,31 @@ try:
             'status_pass': projected[0]['vataga_payment_status'] == expected,
             'date_pass': str(projected[0]['vataga_payment_date']) == payment_date,
         })
+    if not TEST_CURRENCY_XMLID:
+        liquidity = env['account.move.line']
+        for payment in payments:
+            liquidity |= payment._seek_for_lines()[0]
+        if len(liquidity.account_id) != 1:
+            raise UserError('Ambiguous native outstanding account; do not alter settings.')
+        statement = env['account.bank.statement.line'].create({
+            'journal_id': journal.id, 'partner_id': po.partner_id.id,
+            'payment_ref': 'TEST V14 rollback bank settlement',
+            'date': '2026-12-19', 'amount': -43.2,
+            'counterpart_account_id': liquidity.account_id.id,
+        })
+        counterpart = statement.move_id.line_ids.filtered(lambda item: item.account_id == liquidity.account_id)
+        (liquidity | counterpart).reconcile()
+        env.flush_all()
+        po.invalidate_recordset(['advance_move_line_ids'])
+        registry.invalidate_recordset(['vataga_payment_status', 'vataga_payment_date'])
+        report['bank_matched'] = {
+            'payments': payments.read(['state', 'date', 'bank_payment_date', 'is_matched']),
+            'registry': registry.read(['vataga_payment_status', 'vataga_payment_date']),
+            'native_totals': po.read(['advance_total_amount', 'advance_total_converted_amount']),
+        }
+        po.button_cancel()
+        report['cancelled_po'] = registry.read([
+            'vataga_payment_status', 'vataga_payment_date', 'vataga_receipt_status'])
 except Exception as error:
     report['blocked_error'] = str(error)
 raise UserError('TEST changes rolled back: ' + str(report))

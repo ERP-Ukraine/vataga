@@ -222,7 +222,7 @@ class ApprovalProductLine(models.Model):
                 # A hidden/manual amount must never turn a readable subset
                 # into "paid". Native monetary precision and totals are used.
                 if (order.purchase_advances or native != set(visible.ids)
-                        or float_compare(sum(visible.mapped('balance')), order.advance_total_amount,
+                        or float_compare(sum(visible.mapped('balance')), order.advance_total_converted_amount,
                                          precision_rounding=currency.rounding)):
                     result[order.id] = None
                     continue
@@ -230,7 +230,7 @@ class ApprovalProductLine(models.Model):
                     continue
                 if (any(not (item.payment_id or item.statement_line_id) for item in visible)
                         or order.currency_id.compare_amounts(order.amount_total, 0) <= 0
-                        or order.currency_id.compare_amounts(order.advance_total_converted_amount, 0) <= 0):
+                        or order.currency_id.compare_amounts(order.advance_total_amount, 0) <= 0):
                     result[order.id] = None
                     continue
                 actual_dates = ([payment_dates[pk] for pk in visible.payment_id.ids]
@@ -238,7 +238,7 @@ class ApprovalProductLine(models.Model):
                 if not all(actual_dates):
                     result[order.id] = None
                     continue
-                full = order.currency_id.compare_amounts(order.advance_total_converted_amount, order.amount_total) >= 0
+                full = order.currency_id.compare_amounts(order.advance_total_amount, order.amount_total) >= 0
                 matched = all(payment.is_matched for payment in visible.payment_id)
                 result[order.id] = ('paid' if full and matched else 'in_payment' if full else 'partial',
                                     max(actual_dates))
