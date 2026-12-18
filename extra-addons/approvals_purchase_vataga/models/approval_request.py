@@ -378,6 +378,9 @@ class ApprovalRequest(models.Model):
             vals = dict(vals)
             category = self.env['approval.category'].browse(vals.get('category_id', category_default))
             if category and category.approval_type == 'purchase':
+                if (not vals.get('active', clean.env.context.get('default_active', True))
+                        and not self.env.user.has_group('approvals.group_approval_manager')):
+                    raise AccessError(_('Архівувати закупочні заявки може лише адміністратор затверджень.'))
                 employee_values = {name: clean.env.context.get('default_' + name) for name in EMPLOYEE_FIELDS}
                 employee_values.update(vals)
                 self._vataga_validate_employee_input(employee_values, category.company_id)
@@ -453,6 +456,11 @@ class ApprovalRequest(models.Model):
                 }):
                     raise UserError(_('Реквізити надісланої або обробленої закупочної заявки захищено.'))
         return super().write(vals)
+
+    def _vataga_native_archive(self, vals):
+        if set(vals) != {'active'}:
+            raise AccessError(_('Некоректна операція архівування.'))
+        return super(ApprovalRequest, self).write(vals)
 
     def unlink(self):
         for request in self:
@@ -584,14 +592,12 @@ class ApprovalRequest(models.Model):
             return _('Потрібна затверджена закупочна заявка.')
         if self._vataga_is_processed():
             return _('ЗНКП вже сформовано.')
-        if not self.product_line_ids or any(not l.product_id for l in self.product_line_ids):
-            return _('Не для всіх позицій вибрано товар.')
+        if not self.product_line_ids:
+            return _('Додайте хоча б одну товарну позицію.')
         for line in self.product_line_ids:
-            if line_errors(line.product_id, line.description, line.vataga_product_url, line.quantity):
-                return _('Перевірте кількість та URL товарних позицій.')
-            if (not line.product_uom_id
-                    or line.product_uom_id.category_id != line.product_id.uom_id.category_id):
-                return _('Перевірте сумісність одиниць вимірювання товарів.')
+            reason = line._vataga_line_rfq_reason(check_supplier=False)
+            if reason:
+                return reason
         if not self.env.user.has_group('purchase.group_purchase_user'):
             return _('Потрібні права закупщика.')
         if not self.check_access_rights('write', raise_exception=False):
@@ -603,13 +609,16 @@ class ApprovalRequest(models.Model):
         except AccessError:
             return _('Недостатньо прав для обробки заявки.')
         for line in self.product_line_ids:
-            if not line._vataga_seller():
-                return _('Не для всіх товарів визначено постачальника.')
+            reason = line._vataga_line_rfq_reason()
+            if reason:
+                return reason
         return False
 
-    @api.depends_context('uid', 'company', 'allowed_company_ids')
+    @api.depends_context('uid', 'company', 'allowed_company_ids', 'tz', 'lang')
     @api.depends('request_status', 'approval_type', 'vataga_rfq_created',
                  'product_line_ids.product_id', 'product_line_ids.quantity',
+                 'product_line_ids.description', 'product_line_ids.vataga_product_url',
+                 'product_line_ids.vataga_selected_supplier_id',
                  'product_line_ids.product_uom_id', 'product_line_ids.purchase_order_line_id')
     def _compute_vataga_rfq(self):
         # Non-stored: fresh form reads also see supplier changes in another tab.

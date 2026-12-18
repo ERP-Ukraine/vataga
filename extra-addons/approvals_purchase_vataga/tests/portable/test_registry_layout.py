@@ -11,7 +11,8 @@ class TestRegistryLayout(unittest.TestCase):
                    if f.get('optional') != 'hide' and f.get('column_invisible') != 'True']
         self.assertEqual(visible, ['vataga_request_number', 'vataga_request_date', 'vataga_category_id',
                                   'product_id', 'description', 'vataga_product_url', 'quantity', 'product_uom_id',
-                                  'vataga_employee_initiator_id', 'vataga_employee_recipient_id', 'vataga_request_status', 'vataga_purchase_order_numbers'])
+                                  'vataga_employee_initiator_id', 'vataga_employee_recipient_id', 'vataga_request_status', 'vataga_purchase_order_numbers',
+                                  'vataga_payment_status', 'vataga_receipt_status', 'vataga_planned_receipt_date', 'vataga_payment_date'])
         hidden = {f.get('name') for f in tree.findall('field') if f.get('optional') == 'hide'}
         self.assertEqual(hidden, {'vataga_request_subject', 'vataga_owner_id', 'vataga_date_start', 'vataga_date_end',
                                  'vataga_partner_id', 'vataga_filled_after_approval', 'vataga_product_created_from_request', 'company_id'})

@@ -8,3 +8,6 @@ from . import purchase_order_line
 from . import purchase_order
 from . import res_company
 from . import product_product
+from . import request_operations
+from . import line_operations
+from . import registry_progress

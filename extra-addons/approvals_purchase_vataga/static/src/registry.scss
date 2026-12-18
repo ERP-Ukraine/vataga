@@ -28,3 +28,10 @@
     th[data-name="quantity"], th[data-name="product_uom_id"] { width: 85px !important; max-width: 85px !important; }
     td[name="vataga_product_url"] { text-align: center; }
 }
+
+.o_vataga_line_comment {
+    min-width: 14rem;
+    max-width: 24rem;
+    textarea { min-height: 2rem; resize: vertical; }
+}
+.o_list_renderer td[name="vataga_supplier_id"] { min-width: 180px; max-width: 240px; }

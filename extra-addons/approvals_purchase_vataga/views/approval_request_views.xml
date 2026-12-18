@@ -84,6 +84,10 @@
             </xpath>
             <xpath expr="//field[@name='description']" position="after">
                 <field name="vataga_product_url" widget="vataga_purchase_url" column_invisible="parent.approval_type != 'purchase'"/>
+                <field name="vataga_comment" widget="vataga_line_comment" column_invisible="parent.approval_type != 'purchase'"/>
+                <field name="vataga_supplier_id" widget="vataga_line_supplier" column_invisible="parent.approval_type != 'purchase'"
+                       options="{'no_create': True, 'no_create_edit': True, 'no_open': True}"/>
+                <field name="vataga_rfq_issue" widget="vataga_rfq_issue" string="!" column_invisible="parent.approval_type != 'purchase'"/>
             </xpath>
             <xpath expr="//field[@name='quantity']" position="attributes">
                 <attribute name="column_invisible">parent.approval_type != 'purchase' and parent.has_quantity == 'no'</attribute>
@@ -91,6 +95,9 @@
             <xpath expr="//tree" position="inside">
                 <field name="vataga_can_resolve" column_invisible="True"/>
                 <field name="vataga_can_delete_line" column_invisible="True"/>
+                <field name="vataga_can_comment" column_invisible="True"/>
+                <field name="vataga_can_choose_supplier" column_invisible="True"/>
+                <field name="company_id" column_invisible="True"/>
                 <field name="vataga_filled_after_approval" column_invisible="parent.approval_type != 'purchase'" optional="hide"/>
                 <field name="vataga_product_created_from_request" column_invisible="parent.approval_type != 'purchase'" optional="hide"/>
                 <button name="action_vataga_resolve" type="object" string="Створити товар" icon="fa-pencil-square-o"
@@ -114,11 +121,20 @@
                 <field name="vataga_approval_type"/>
                 <field name="vataga_can_resolve"/>
                 <field name="vataga_can_delete_line"/>
+                <field name="vataga_can_comment"/>
+                <field name="vataga_can_choose_supplier"/>
+                <field name="vataga_comment"/>
+                <field name="vataga_supplier_id"/>
+                <field name="vataga_rfq_issue"/>
+                <field name="company_id"/>
             </xpath>
             <xpath expr="//t[@t-name='kanban-box']/div" position="inside">
                 <div t-if="record.vataga_approval_type.raw_value == 'purchase'">
                     <div><field name="description"/></div>
                     <div><field name="vataga_product_url" widget="vataga_purchase_url"/></div>
+                    <div><span class="text-muted">Коментар: </span><field name="vataga_comment" widget="vataga_line_comment"/></div>
+                    <div><span class="text-muted">Постачальник: </span><field name="vataga_supplier_id" widget="vataga_line_supplier"/></div>
+                    <div><field name="vataga_rfq_issue" widget="vataga_rfq_issue"/></div>
                     <button name="action_vataga_resolve" type="object" class="btn btn-link"
                             t-if="record.vataga_can_resolve.raw_value" groups="purchase.group_purchase_user">
                         Створити товар

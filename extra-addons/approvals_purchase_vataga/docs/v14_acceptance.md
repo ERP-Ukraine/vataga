@@ -1,26 +1,133 @@
-# Version 17.0.1.0.14 — staging work in progress
+# 17.0.1.0.14 — локальная подготовка, приемка не завершена
 
-The target is staging only. No main/production publication is authorized.
-The runtime is still 17.0.1.0.13 while the metadata preflight is prepared.
+18 декабря 2026. Только staging. Main, production, чужие модули и реальные
+права пользователей не изменялись. Target-версия в локальном manifest —
+17.0.1.0.14; это не подтверждение установки или готовности релиза.
 
-## Environment preflight
+## Состояние среды и публикации
 
-On 2026-12-18 the established staging URL returned `404 page not found` in
-the authorized internal-browser session. Actions #649 succeeded at staging
-commit `3f52260b8701436edb21fc37ebcff64501ea7456`; its ERP-UA log reported
-build 4224 running. This historical build result does not establish current
-application availability. No foreign workflow was retried.
+Адреса `https://vataga-staging.erpu.cloud/web` и `/web/login` возвращают
+`404 page not found` во внутреннем браузере. Скриншот сохранен в локальных
+evidence: `.cache/approvals-review-evidence/v14/staging-404.jpg`.
+Пользователь сообщил о сегодняшнем восстановлении staging из production;
+завершение восстановления/запуска не подтверждено. Предыдущие TEST ID,
+настройки и версии установленной БД считать неподтвержденными.
 
-`scripts/v14_staging_metadata.py` is a read-only server-action script to
-verify the actual field contracts before implementing the new indicators.
-It must be run on staging, using an existing dedicated TEST action. It
-returns metadata through UserError and makes no business-record changes.
-Do not substitute staging metadata for production metadata.
+Подготовительный коммит `7ca71a5018597416b7b7260747fd29f2be32100a` содержит
+только read-only диагностику и этот документ. Его staging-публикация:
+[Actions #650](https://github.com/ERP-Ukraine/vataga/actions/runs/50255982834)
+**failure**, ERP-UA **build 4233 failed**. Лог Actions не содержит серверной
+причины отказа ERP-UA; связь с восстановлением БД не установлена. Чужие
+workflow не перезапускались. Runtime-код в origin/staging остается .13;
+установленная версия восстановленной БД не проверена. Локальная .14 пока
+не отправлена на staging: необходима проверка фактической конфигурации.
 
-## Acceptance status
+## Подготовленные изменения
 
-All six v14 feature groups are pending implementation. Browser/runtime
-acceptance and the full request-to-RFQ flow are BLOCKED while staging is
-unavailable. Earlier-version PASS results are not v14 acceptance results.
-The isolated licensed Enterprise test environment remains unavailable;
-do not run TransactionCase/HttpCase against the shared staging database.
+1. Стандартный active, Archive/Unarchive только для Approval Admin и purchase.
+   Архив исключается из запросов реестра, но не из ACL-проверки видимости
+   родителя строк. Поэтому карточка архива и PO provenance сохраняют строки
+   и ссылки. Удаление и повторное формирование ЗНКП не разблокированы.
+2. Комментарий — отдельная разрешенная операция владельца/Approval Admin/
+   Purchase Manager после проверки read/company и ACL строк. Только запись
+   этого поля может обходить ограничение native write-правил по статусу.
+   Узкий elevated native write не получает произвольных реквизитов. Каждое
+   реальное добавление/изменение/очистка и его escaped chatter note атомарны.
+   Native author/date сохраняют действующего автора и время. В обычном
+   черновике работают Save/Discard; в readonly-таблице комментарий сохраняется
+   отдельным RPC. Количество, описание, URL, UoM, согласующие не разблокированы.
+3. Поставщик — существующий доступный партнер; native supplier search context
+   без искусственного требования supplier_rank > 0. Нет quick-create и записи
+   supplierinfo при выборе. Ручной выбор применяется через native seller hook
+   с сохранением native veto/ошибок, допустимости количества/даты/UoM/компании.
+   При отсутствии подходящей существующей цены создание ЗНКП блокируется.
+   Существующая настроенная нулевая цена остается native нулевой ценой.
+   Очистка ручного выбора возвращает native предложение. После закупки
+   используется выбранный/фактический первоначальный поставщик, а не новая
+   цена/предложение из измененного каталога. История ЗНКП блокирует выбор.
+4. `!` получает конкретные причины из того же line validator, что RFQ action.
+   Общие права/статус/история остаются проверками заявки. У обычного автора
+   не запускается чтение недоступных supplierinfo ради индикатора. Индикатор
+   не дает новых прав исправлять согласованные условия.
+5. Native адаптер прогресса: тот же ACL-ограниченный набор достоверных POL
+   (включая special-copy lineage), native qty_received/UoM precision,
+   date_planned, payment_state, реальные payment/statement reconciliation.
+   Projection не хранится общей колонкой для разных пользователей. Поиск и
+   сортировка используют ту же projection; optional колонки и экспорт — те
+   же значения. При отсутствии PO — пусто, при отсутствии accounting ACL или
+   скрытом счете — бухгалтерские значения пусты. Latest payment date никогда
+   не подменяется invoice_date; предпочтение bank statement, иначе posted
+   account.payment.date. Отдельная ERP-UA адаптация авансов пока BLOCKED.
+6. Стандартная Duplicate создает новую purchase-заявку с новой нумерацией,
+   новым владельцем, category-маршрутом и незапущенным согласованием. Список
+   переносимых входных полей явный. Source chatter, approval states, lock/
+   procurement flags, FK/lineage и ручной поставщик не копируются. Пользователь
+   отдельно согласовал очищение только несовместимых сотрудников в новой
+   копии. Действующие проверки проекта и компаний сохраняются; пустое
+   недоступное поле проекта не отправляется от обычного сотрудника.
+
+## Матрица приемки
+
+PASS ниже относится только к указанной проверке; локальный контракт не
+заменяет Enterprise ORM/браузерную приемку. Старые browser PASS не перенесены.
+
+| ID | Проверка | Результат | Доказательство/граница |
+| --- | --- | --- | --- |
+| L01 | Portable regressions и политики .14 | PASS | 130 текущих unittest; реальные определения/Query/safe_eval Odoo17 там, где указано тестом |
+| L02 | Python/XML/manifest/ACL/i18n и model definitions | PASS | 67 Python, 13 XML; импорт на Community17; 144 EE-теста только collected |
+| L03 | URL-policy | PASS | 16 cases |
+| L04 | JS syntax и handlers metadata | PASS | 10 JS syntax; 8 actual-handler unit scenarios, включая draft Save/Discard и отказ save |
+| L05 | Native OWL inheritance/compile/render | PASS | 3 шаблона с фактическим OWL Odoo17; textarea value/change/read-only render |
+| L06 | Native purchase/account/stock адаптер | PASS | 19 checks в disposable Community17; реальные bills/payments/stock receipt/return; все изменения rollback |
+| L07 | Отказ доступа к счету без sudo | PASS | Native account reader, реальный ir.rule скрывает TEST bill — финансовая projection пустая |
+| L08 | Projection throughput, не staging performance | PASS | 10 000 evidence rows / один настоящий TEST POL, фильтрация/сортировка четырех колонок, 0.370 s. Бизнес-записи массово не создавались |
+| L09 | Сохранение SQL lock protocol | PASS | 2 concurrent repeatable-read гонки и rollback на local dedicated PostgreSQL; не доказательство полного Enterprise RFQ concurrency |
+| E01 | Версии/поля/Studio/controllers после восстановления | BLOCKED | staging 404; старые metadata и TEST ID не считаются актуальными |
+| A01 | Архив/разархив по всем статусам через UI | BLOCKED | .14 не установлена; нужен скриншот, проверка родительских строк/PO links и реестра |
+| A02 | Комментарии трех ролей, audit/clear/UI | BLOCKED | portable политики PASS, Enterprise и реальный readonly x2many еще не проверены |
+| A03 | Предложение/выбор поставщика, цены/группировка RFQ | BLOCKED | нужен фактический полный MRO ERP-UA и browser flow; supplierinfo не изменять |
+| A04 | `!`, tooltip и исчезновение проблемы | BLOCKED | native OWL compile PASS; полная реактивность и кнопка в ERP-UA UI еще не проверены |
+| A05 | Все четыре колонки, filters/sort/export и частичные состояния | BLOCKED | native адаптер проверен, ERP-UA авансы/Studio semantics и реальный реестр недоступны |
+| A06 | Duplicate обычной/архивной/закупленной заявки через UI | BLOCKED | policies/EE tests подготовлены; fresh numbering/route и source immutability требуют runtime |
+| F01 | Полный browser flow request → approve → vendors → RFQ → registry | BLOCKED | недоступная среда; не заменять скриптом |
+| R01 | Регрессии .13 delete/resolve/project/special copy/other categories/roles | BLOCKED | локальные старые проверки повторно PASS; staging/EE suite не выполнялись |
+| P01 | Производительность реального реестра восстановленной staging | BLOCKED | локальный throughput не доказывает производительность фактического объема и ERP-UA computes |
+
+## Требуется после восстановления
+
+1. Проверить hostname staging, пользователя/компании и свежую базу. Не открывать
+   старый server action по ID 1161 для записи: после восстановления это может
+   быть другой документ. Найти собственный TEST action по имени либо создать
+   новый отдельный TEST read-only action без binding к рабочим моделям.
+2. Выполнить `scripts/v14_staging_metadata.py`. Он safe_eval-совместим, read-only,
+   без imports/SQL/sudo и возвращает только metadata через UserError. Проверить
+   `latest_version` (stored installed version Odoo17), а не только вычисляемую
+   из manifest `installed_version`; затем версии зависимостей, Studio, `active`,
+   PO project и сторонние js_class. Существующие рабочие views не изменять.
+3. В сохраненной старой реальной ERP-UA форме есть `x_studio_payment_status`,
+   `advance_move_line_ids`, `advance_total_amount`,
+   `advance_total_converted_amount`, `purchase_advances`. Их наличие/контракты
+   на восстановленной БД и связь с фактическими платежами пока не проверены.
+   Не считать ручной Studio статус доказательством оплаты и не выводить
+   частичную/полную оплату авансов по догадке. Завершить адаптер по фактическим
+   ERP-UA данным до закрытия A05 и публикации .14.
+4. Согласованные определения native адаптера: receipt — net native quantity
+   с UoM precision (возвраты по native to_refund semantics); отмененные PO
+   исключаются из live receipt/planned date; все отмененные — cancel; плановая
+   дата — последняя дата живых связанных позиций. Несколько native payment
+   states агрегируются без сложения разных валют. ERP/custom mixed states
+   неизвестного значения дают пусто. Дополнительные ERP-UA авансы нельзя
+   считать покрытыми этим native-only адаптером.
+5. После metadata/adaptation выполнить собственную staging-публикацию .14,
+   дождаться реального ERP-UA running и доступности; затем Apps Upgrade только
+   нашего модуля. Не удалять его ради теста. Перепроверить stored installed
+   version после Upgrade и сохранить данные/Studio metadata.
+6. Новые TEST category/requests/products/vendors/RFQs создавать заново. Ручная
+   приемка всех шести функций, полного flow и четырех registry колонок
+   обязательна со скриншотами и TEST-only отрицательными сценариями. Никакие
+   рабочие документы/права не менять. TransactionCase/HttpCase в общей staging
+   не запускать; 144 EE-теста требуют отдельного лицензированного окружения.
+
+**Готовность к production: НЕТ.** Нет завершенной staging-приемки,
+Apps Upgrade и проверки ERP-UA финансовых контрактов. Перенос в main/
+production не выполняется и этой задачей не разрешен.
