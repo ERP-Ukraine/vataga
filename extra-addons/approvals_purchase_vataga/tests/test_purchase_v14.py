@@ -20,7 +20,8 @@ class TestPurchaseV14(PurchaseApprovalCase):
         lines = self.env['approval.product.line'].with_user(self.buyer)
         self.assertTrue(all(item['sortable'] for item in lines.with_context(
             vataga_purchase_registry=True).fields_get(names, ['sortable']).values()))
-        self.assertFalse(any(item['sortable'] for item in lines.fields_get(names, ['sortable']).values()))
+        # Native JS view_service passes only lang/*_view_ref to get_views.
+        self.assertTrue(all(item['sortable'] for item in lines.fields_get(names, ['sortable']).values()))
 
     def test_archive_preserves_approved_history_lines_and_purchase_links(self):
         self.add_vendor()

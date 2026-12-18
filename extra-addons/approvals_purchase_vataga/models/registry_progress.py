@@ -37,7 +37,10 @@ class ApprovalProductLine(models.Model):
         # Odoo marks non-stored fields unsortable by default. These four have
         # an ACL-aware SQL ordering projection, but the native list renderer
         # also needs the metadata flag before it will send an order request.
-        if self.env.context.get('vataga_purchase_registry') and (not attributes or 'sortable' in attributes):
+        # Native view_service strips custom action context from get_views, so
+        # this description cannot depend on vataga_purchase_registry. Only
+        # our four fields change; their server projection always checks ACLs.
+        if not attributes or 'sortable' in attributes:
             for name in PROGRESS_FIELDS:
                 if name in result:
                     result[name]['sortable'] = True

@@ -22,7 +22,7 @@ progress = importlib.import_module('odoo.addons.approvals_purchase_vataga.models
 
 
 class TestProgressPolicy(unittest.TestCase):
-    def test_native_fields_get_exposes_sorting_only_for_registry_projection(self):
+    def test_native_fields_get_exposes_projection_sorting_without_custom_view_context(self):
         names = (*progress.PROGRESS_FIELDS, 'description')
         for context, attributes in [({}, None), ({'vataga_purchase_registry': True}, None),
                                      ({'vataga_purchase_registry': True}, ['sortable']),
@@ -36,7 +36,7 @@ class TestProgressPolicy(unittest.TestCase):
                 if attributes == ['string']:
                     self.assertNotIn('sortable', result[name])
                 else:
-                    self.assertEqual(result[name]['sortable'], bool(context))
+                    self.assertTrue(result[name]['sortable'])
             self.assertEqual(result['description'], baseline['description'])
 
     def test_real_odoo_cache_keys_for_all_scalar_progress_fields(self):

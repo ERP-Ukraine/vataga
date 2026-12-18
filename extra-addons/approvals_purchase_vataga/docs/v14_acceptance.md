@@ -122,7 +122,13 @@ nonstored progress fields, хотя серверная projection поддерж
 sortable=True с соблюдением allfields/attributes и field ACL. Прочие поля
 и формы сохраняют native metadata. Native BaseModel contract regression
 PASS; isolated EE test добавлен, не выполнен на shared DB.
-Локально134 total,132 PASS,2 SKIP. UI retest после публикации PENDING.
+Локально134 total,132 PASS,2 SKIP. Первое metadata-исправление16ebd9fd:
+Actions659 success / ERP-UA4249 running2026-12-18T14:52:08Z. UI retest
+выявил, что native web view_service отбрасывает custom action context перед
+get_views (фактический Community17 source подтверждает lang/*_view_ref only).
+Поэтому sortable=True теперь описывает только наши четыре поля независимо
+от custom context; projection всегда проверяет ACL. Остальные поля, доступ
+и обычные формы не меняются. Runtime retest окончательной корректировки PENDING.
 
 ## Подготовленные изменения
 
