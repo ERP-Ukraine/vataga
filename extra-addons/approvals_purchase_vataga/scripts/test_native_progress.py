@@ -49,6 +49,7 @@ adapter._vataga_purchase_matches_sql = lambda ids=None: SQL(
     fixture_id, line.id, line.order_id.id, line.order_id.name)
 adapter._vataga_visible_financials = MethodType(ApprovalProductLine._vataga_visible_financials, adapter)
 adapter._vataga_visible_payment_dates = MethodType(ApprovalProductLine._vataga_visible_payment_dates, adapter)
+adapter._vataga_visible_prebill_advances = MethodType(ApprovalProductLine._vataga_visible_prebill_advances, adapter)
 adapter._vataga_progress_rows = MethodType(ApprovalProductLine._vataga_progress_rows, adapter)
 
 initial = adapter._vataga_progress_rows()[fixture_id]

@@ -130,6 +130,40 @@ get_views (фактический Community17 source подтверждает la
 от custom context; projection всегда проверяет ACL. Остальные поля, доступ
 и обычные формы не меняются. Runtime retest окончательной корректировки PENDING.
 
+Actions660 success / ERP-UA4250 running2026-12-18T14:55:25Z: четыре
+заголовка стали sortable, нажатия меняют native sort arrows; ошибок нет.
+Фильтр «Не отримано» вместе с TESTV14 оставляет только151. Штатный CSV
+экспорт этой единственной TEST-строки содержит все четыре новые колонки,
+P16813, quantity3 и фактическую плановую дату; оплаты/счета нет — дата пустая.
+Другие строки/персональные данные не экспортировались.
+
+Негативный server-action опыт без sudo: quantity/description/URL, O2M
+quantity, supplier after RFQ, line deletion with history, approved request
+deletion и повторный RFQ — все8 операций отклонены сервером. Comment after
+RFQ разрешен. Архив approved с RFQ сохраняетstatus/line151/PO17062;
+copy создает TESTV1400004/new/current owner, без RFQ marker/links/manual
+vendor, с текущим comment. Исходные quantity/description/URL/POL сохранены.
+Все изменения опыта откатились итоговым UserError; номер4 не обещан как
+сохраненный документ (sequence может иметь штатный пропуск).
+
+Дополнительный подтвержденный дефект: native prebill payment с явной
+writable ERP-UA linked_purchase_order_id дает native totals20, затем43.20,
+но прежний bill-only адаптер возвращалnot_invoiced/False. Повторено после
+flush и invalidate native relation: advance_move_line_ids действительно
+содержит оба posted payment counterparts; даты17/18 декабря. Исправлен
+адаптер: native ledger domain/links, native company/PO totals, actual posted
+payment/statement identity и даты; без origin эвристик/пересчета валют по
+предположениям/sudo. Readable ledger должен покрывать native company total,
+а вся цепочка payment/statement должна быть доступна. Иначе бухгалтерские
+значения неизвестны. Ручные purchase.advance без платежного подтверждения
+не объявляются оплатой; их бизнес-семантика остается незакрытой. Native
+совместимость без ERP fields сохраняется. Optional dependencies определяются
+штатным callable @api.depends по реальному registry, не требуют ERP addon
+в manifest. Локально143 total,141 PASS,2 SKIP;19 native Community adapter
+checks повторно PASS, projection-only10k benchmark0.492s. Isolated EE/ERP
+prebill regression добавлен, на shared DB не запускается. Runtime retest
+нового адаптера PENDING.
+
 ## Подготовленные изменения
 
 ### Метаданные после повторной авторизации

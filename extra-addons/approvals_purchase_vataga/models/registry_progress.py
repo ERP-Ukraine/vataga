@@ -13,6 +13,37 @@ PROGRESS_FIELDS = (
 )
 
 
+def progress_dependencies(model):
+    dependencies = [
+        'purchase_order_line_id', 'purchase_order_line_id.order_id.state',
+        'purchase_order_line_id.qty_received', 'purchase_order_line_id.product_qty',
+        'purchase_order_line_id.date_planned',
+        'purchase_order_line_id.invoice_lines.move_id.payment_state',
+        'purchase_order_line_id.invoice_lines.move_id.line_ids.matched_debit_ids',
+        'purchase_order_line_id.invoice_lines.move_id.line_ids.matched_credit_ids',
+        'approval_request_id.vataga_origin_purchase_order_ids',
+        'approval_request_id.vataga_origin_purchase_order_ids.order_line.qty_received',
+        'approval_request_id.vataga_origin_purchase_order_ids.order_line.product_qty',
+        'approval_request_id.vataga_origin_purchase_order_ids.order_line.date_planned',
+        'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids',
+        'approval_request_id.vataga_origin_purchase_order_ids.order_line.invoice_lines.move_id.payment_state',
+        'approval_request_id.vataga_origin_purchase_order_ids.state',
+    ]
+    # Optional ERP-UA fields are declared only when present in the registry;
+    # the module must still install with standard Enterprise approvals.
+    fields = model.env['purchase.order']._fields
+    if {'advance_move_line_ids', 'advance_total_amount', 'advance_total_converted_amount', 'purchase_advances'} <= fields.keys():
+        for prefix in ('purchase_order_line_id.order_id', 'approval_request_id.vataga_origin_purchase_order_ids'):
+            for suffix in ('advance_total_amount', 'advance_total_converted_amount', 'purchase_advances',
+                           'amount_total', 'currency_id', 'advance_move_line_ids.balance',
+                           'advance_move_line_ids.payment_id.state', 'advance_move_line_ids.payment_id.date',
+                           'advance_move_line_ids.payment_id.is_matched',
+                           'advance_move_line_ids.payment_id.reconciled_statement_line_ids.date',
+                           'advance_move_line_ids.statement_line_id.date'):
+                dependencies.append(prefix + '.' + suffix)
+    return dependencies
+
+
 class ApprovalProductLine(models.Model):
     _inherit = 'approval.product.line'
 
@@ -129,6 +160,93 @@ class ApprovalProductLine(models.Model):
         return dates
 
     @api.model
+    def _vataga_visible_prebill_advances(self, orders):
+        """Posted ERP-UA advances before a bill, never text-origin matches.
+
+        Native ERP-UA totals supply the company/PO currency conversion. The
+        readable native ledger must account for the complete company total;
+        manual purchase.advance rows alone do not prove a posted payment.
+        None is an unknown/hidden chain, an absent key means no advance.
+        """
+        required = {'advance_move_line_ids', 'advance_total_amount',
+                    'advance_total_converted_amount', 'purchase_advances'}
+        if not orders or not required <= orders._fields.keys():
+            return {}
+        unknown = dict.fromkeys(orders.ids)
+        aml = self.env['account.move.line']
+        payments_model = self.env['account.payment']
+        statements_model = self.env['account.bank.statement.line']
+        try:
+            orders.check_field_access_rights('read', list(required) + ['amount_total', 'currency_id'])
+            if not aml.check_access_rights('read', raise_exception=False):
+                return unknown
+            aml.check_field_access_rights('read', [
+                'balance', 'payment_id', 'statement_line_id', 'parent_state', 'linked_purchase_order_id'])
+            native_ids = set(orders.advance_move_line_ids.ids)
+            lines = aml.search([('id', 'in', list(native_ids)), ('parent_state', '=', 'posted'),
+                                ('company_id', 'in', self.env.companies.ids)])
+            if set(lines.ids) != native_ids:
+                return unknown
+            payment_ids = set(lines.payment_id.ids)
+            if payment_ids and not payments_model.check_access_rights('read', raise_exception=False):
+                return unknown
+            if payment_ids:
+                payments_model.check_field_access_rights('read', [
+                    'state', 'date', 'is_matched', 'reconciled_statement_line_ids'])
+            payments = payments_model.search([
+                ('id', 'in', list(payment_ids)), ('state', '=', 'posted'),
+                ('company_id', 'in', self.env.companies.ids)]) if payment_ids else payments_model.browse()
+            if set(payments.ids) != payment_ids:
+                return unknown
+            statement_ids = set(lines.statement_line_id.ids) | set(payments.reconciled_statement_line_ids.ids)
+            if statement_ids and not statements_model.check_access_rights('read', raise_exception=False):
+                return unknown
+            if statement_ids:
+                statements_model.check_field_access_rights('read', ['date', 'move_id'])
+            statements = statements_model.search([
+                ('id', 'in', list(statement_ids)), ('move_id.state', '=', 'posted'),
+                ('company_id', 'in', self.env.companies.ids)]) if statement_ids else statements_model.browse()
+            if set(statements.ids) != statement_ids:
+                return unknown
+            statement_dates = {item.id: item.date for item in statements}
+            payment_dates = {}
+            for payment in payments:
+                payment_dates[payment.id] = max(
+                    (statement_dates[pk] for pk in payment.reconciled_statement_line_ids.ids),
+                    default=payment.date)
+            result = {}
+            for order in orders:
+                native = set(order.advance_move_line_ids.ids)
+                visible = lines.filtered(lambda item: item.id in native)
+                currency = order.company_id.currency_id
+                # A hidden/manual amount must never turn a readable subset
+                # into "paid". Native monetary precision and totals are used.
+                if (order.purchase_advances or native != set(visible.ids)
+                        or float_compare(sum(visible.mapped('balance')), order.advance_total_amount,
+                                         precision_rounding=currency.rounding)):
+                    result[order.id] = None
+                    continue
+                if not visible:
+                    continue
+                if (any(not (item.payment_id or item.statement_line_id) for item in visible)
+                        or order.currency_id.compare_amounts(order.amount_total, 0) <= 0
+                        or order.currency_id.compare_amounts(order.advance_total_converted_amount, 0) <= 0):
+                    result[order.id] = None
+                    continue
+                actual_dates = ([payment_dates[pk] for pk in visible.payment_id.ids]
+                                + [statement_dates[pk] for pk in visible.statement_line_id.ids])
+                if not all(actual_dates):
+                    result[order.id] = None
+                    continue
+                full = order.currency_id.compare_amounts(order.advance_total_converted_amount, order.amount_total) >= 0
+                matched = all(payment.is_matched for payment in visible.payment_id)
+                result[order.id] = ('paid' if full and matched else 'in_payment' if full else 'partial',
+                                    max(actual_dates))
+            return result
+        except AccessError:
+            return unknown
+
+    @api.model
     def _vataga_progress_rows(self, line_ids=None):
         matches = self._vataga_purchase_matches_sql(line_ids)
         if matches is None:
@@ -143,6 +261,7 @@ class ApprovalProductLine(models.Model):
         purchases.check_field_access_rights('read', [
             'qty_received', 'product_qty', 'product_uom', 'date_planned', 'order_id'])
         financials, payment_dates = self._vataga_visible_financials(purchases)
+        advances = self._vataga_visible_prebill_advances(purchases.order_id) if financials is not None else {}
         by_id = {line.id: line for line in purchases}
         grouped = {}
         for line_id, purchase_id, _order_id, _order_name in evidence:
@@ -157,37 +276,34 @@ class ApprovalProductLine(models.Model):
                         for line in lines]
             bills = self.env['account.move'].browse()
             states = []
+            advance_dates = []
+            unknown_advance = False
             if financials is not None:
                 for pk in ids:
                     bills |= financials.get(pk, bills.browse())
-                    if not financials.get(pk) and by_id[pk].order_id.state != 'cancel':
-                        states.append('not_invoiced')
+                    if not financials.get(pk):
+                        order_id = by_id[pk].order_id.id
+                        if order_id in advances and advances[order_id] is None:
+                            unknown_advance = True
+                        elif advances.get(order_id):
+                            state, actual_date = advances[order_id]
+                            states.append(state)
+                            advance_dates.append(actual_date)
+                        elif by_id[pk].order_id.state != 'cancel':
+                            states.append('not_invoiced')
                 states += bills.mapped('payment_state')
             result[line_id] = (
                 payment_summary(states, has_orders=True,
                                 all_cancelled=all(line.order_id.state == 'cancel' for line in lines))
-                if financials is not None else False,
+                if financials is not None and not unknown_advance else False,
                 receipt_summary(received),
                 max((line.date_planned for line in lines if line.order_id.state != 'cancel' and line.date_planned), default=False),
-                (False if any(payment_dates.get(bill.id) is None for bill in bills) else
-                 max((payment_dates[bill.id] for bill in bills if payment_dates.get(bill.id)), default=False)),
+                (False if unknown_advance or any(payment_dates.get(bill.id) is None for bill in bills) else
+                 max(advance_dates + [payment_dates[bill.id] for bill in bills if payment_dates.get(bill.id)], default=False)),
             )
         return result
 
-    @api.depends(
-        'purchase_order_line_id', 'purchase_order_line_id.order_id.state',
-        'purchase_order_line_id.qty_received', 'purchase_order_line_id.product_qty',
-        'purchase_order_line_id.date_planned',
-        'purchase_order_line_id.invoice_lines.move_id.payment_state',
-        'purchase_order_line_id.invoice_lines.move_id.line_ids.matched_debit_ids',
-        'purchase_order_line_id.invoice_lines.move_id.line_ids.matched_credit_ids',
-        'approval_request_id.vataga_origin_purchase_order_ids',
-        'approval_request_id.vataga_origin_purchase_order_ids.order_line.qty_received',
-        'approval_request_id.vataga_origin_purchase_order_ids.order_line.product_qty',
-        'approval_request_id.vataga_origin_purchase_order_ids.order_line.date_planned',
-        'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids',
-        'approval_request_id.vataga_origin_purchase_order_ids.order_line.invoice_lines.move_id.payment_state',
-        'approval_request_id.vataga_origin_purchase_order_ids.state')
+    @api.depends(progress_dependencies)
     @api.depends_context('uid', 'company', 'allowed_company_ids', 'vataga_purchase_registry')
     def _compute_vataga_progress(self):
         # Archiving changes list membership, not the financial/receipt facts

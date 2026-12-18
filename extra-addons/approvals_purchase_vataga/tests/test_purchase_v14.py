@@ -23,6 +23,49 @@ class TestPurchaseV14(PurchaseApprovalCase):
         # Native JS view_service passes only lang/*_view_ref to get_views.
         self.assertTrue(all(item['sortable'] for item in lines.fields_get(names, ['sortable']).values()))
 
+    def test_erpu_posted_prebill_advance_and_latest_actual_payment_date(self):
+        orders = self.env['purchase.order']
+        if 'advance_move_line_ids' not in orders._fields:
+            self.skipTest('Requires actual ERP-UA advance addon; standard Enterprise is insufficient')
+        self.add_vendor()
+        request = self.approve(self.request())
+        request.with_user(self.buyer).action_create_purchase_orders()
+        line = request.product_line_ids
+        order = line.purchase_order_line_id.order_id
+        company = order.company_id
+        bank_account = self.env['account.account'].create({
+            'name': 'TEST V14 advance bank', 'code': 'V14ADV01',
+            'account_type': 'asset_cash', 'company_id': company.id})
+        outstanding = self.env['account.account'].create({
+            'name': 'TEST V14 outstanding advance', 'code': 'V14ADV02',
+            'account_type': 'asset_current', 'reconcile': True, 'company_id': company.id})
+        bank = self.env['account.journal'].create({
+            'name': 'TEST V14 advances', 'code': 'V14AD', 'type': 'bank',
+            'company_id': company.id, 'default_account_id': bank_account.id})
+        method = bank.outbound_payment_method_line_ids.filtered(lambda m: m.code == 'manual')[:1]
+        method.payment_account_id = outstanding
+        for fraction, day, expected in [(0.25, '2026-12-17', 'partial'), (0.75, '2026-12-18', 'in_payment')]:
+            payment = self.env['account.payment'].create({
+                'payment_type': 'outbound', 'partner_type': 'supplier',
+                'partner_id': order.partner_id.id, 'amount': order.amount_total * fraction,
+                'date': day, 'currency_id': order.currency_id.id, 'journal_id': bank.id,
+                'payment_method_line_id': method.id, 'ref': 'TEST V14 prebill advance',
+            })
+            counterpart = payment.move_id.line_ids.filtered(lambda item: item.account_id == payment.destination_account_id)
+            counterpart.write({'linked_purchase_order_id': order.id})
+            payment.action_post()
+            self.env.flush_all()
+            order.invalidate_recordset(['advance_move_line_ids'])
+            line.invalidate_recordset(['vataga_payment_status', 'vataga_payment_date'])
+            self.assertFalse(order.invoice_ids)
+            self.assertEqual(line.vataga_payment_status, expected)
+            self.assertEqual(str(line.vataga_payment_date), day)
+        # The same optional chain must never grant accounting read access.
+        hidden = line.with_user(self.owner)
+        hidden.invalidate_recordset(['vataga_payment_status', 'vataga_payment_date'])
+        self.assertFalse(hidden.vataga_payment_status)
+        self.assertFalse(hidden.vataga_payment_date)
+
     def test_archive_preserves_approved_history_lines_and_purchase_links(self):
         self.add_vendor()
         request = self.approve(self.request())
