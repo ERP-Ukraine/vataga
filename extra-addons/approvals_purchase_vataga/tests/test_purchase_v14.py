@@ -218,6 +218,8 @@ class TestPurchaseV14(PurchaseApprovalCase):
         active = self.env['hr.employee'].create({'name': 'TEST active employee', 'company_id': self.company.id})
         source = self.request(x_studio_iniciation=inactive.id, x_studio_who_recived=active.id)
         inactive.active = False
+        # Deliberately no explicit flush: the public employee SQL view must
+        # observe source-table changes made earlier in the same transaction.
         copy = source.with_user(self.owner).copy()
         self.assertFalse(copy.x_studio_iniciation)
         self.assertEqual(copy.x_studio_who_recived, active)

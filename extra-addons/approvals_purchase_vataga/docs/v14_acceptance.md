@@ -326,3 +326,34 @@ Approve с missing+existing product PASS; picker первого товара с�
 вторая строка2шт. NativeA+manualB создаютP16814 total36.00 иP16815 total28.80.
 Счетчик2 открывает2 документа, обаdraft. СтарыйP16813 не дополнен.
 Остается проверить project/registry/copy и повторить vendor click послеfix.
+
+## Последующее подтверждение решений и целевые проверки
+
+Пользователь разрешил staging company1 default supplier2951; настройка
+сохранена через UI, reload и server read подтвердили2951. Карточка партнера
+и production не изменялись. Только подтвержденные платежи/выписки считаются
+оплатой; ручные purchase.advance без такой связи остаются неопределенными.
+Это согласованная семантика, а не ожидающий ответа blocker.
+
+Actions663 success, ERP-UA4253 running2026-12-18T15:16:39Z. После reload
+TEST2262 выбор native supplier option остается на той же заявке, без home
+navigation. Обе кнопки мастера PASS: первая создала13227+supplier13628
+(2951),quantity3/URL сохранены; отмена второй modal не создала ни template,
+ни variant. Повторное Create/Edit+Save создало второй товар с UoM м,
+quantity2/URL сохранены. Заявка остается approved, RFQ пока не создавался.
+
+Rollback server experiment текущим uid64: archive/unarchive во всех пяти
+статусах new/pending/approved/refused/cancel, комментарий в архиве и строки
+сохранены. Compatible copy сохраняет обоих сотрудников и проект. Admin
+удаляет filled approved lines без RFQ, товары каталога сохраняются; удаление
+returned-draft и cancelled parent PASS. Защита employee/project после
+отправки PASS. Все бизнес-изменения эксперимента откатились.
+
+Найден same-transaction copy defect: archive TEST employee622 -> public
+SQL view еще возвращает622, copy сохраняет622. После native
+flush_recordset(['active','company_id']) public search=[] и copy=False.
+Добавлен узкий flush этих колонок перед публичным ACL-aware search.
+Portable тест проверяет порядок flush/search; существующий Enterprise
+регрессионный сценарий явно оставляет pending write без тестового flush.
+144 portable total:142 PASS,2 SKIP;76 Python/13 XML;147 ORM tests collected.
+Runtime повтор полного archive/copy experiment после публикации PENDING.

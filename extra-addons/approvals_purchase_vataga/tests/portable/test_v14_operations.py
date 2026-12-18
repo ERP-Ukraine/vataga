@@ -190,10 +190,17 @@ class TestMetadataPolicy(unittest.TestCase):
 
     def test_copy_clears_only_incompatible_employees_and_keeps_source_unchanged(self):
         domains = []
-        public = SimpleNamespace(search=lambda domain: domains.append(domain) or SimpleNamespace(ids=[22]))
+        flushed = []
+        def search(domain):
+            self.assertEqual(flushed, [([11, 22], ['active', 'company_id'])])
+            domains.append(domain)
+            return SimpleNamespace(ids=[22])
+        public = SimpleNamespace(search=search)
         model = SimpleNamespace(with_context=lambda **kw: public)
+        private = SimpleNamespace(browse=lambda ids: SimpleNamespace(
+            flush_recordset=lambda names: flushed.append((ids, names))))
         source = {'x_studio_iniciation': 11, 'x_studio_who_recived': 22, 'quantity': 17}
-        obj = SimpleNamespace(env={'hr.employee.public': model})
+        obj = SimpleNamespace(env={'hr.employee.public': model, 'hr.employee': private})
         result = requests.ApprovalRequest._vataga_copy_compatible_employees(obj, source, SimpleNamespace(id=3))
         self.assertEqual(result, {'x_studio_iniciation': False, 'x_studio_who_recived': 22})
         self.assertEqual(source, {'x_studio_iniciation': 11, 'x_studio_who_recived': 22, 'quantity': 17})
@@ -204,7 +211,8 @@ class TestMetadataPolicy(unittest.TestCase):
         def denied(domain):
             raise AccessError('No public employee access')
         model = SimpleNamespace(with_context=lambda **kw: SimpleNamespace(search=denied))
-        obj = SimpleNamespace(env={'hr.employee.public': model})
+        private = SimpleNamespace(browse=lambda ids: SimpleNamespace(flush_recordset=lambda names: None))
+        obj = SimpleNamespace(env={'hr.employee.public': model, 'hr.employee': private})
         self.assertEqual(requests.ApprovalRequest._vataga_copy_compatible_employees(
             obj, {'x_studio_iniciation': 11}, SimpleNamespace(id=3)), {'x_studio_iniciation': False})
 

@@ -126,6 +126,12 @@ class ApprovalRequest(models.Model):
         ids = [pk for pk in employee_values.values() if pk]
         allowed = set()
         if ids:
+            # hr.employee.public is a SQL view over hr.employee. Searching
+            # the view does not flush pending writes on its source model.
+            # A server action may archive an employee and copy immediately.
+            # Flush only these compatibility columns; keep the actual
+            # visibility check on the public model under the current user.
+            self.env['hr.employee'].browse(ids).flush_recordset(['active', 'company_id'])
             domain = [('id', 'in', ids), ('active', '=', True)]
             if company:
                 domain.append(('company_id', 'in', [False, company.id]))
