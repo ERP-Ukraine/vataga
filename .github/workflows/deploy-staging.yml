@@ -1,5 +1,4 @@
 name: Deploy to Staging
-run-name: Read-only ERP-UA status diagnosis - NO DEPLOY
 
 on:
   push:
@@ -8,24 +7,15 @@ on:
 
 jobs:
   deploy-staging:
-    name: Read-only existing build status - NO DEPLOY
+    name: Deploy to Staging
     runs-on: ubuntu-latest
     environment: Staging
-    env:
-      ERPUSAAS_DIAGNOSTIC_ONLY: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Deploy
-        if: env.ERPUSAAS_DIAGNOSTIC_ONLY != '1'
         run: ./deploy-erpu-saas.sh staging1
         env:
           ERPUSAAS_DEPLOY_SECRET: ${{ secrets.ERPUSAAS_DEPLOY_SECRET }}
           ERPUSAAS_DEPLOY_PROJECT: ${{ vars.ERPUSAAS_DEPLOY_PROJECT }}
           ERPUSAAS_API_URL: ${{ vars.ERPUSAAS_API_URL }}
-      - name: GET existing build statuses only - no rebuild
-        if: env.ERPUSAAS_DIAGNOSTIC_ONLY == '1'
-        env:
-          ERPUSAAS_DEPLOY_SECRET: ${{ secrets.ERPUSAAS_DEPLOY_SECRET }}
-          ERPUSAAS_API_URL: ${{ vars.ERPUSAAS_API_URL }}
-        run: python3 diagnostics/staging_restore_20261218/erpua_status_readonly.py
