@@ -90,6 +90,14 @@ class TestPrebillAdvances(unittest.TestCase):
         self.assertEqual(self.project(amount=43.2, matched=True, statement=True),
                          {10: ('paid', date(2026, 12, 19))})
 
+    def test_direct_posted_statement_without_payment_uses_statement_date(self):
+        adapter, orders = self.fixture()
+        ledger = orders.items[0].advance_move_line_ids.items[0]
+        ledger.payment_id = Records()
+        ledger.statement_line_id = adapter.env['account.bank.statement.line']
+        self.assertEqual(progress.ApprovalProductLine._vataga_visible_prebill_advances(adapter, orders),
+                         {10: ('partial', date(2026, 12, 19))})
+
     def test_manual_totals_and_unreadable_ledger_never_declare_paid(self):
         for options in ({'manual': True}, {'native_amount': 60}, {'payment_read': False},
                         {'payment_visible': False}, {'statement': True, 'statement_visible': False}):

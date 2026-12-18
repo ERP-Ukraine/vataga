@@ -180,6 +180,11 @@ class TestMetadataPolicy(unittest.TestCase):
         code = (ROOT / 'scripts/v14_staging_metadata.py').read_text(encoding='utf8')
         test_expr(code, _SAFE_OPCODES, mode='exec')
 
+    def test_staging_acceptance_helpers_compile_under_real_safe_eval(self):
+        for path in ROOT.glob('scripts/v14_staging_*.py'):
+            with self.subTest(script=path.name):
+                test_expr(path.read_text(encoding='utf8'), _SAFE_OPCODES, mode='exec')
+
     def test_preflight_distinguishes_installed_database_version_from_new_manifest(self):
         from odoo.addons.base.models.ir_module import Module
         self.assertEqual(Module.installed_version.compute, '_get_latest_version')
