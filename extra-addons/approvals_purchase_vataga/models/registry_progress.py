@@ -173,9 +173,13 @@ class ApprovalProductLine(models.Model):
         'approval_request_id.vataga_origin_purchase_order_ids.order_line.vataga_origin_approval_line_ids',
         'approval_request_id.vataga_origin_purchase_order_ids.order_line.invoice_lines.move_id.payment_state',
         'approval_request_id.vataga_origin_purchase_order_ids.state')
-    @api.depends_context('uid', 'company', 'allowed_company_ids', 'vataga_purchase_registry', 'active_test')
+    @api.depends_context('uid', 'company', 'allowed_company_ids', 'vataga_purchase_registry')
     def _compute_vataga_progress(self):
-        values = self._vataga_progress_rows(self.ids)
+        # Archiving changes list membership, not the financial/receipt facts
+        # of an explicitly read, accessible line. Normalize this lookup while
+        # retaining user/company ACLs. Odoo17's special active_test cache key
+        # assumes a relational field.context and crashes on scalar fields.
+        values = self.with_context(active_test=False)._vataga_progress_rows(self.ids)
         for line in self:
             for name, value in zip(PROGRESS_FIELDS, values.get(line.id, (False,) * 4)):
                 line[name] = value

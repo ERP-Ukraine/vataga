@@ -29,6 +29,11 @@ class TestPurchaseV14(PurchaseApprovalCase):
         registry = self.env['approval.product.line'].with_context(vataga_purchase_registry=True)
         self.assertFalse(registry.search([('id', '=', line.id)]))
         self.assertEqual(registry.with_context(active_test=False).search([('id', '=', line.id)]), line)
+        names = ['vataga_payment_status', 'vataga_receipt_status', 'vataga_planned_receipt_date', 'vataga_payment_date']
+        line.invalidate_recordset(names)
+        visible_history = line.with_context(vataga_purchase_registry=True, active_test=False).read(names)
+        line.invalidate_recordset(names)
+        self.assertEqual(line.with_context(vataga_purchase_registry=True, active_test=True).read(names), visible_history)
         purchase.order_id.invalidate_recordset(['vataga_approval_request_ids'])
         self.assertIn(request, purchase.order_id.vataga_approval_request_ids)
         request.with_user(self.approval_admin).action_unarchive()

@@ -11,6 +11,7 @@ from test_odoo_contracts import AccessError, UserError, line_module
 from odoo.tools import SQL
 from odoo.tools.query import Query
 from odoo.tools.safe_eval import test_expr, _SAFE_OPCODES
+from odoo import api
 
 policy = importlib.import_module(PACKAGE + '.progress_policy')
 operations = importlib.import_module('odoo.addons.approvals_purchase_vataga.models.line_operations')
@@ -19,6 +20,19 @@ progress = importlib.import_module('odoo.addons.approvals_purchase_vataga.models
 
 
 class TestProgressPolicy(unittest.TestCase):
+    def test_real_odoo_cache_keys_for_all_scalar_progress_fields(self):
+        dependencies = progress.ApprovalProductLine._compute_vataga_progress._depends_context
+        for name in progress.PROGRESS_FIELDS:
+            field = getattr(progress.ApprovalProductLine, name)
+            keys = []
+            for active in (True, False):
+                env = SimpleNamespace(_cache_key={}, uid=64, su=False,
+                    company=SimpleNamespace(id=1),
+                    context={'active_test': active, 'allowed_company_ids': [1], 'vataga_purchase_registry': True},
+                    registry=SimpleNamespace(field_depends_context={field: dependencies}))
+                keys.append(api.Environment.cache_key(env, field))
+            self.assertEqual(keys[0], keys[1], name)
+
     def test_no_orders_have_no_status(self):
         self.assertFalse(policy.payment_summary([], has_orders=False))
         self.assertFalse(policy.receipt_summary([]))
