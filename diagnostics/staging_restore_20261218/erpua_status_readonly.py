@@ -72,7 +72,16 @@ def summarize(data, build_id):
     frames = []
     for match in re.finditer(r'File "[^"\n]*/((?:extra-addons|addons)/[A-Za-z_][\w/]*\.py)", line (\d+), in ([A-Za-z_][\w]*)', text):
         frames.append({'file': match[1], 'line': int(match[2]), 'method': match[3]})
-    return {'build': build_id, 'schema': schema, 'diagnostic_signatures': signatures[:30],
+    infrastructure = {}
+    if isinstance(data, dict):
+        for name in ('status', 'error_code', 'cloudflare_error', 'retryable', 'owner_action_required'):
+            if isinstance(data.get(name), (int, bool)):
+                infrastructure[name] = data[name]
+        for name in ('error_name', 'error_category'):
+            if isinstance(data.get(name), str) and re.fullmatch(r'[a-z_]{1,60}', data[name]):
+                infrastructure[name] = data[name]
+    return {'build': build_id, 'schema': schema, 'infrastructure_error': infrastructure,
+            'diagnostic_signatures': signatures[:30],
             'error_classes': [kind for kind in ERROR_CLASSES if re.search(r'\b' + kind + r'\b', text)],
             'trace_frames': frames[-30:]}
 
