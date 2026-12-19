@@ -1,6 +1,6 @@
 {
     'name' : 'Purchase Vataga',
-    'version': '1.3',
+    'version': '1.4',
     'category': 'Inventory/Purchase',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
