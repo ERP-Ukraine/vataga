@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="approvals_purchase_vataga.LineComment">
+        <div t-on-click.stop="() => {}" class="o_vataga_line_comment">
+            <textarea t-if="props.record.data.vataga_can_comment" class="o_input"
+                      rows="1" aria-label="Коментар" t-on-change="onChange"
+                      t-att-value="props.record.data[props.name] || ''"/>
+            <span t-else="" t-esc="props.record.data[props.name] || ''"/>
+        </div>
+    </t>
+    <t t-name="approvals_purchase_vataga.LineSupplier" t-inherit="web.Many2OneField" t-inherit-mode="primary">
+        <xpath expr="//t[@t-if='props.readonly']" position="attributes">
+            <attribute name="t-if">!props.record.data.vataga_can_choose_supplier</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('o_field_many2one_selection')]" position="attributes">
+            <attribute name="t-on-click.stop.prevent">() => {}</attribute>
+        </xpath>
+    </t>
+    <t t-name="approvals_purchase_vataga.LineRfqIssue">
+        <span t-if="props.record.data[props.name]" class="text-warning fw-bold px-1"
+              role="img" aria-label="Позиція потребує уваги"
+              t-att-title="props.record.data[props.name]">!</span>
+    </t>
+</templates>

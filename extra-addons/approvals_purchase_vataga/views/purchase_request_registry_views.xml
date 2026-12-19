@@ -22,6 +22,10 @@
                        decoration-danger="vataga_request_status == 'refused'"/>
                 <field name="vataga_purchase_documents" column_invisible="True"/>
                 <field name="vataga_purchase_order_numbers" widget="vataga_purchase_orders_link" width="150px"/>
+                <field name="vataga_payment_status" optional="show"/>
+                <field name="vataga_receipt_status" optional="show"/>
+                <field name="vataga_planned_receipt_date" optional="show"/>
+                <field name="vataga_payment_date" optional="show"/>
                 <field name="vataga_request_subject" optional="hide"/>
                 <field name="vataga_owner_id" optional="hide"/>
                 <field name="vataga_date_start" optional="hide"/>
@@ -70,6 +74,10 @@
                 <field name="vataga_request_subject"/>
                 <field name="vataga_request_number"/>
                 <field name="vataga_purchase_order_numbers"/>
+                <field name="vataga_payment_status"/>
+                <field name="vataga_receipt_status"/>
+                <field name="vataga_planned_receipt_date"/>
+                <field name="vataga_payment_date"/>
                 <field name="vataga_product_url"/>
                 <field name="vataga_category_id"/>
                 <field name="vataga_owner_id"/>
@@ -78,6 +86,8 @@
                 <field name="vataga_employee_recipient_id"/>
                 <separator/>
                 <filter name="my_requests" string="Мої заявки" domain="[('vataga_owner_id', '=', uid)]"/>
+                <separator/>
+                <filter name="archived" string="Архівні" domain="[('approval_request_id.active', '=', False)]" context="{'active_test': False}"/>
                 <separator/>
                 <filter name="pending" string="Очікують погодження" domain="[('vataga_request_status', '=', 'pending')]"/>
                 <filter name="approved" string="Затверджені" domain="[('vataga_request_status', '=', 'approved')]"/>

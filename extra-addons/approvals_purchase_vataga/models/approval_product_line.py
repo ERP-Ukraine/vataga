@@ -293,8 +293,12 @@ class ApprovalProductLine(models.Model):
 
     @api.model
     def _search(self, domain, offset=0, limit=None, order=None, access_rights_uid=None):
+        if self.env.context.get('vataga_purchase_registry') and self.env.context.get('active_test', True):
+            domain = expression.AND([domain, [('approval_request_id.active', '=', True)]])
         if not self.env.su:
-            requests = self.env['approval.request']
+            # Archive is a list filter, not loss of access to a request's
+            # existing positions or provenance when that request is opened.
+            requests = self.env['approval.request'].with_context(active_test=False)
             parent_domain = ['|', ('company_id', '=', False), ('company_id', 'in', self.env.companies.ids)]
             if self._vataga_registry_owner_only():
                 parent_domain = expression.AND([parent_domain, [('request_owner_id', '=', self.env.uid)]])
@@ -335,7 +339,14 @@ class ApprovalProductLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        if any(any(k.startswith('vataga_') and k != 'vataga_product_url' for k in vals) for vals in vals_list):
+        # A new x2many row round-trips the empty computed/inverse supplier.
+        # It is not a historical flag or a draft vendor choice. Keep nonempty
+        # choices and every audit key subject to the existing create guard.
+        vals_list = [dict(vals) for vals in vals_list]
+        for vals in vals_list:
+            if 'vataga_supplier_id' in vals and vals['vataga_supplier_id'] in (False, None):
+                vals.pop('vataga_supplier_id')
+        if any(any(k.startswith('vataga_') and k not in {'vataga_product_url', 'vataga_comment'} for k in vals) for vals in vals_list):
             raise AccessError(_('Історію товарної позиції встановлює лише сервер.'))
         clean = self.with_context(clean_defaults(self.env.context, LINE_AUDIT))
         default_request = clean.default_get(['approval_request_id']).get('approval_request_id')
@@ -358,10 +369,24 @@ class ApprovalProductLine(models.Model):
                     raise AccessError(_('Зв’язок із ЗНКП встановлює лише стандартна закупочна операція.'))
                 vals['company_id'] = purchases.browse(request_id).company_id.id
                 vals['purchase_order_line_id'] = False
+                if 'vataga_comment' in vals:
+                    preview = self.new({'approval_request_id': request_id, 'company_id': vals['company_id']})
+                    if not preview._vataga_metadata_access():
+                        raise AccessError(_('Недостатньо прав для додавання коментаря позиції.'))
             prepared.append(vals)
-        return super(ApprovalProductLine, clean).create(prepared)
+        if not any(vals.get('vataga_comment') and vals.get('approval_request_id', default_request) in purchase_ids
+                   for vals in prepared):
+            return super(ApprovalProductLine, clean).create(prepared)
+        with self.env.cr.savepoint():
+            records = super(ApprovalProductLine, clean).create(prepared)
+            for line in records:
+                if line.approval_request_id._vataga_is_purchase() and line.vataga_comment:
+                    line._vataga_log_comment(False, line.vataga_comment)
+            return records
 
     def write(self, vals):
+        if vals and set(vals) <= {'vataga_comment', 'vataga_supplier_id'}:
+            return self._vataga_write_line_metadata(vals)
         internal = self.env.context.get('_vataga_internal') is INTERNAL
         if any(k.startswith('vataga_') and k != 'vataga_product_url' for k in vals) and not internal:
             raise AccessError(_('Історію товарної позиції змінювати заборонено.'))
@@ -394,6 +419,14 @@ class ApprovalProductLine(models.Model):
                 return self._vataga_resolve_product(self.env['product.product'].browse(vals['product_id']))
             raise UserError(_('Погоджені дані захищено. Для відсутнього товару використайте «Створити товар».'))
         return super().write(vals)
+
+    def _vataga_native_write_line_metadata(self, vals):
+        # Called only after explicit parent read/company, actor and field
+        # policy checks. Native owner-write rules can reject a sent request;
+        # this narrowly scoped exception grants no header/terms/workflow write.
+        if not vals or set(vals) - {'vataga_comment', 'vataga_selected_supplier_id'}:
+            raise AccessError(_('Некоректна зміна метаданих товарної позиції.'))
+        return super(ApprovalProductLine, self.sudo()).write(vals)
 
     def unlink(self):
         purchases = self.filtered(lambda l: l.approval_request_id._vataga_is_purchase())

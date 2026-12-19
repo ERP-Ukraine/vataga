@@ -1,6 +1,6 @@
 {
     'name': 'Закупочні затвердження Vataga',
-    'version': '17.0.1.0.13',
+    'version': '17.0.1.0.14',
     'category': 'Human Resources/Approvals',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
@@ -27,6 +27,8 @@
             'approvals_purchase_vataga/static/src/product_editor.js',
             'approvals_purchase_vataga/static/src/purchase_approval.js',
             'approvals_purchase_vataga/static/src/request_access.js',
+            'approvals_purchase_vataga/static/src/line_metadata.js',
+            'approvals_purchase_vataga/static/src/line_metadata.xml',
             'approvals_purchase_vataga/static/src/purchase_approval.xml',
             'approvals_purchase_vataga/static/src/registry.scss',
         ],

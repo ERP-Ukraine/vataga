@@ -14,7 +14,7 @@ class PurchaseOrder(models.Model):
     vataga_rfq_origin_key = fields.Char(readonly=True, copy=False, index=True)
     vataga_origin_approval_ids = fields.Many2many(
         'approval.request', 'vataga_po_approval_rel', 'order_id', 'request_id',
-        string='Джерела погодження', readonly=True, copy=False)
+        string='Джерела погодження', readonly=True, copy=False, context={'active_test': False})
     vataga_approval_request_ids = fields.Many2many(
         'approval.request', compute='_compute_vataga_approvals', compute_sudo=False,
         string='Документ погодження')
@@ -25,7 +25,7 @@ class PurchaseOrder(models.Model):
     @api.depends('vataga_origin_approval_ids', 'order_line')
     @api.depends_context('uid', 'allowed_company_ids')
     def _compute_vataga_approvals(self):
-        requests = self.env['approval.request']
+        requests = self.env['approval.request'].with_context(active_test=False)
         lines = self.env['approval.product.line'].with_context(vataga_purchase_registry=False)
         can_read = (requests.check_access_rights('read', raise_exception=False)
                     and lines.check_access_rights('read', raise_exception=False))
