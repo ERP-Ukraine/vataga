@@ -24,6 +24,54 @@ class PurchaseOrderLine(models.Model):
     supplier_product_name_for_import = fields.Char()
     supplier_product_code_for_import = fields.Char()
 
+    def write(self, values):
+        # Imports may repeat the existing product/UoM beside a new quantity.
+        # Odoo invalidates depends even for equal values; only a real product
+        # or UoM replacement should recalculate the commercial terms. Split
+        # mixed batches so other lines still get their actual replacements.
+        for field_name in ('product_id', 'product_uom'):
+            if field_name in values:
+                unchanged = self.filtered(lambda line: line[field_name].id == values[field_name])
+                if unchanged:
+                    actual_values = dict(values)
+                    actual_values.pop(field_name)
+                    result = unchanged.write(actual_values)
+                    remaining = self - unchanged
+                    if remaining:
+                        result = remaining.write(values) and result
+                    return result
+        quantity_only = ('product_qty' in values and not set(values).intersection({
+            'product_id', 'product_uom', 'company_id', 'order_id', 'date_planned',
+        }) and not self.env.context.get('_purchase_vataga_terms_changed'))
+        if quantity_only and 'move_ids' in self._fields:
+            # A historical/manual receipt schedule can differ from the line's
+            # deadline.  Native quantity increases prepare extra moves from
+            # date_planned; a later decrease can cancel the older move and
+            # silently change the receipt schedule.  Reuse the open move's
+            # dates only for this quantity write, leaving native stock logic
+            # responsible for quantities, merging and partial receipts.
+            move_dates = {}
+            for line in self:
+                moves = line.move_ids.filtered(lambda move: (
+                    move.state not in ('done', 'cancel')
+                    and move.product_id == line.product_id and move.picking_id))
+                for move in moves.sorted(lambda move: (move.date, move.id)):
+                    key = '%s:%s' % (line.id, move.picking_id.id)
+                    move_dates.setdefault(key, (move.date, move.date_deadline))
+            if move_dates:
+                return super(PurchaseOrderLine, self.with_context(
+                    _purchase_vataga_quantity_move_dates=move_dates)).write(values)
+        return super().write(values)
+
+    def _prepare_stock_move_vals(self, picking, price_unit, product_uom_qty, product_uom):
+        values = super()._prepare_stock_move_vals(
+            picking, price_unit, product_uom_qty, product_uom)
+        key = '%s:%s' % (self.id, picking.id)
+        dates = self.env.context.get('_purchase_vataga_quantity_move_dates', {}).get(key)
+        if dates:
+            values.update(date=dates[0], date_deadline=dates[1])
+        return values
+
     @api.depends(
         'product_id', 'order_id.partner_id',
         'order_id.project_account_id', 'order_id.budget_account_id',

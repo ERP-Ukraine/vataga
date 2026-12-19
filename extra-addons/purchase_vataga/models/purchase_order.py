@@ -17,6 +17,25 @@ class PurchaseOrder(models.Model):
         'account.analytic.account', domain="[('is_plan_seller_contract', '=', True)]"
     )
 
+    def write(self, values):
+        for field_name in ('partner_id', 'currency_id', 'company_id', 'date_order'):
+            if field_name in values:
+                value = (fields.Datetime.to_datetime(values[field_name]) if field_name == 'date_order'
+                         else values[field_name])
+                unchanged = self.filtered(lambda order: (
+                    order[field_name] if field_name == 'date_order' else order[field_name].id) == value)
+                if unchanged:
+                    actual_values = dict(values)
+                    actual_values.pop(field_name)
+                    result = unchanged.write(actual_values)
+                    remaining = self - unchanged
+                    if remaining:
+                        result = remaining.write(values) and result
+                    return result
+        if set(values).intersection({'partner_id', 'currency_id', 'company_id', 'date_order'}):
+            self = self.with_context(_purchase_vataga_terms_changed=True)
+        return super(PurchaseOrder, self).write(values)
+
     def _prepare_invoice(self):
         self.ensure_one()
         vals = super()._prepare_invoice()

@@ -268,3 +268,62 @@ class TestPurchaseTerms(TransactionCase):
                 self.assertEqual((move.date, move.date_deadline), before[move.id])
         self.assertEqual(sum(line.move_ids.filtered(
             lambda move: move.state not in ('done', 'cancel')).mapped('product_uom_qty')), 4)
+
+    def test_historical_receipt_schedule_different_from_line(self):
+        if 'move_ids' not in self.env['purchase.order.line']._fields:
+            self.skipTest('purchase_stock is not installed')
+        self.products[0].type = 'product'
+        line = self._line()
+        self._manual(line)
+        line.order_id.button_confirm()
+        receipt = line.order_id.picking_ids
+        earlier_date = self.manual_date - timedelta(days=40)
+        line.move_ids.write({'date': earlier_date})
+        self.assertEqual(receipt.scheduled_date, earlier_date)
+        for qty in (5, 1):
+            line.write({'product_qty': qty})
+            self.env.flush_all()
+            self.env.invalidate_all()
+            self._assert_manual(line)
+            self.assertEqual(receipt.scheduled_date, earlier_date)
+            moves = line.move_ids.filtered(lambda move: move.state not in ('done', 'cancel'))
+            self.assertEqual(sum(moves.mapped('product_uom_qty')), qty)
+            self.assertTrue(all(move.date == earlier_date for move in moves))
+
+    def test_explicit_date_with_quantity_uses_native_deadline(self):
+        if 'move_ids' not in self.env['purchase.order.line']._fields:
+            self.skipTest('purchase_stock is not installed')
+        self.products[0].type = 'product'
+        line = self._line()
+        self._manual(line)
+        line.order_id.button_confirm()
+        changed_date = self.manual_date + timedelta(days=10)
+        line.write({'product_qty': 5, 'date_planned': changed_date})
+        self.assertEqual(line.date_planned, changed_date)
+        self.assertTrue(all(move.date_deadline == changed_date for move in line.move_ids))
+
+    def test_repeated_product_id_with_quantity(self):
+        line = self._line()
+        self._manual(line)
+        line.write({'product_id': line.product_id.id, 'product_qty': 5})
+        self._assert_manual(line)
+
+    def test_repeated_vendor_currency_with_quantity(self):
+        line = self._line()
+        self._manual(line)
+        order = line.order_id
+        order.write({'partner_id': order.partner_id.id, 'currency_id': order.currency_id.id,
+                     'date_order': fields.Datetime.to_string(order.date_order),
+                     'order_line': [(1, line.id, {'product_qty': 5,
+                                                 'product_uom': line.product_uom.id})]})
+        self._assert_manual(line)
+
+    def test_batch_real_and_repeated_product(self):
+        first = self._line()
+        second = self._line(product=self.products[1])
+        self._manual(first | second)
+        (first | second).write({'product_id': self.products[0].id, 'product_qty': 5})
+        self._assert_manual(first)
+        self.assertEqual(second.product_id, self.products[0])
+        self.assertEqual(second.price_unit, 10)
+        self.assertEqual(second.date_planned, self.order_date + timedelta(days=1))
