@@ -1,8 +1,25 @@
 from odoo import api, fields, models
 
 
+# These four fields share one native compute method.  Keeping a quantity
+# dependency on any one of them would still recompute the price and date.
+_PURCHASE_TERMS_DEPENDS = (
+    'product_id', 'product_uom', 'company_id',
+    'order_id.partner_id', 'order_id.currency_id',
+)
+
+
 class PurchaseOrderLine(models.Model):
     _inherit = 'purchase.order.line'
+
+    # Reuse the native supplier/currency/UoM calculation, but do not trigger it
+    # for quantity-only edits.  Explicit field dependencies take precedence
+    # over the compute method's @api.depends in Odoo 17, including ORM/import.
+    # No new stored fields or backfill of historical orders is required.
+    price_unit = fields.Float(depends=_PURCHASE_TERMS_DEPENDS)
+    date_planned = fields.Datetime(depends=_PURCHASE_TERMS_DEPENDS)
+    name = fields.Text(depends=_PURCHASE_TERMS_DEPENDS)
+    discount = fields.Float(depends=_PURCHASE_TERMS_DEPENDS)
 
     supplier_product_name_for_import = fields.Char()
     supplier_product_code_for_import = fields.Char()
