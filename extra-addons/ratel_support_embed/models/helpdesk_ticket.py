@@ -11,6 +11,8 @@ GROUP = "ratel_support_embed.group_user"
 # Ключ запису листування Ratel: літера джерела й номер повідомлення
 KEY = re.compile(r"[a-z][0-9]{1,15}")
 NUMBER = re.compile(r"[A-Za-z0-9-]{1,40}")
+# Серійний номер виробу, як його нормалізує Ratel (`domain/serials.py`): без пробілів і керівних
+SERIAL = re.compile(r"[^\s\x00-\x1f\x7f]{1,100}")
 MAX_HEADER, MAX_TEXT, MAX_FILES, MAX_STATUS = 300, 50000, 20, 60
 
 
@@ -30,6 +32,9 @@ class HelpdeskTicket(models.Model):
     # Стан заявки, яким його бачив вбудований екран, коли картку востаннє відкривали
     ratel_status = fields.Char("Стан у Ratel Support", copy=False, readonly=True)
     ratel_status_at = fields.Datetime("Стан у Ratel Support на", copy=False, readonly=True)
+    # Серійний номер виробу із заявки (рішення 20.12.2026): пошук і групування квитків за
+    # виробом. Фахівець може виправити; екран Ratel дописує його лише в порожнє поле
+    ratel_serial = fields.Char("Серійний номер", copy=False, index=True)
 
     _sql_constraints = [
         (
@@ -60,6 +65,7 @@ class HelpdeskTicket(models.Model):
             "name": ticket.display_name,
             "keys": ticket.sudo().ratel_message_ids.mapped("key"),
             "status": ticket.ratel_status or "",
+            "serial": ticket.ratel_serial or "",
         }
 
     @api.model
@@ -94,6 +100,21 @@ class HelpdeskTicket(models.Model):
             )
             params.set_param(TAG_PARAM, str(tag.id))
         params.set_param(TAG_INIT_PARAM, "1")
+
+    def ratel_set_serial(self, serial):
+        """Дописати серійний номер виробу, якщо поле ще порожнє (квитки до 17.0.2.4.0 чи
+        створені без номера). Номер, який фахівець уже вписав чи виправив, не перезаписується."""
+        self.ensure_one()
+        self._ratel_check()
+        self.check_access_rights("write")
+        self.check_access_rule("write")
+        if not self.ratel_number:
+            raise UserError(_("Цей квиток не пов'язано із заявкою Ratel Support."))
+        if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
+            raise UserError(_("Некоректний серійний номер із Ratel Support."))
+        if not self.ratel_serial:
+            self.write({"ratel_serial": serial})
+        return {"serial": self.ratel_serial}
 
     def ratel_set_status(self, status):
         """Записати стан заявки Ratel, яким його щойно показав вбудований екран.

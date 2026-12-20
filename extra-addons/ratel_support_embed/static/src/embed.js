@@ -14,6 +14,8 @@ const MAX_FILE = 20 * 1024 * 1024;
 const MAX_DRAFT = 4000;
 // Номер автора заявки: лише знак «+», цифри й пробіли
 const PHONE = /^\+?[0-9][0-9 ]{4,24}$/;
+// Серійний номер, як його нормалізує Ratel: без пробілів і керівних символів, до 100
+const SERIAL = /^[^\s\x00-\x1f\x7f]{1,100}$/;
 
 const isId = (v) => Number.isInteger(v) && v > 0;
 const isText = (v, max) => typeof v === "string" && v.length <= max;
@@ -109,6 +111,8 @@ export class RatelSupportEmbed extends Component {
                 return this.takeDraft(p);
             case "status":
                 return this.status(p);
+            case "serial":
+                return this.serial(p);
         }
         throw new Error("Невідомий запит");
     }
@@ -133,6 +137,9 @@ export class RatelSupportEmbed extends Component {
             default_ratel_ticket_id: p.ratel_id,
             default_ratel_number: p.number,
         };
+        if (typeof p.serial === "string" && SERIAL.test(p.serial)) {
+            context.default_ratel_serial = p.serial;
+        }
         if (["0", "1", "2", "3"].includes(p.priority)) {
             context.default_priority = p.priority;
         }
@@ -206,6 +213,15 @@ export class RatelSupportEmbed extends Component {
             throw new Error("Некоректний стан");
         }
         await this.orm.call("helpdesk.ticket", "ratel_set_status", [[p.odoo_id], p.status]);
+        return null;
+    }
+
+    /** Серійний номер виробу — лише в порожнє поле квитка (фахівець міг його виправити). */
+    async serial(p) {
+        if (!isId(p.odoo_id) || typeof p.serial !== "string" || !SERIAL.test(p.serial)) {
+            throw new Error("Некоректний серійний номер");
+        }
+        await this.orm.call("helpdesk.ticket", "ratel_set_serial", [[p.odoo_id], p.serial]);
         return null;
     }
 
