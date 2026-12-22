@@ -18,7 +18,7 @@ class TestOperatorIdentity(HttpCase):
                 cls.env.ref('mrp.group_mrp_user').id])],
         })
         cls.first, cls.second, cls.outsider = cls.env['hr.employee'].create([
-            {'name': 'Identity First', 'company_id': company.id, 'barcode': 'VATAGA-IDENTITY-FIRST'},
+            {'name': 'Identity First', 'company_id': company.id, 'barcode': 'VATAGA-IDENTITY-FIRST', 'user_id': cls.worker_user.id},
             {'name': 'Identity Second', 'company_id': company.id, 'barcode': 'VATAGA-IDENTITY-SECOND', 'pin': '1234'},
             {'name': 'Identity Outsider', 'company_id': company.id, 'barcode': 'VATAGA-IDENTITY-OUTSIDE'},
         ])
@@ -47,6 +47,9 @@ class TestOperatorIdentity(HttpCase):
         self.authenticate(self.worker_user.login, 'mrp_identity_disposable_test_password')
         time_count = self.env['mrp.workcenter.productivity'].search_count([])
         attendance_count = self.env['hr.attendance'].search_count([]) if 'hr.attendance' in self.env.registry else None
+        initial = self.rpc('hr.employee', 'get_all_employees', [[], True])
+        self.assertNotIn('error', initial)
+        self.assertEqual(self.owner(), [], 'linked Odoo user must still present a badge on first entry')
         result = self.login(self.first, 'VATAGA-IDENTITY-FIRST')
         self.assertNotIn('error', result)
         self.assertTrue(result['result'])
@@ -63,6 +66,11 @@ class TestOperatorIdentity(HttpCase):
         ]:
             self.assertIn('error', result)
             self.assertEqual(self.owner(), [self.first.id])
+        # The native PIN checker may validate a PIN, but must not itself
+        # select another owner without the badge-protected login.
+        pin_check = self.rpc('hr.employee', 'pin_validation', [self.second.id, '1234'])
+        self.assertNotIn('error', pin_check)
+        self.assertEqual(self.owner(), [self.first.id])
         for pin in [False, '0000']:
             result = self.login(self.second, 'VATAGA-IDENTITY-SECOND', pin)
             self.assertNotIn('error', result)

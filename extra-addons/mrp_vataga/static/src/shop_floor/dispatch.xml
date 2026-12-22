@@ -9,7 +9,7 @@
         </div>
     </t>
     <t t-name="mrp_vataga.OperatorIdentityDialog">
-        <Dialog title="title" size="'md'" close.bind="cancel">
+        <Dialog title="title" size="'md'">
             <h4 class="text-center text-wrap" t-esc="props.employee.name"/>
             <p class="text-center">Відскануйте штрих-код посвідчення обраного працівника.</p>
             <OperatorBarcodeScanner onBarcodeScanned.bind="submitBarcode"/>

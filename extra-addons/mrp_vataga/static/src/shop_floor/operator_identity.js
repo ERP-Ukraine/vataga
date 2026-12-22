@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, onMounted, onWillUnmount, useState } from "@odoo/owl";
+import { Component, onMounted, onWillUnmount, useChildSubEnv, useState } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { useBus, useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
@@ -12,9 +12,37 @@ export class OperatorBarcodeScanner extends BarcodeScanner {
     static template = "mrp_vataga.OperatorBarcodeScanner";
 }
 
+// Odoo 17 Dialog has no close prop. Both header and Escape go through
+// dismiss(); keep the real dialogData/stack and guard only this local frame.
+export class OperatorIdentityFrame extends Dialog {
+    async dismiss() {
+        if (this.env.operatorIdentityCanDismiss?.() === false) return;
+        return super.dismiss();
+    }
+}
+
+// Reuse native PIN entry and validation. Guard its keyboard cancel and its
+// nested Dialog too, so Escape cannot close it during an in-flight login.
+export class OperatorPinPopup extends PinPopup {
+    static components = {...PinPopup.components, Dialog: OperatorIdentityFrame};
+    static props = {...PinPopup.props, canDismiss: Function};
+    setup() {
+        super.setup();
+        useChildSubEnv({operatorIdentityCanDismiss: () => this.canDismiss()});
+    }
+    canDismiss() { return !this.confirming && this.props.canDismiss(); }
+    async cancel() { if (this.canDismiss()) return super.cancel(); }
+    async confirm() {
+        if (!this.canDismiss()) return;
+        this.confirming = true;
+        try { return await super.confirm(); }
+        finally { this.confirming = false; }
+    }
+}
+
 export class OperatorIdentityDialog extends Component {
     static template = "mrp_vataga.OperatorIdentityDialog";
-    static components = { Dialog, OperatorBarcodeScanner };
+    static components = { Dialog: OperatorIdentityFrame, OperatorBarcodeScanner };
     static props = { close: Function, employee: Object, isCurrent: Function,
         verify: Function, initialBarcode: {type: String, optional: true} };
     setup() {
@@ -24,6 +52,7 @@ export class OperatorIdentityDialog extends Component {
         this.state = useState({busy: false, error: "", code: "", pinOpen: false});
         this.alive = true;
         this.confirmed = false;
+        useChildSubEnv({operatorIdentityCanDismiss: () => !this.state.busy});
         useBus(this.barcode.bus, "barcode_scanned", ev => this.submitBarcode(ev.detail.barcode));
         onMounted(() => { if (this.props.initialBarcode) this.submitBarcode(this.props.initialBarcode); });
         onWillUnmount(() => { this.alive = false; this.closePin?.(); });
@@ -68,6 +97,7 @@ export class OperatorIdentityDialog extends Component {
     askPin(code) {
         this.state.pinOpen = true;
         const onClosePopup = () => {
+            if (this.state.busy) return;
             this.closePin?.();
             this.closePin = null;
             if (this.alive) {
@@ -76,8 +106,9 @@ export class OperatorIdentityDialog extends Component {
             }
         };
         this.closePin = this.dialog.add(DialogWrapper, {
-            Component: PinPopup,
+            Component: OperatorPinPopup,
             componentProps: {
+                canDismiss: () => !this.state.busy,
                 popupData: {employee: this.props.employee},
                 onClosePopup,
                 onPinValidate: (id, pin) => id === this.props.employee.id

@@ -93,7 +93,7 @@ QUnit.module("mrp_vataga operator identity", () => {
     });
     QUnit.test("native PIN popup is retained; cancellation does not confirm employee", async assert => {
         const p = prompt(async () => false);await p.submitBarcode("BADGE");
-        assert.strictEqual(p.pin.props.Component, PinPopup);
+        assert.ok(p.pin.props.Component === PinPopup || p.pin.props.Component.prototype instanceof PinPopup);
         assert.strictEqual(p.pin.props.componentProps.popupData.employee.id, 20);
         assert.strictEqual(await p.pin.props.componentProps.onPinValidate(30, "1234"), false);
         p.pin.props.componentProps.onClosePopup();
@@ -114,6 +114,73 @@ QUnit.module("mrp_vataga operator identity", () => {
         const d = display();d.vatagaIdentity = {};
         await d._onBarcodeScanned("BADGE");
         assert.deepEqual(d.calls, [], "parent must not process the same scan in parallel");
+    });
+    QUnit.test("native Dialog header and Escape cannot dismiss a pending identity verification", async assert => {
+        const p = prompt(), calls = [];
+        const frame = Object.create(OperatorIdentityDialog.components.Dialog.prototype);
+        frame.env = {operatorIdentityCanDismiss: () => !p.state.busy};
+        frame.data = {dismiss: async () => calls.push("dismiss"), close: () => calls.push("close")};
+        p.state.busy = true;
+        await frame.dismiss();await frame.onEscape();
+        assert.deepEqual(calls, [], "neither header nor Escape may bypass the busy guard");
+        p.state.busy = false;calls.length = 0;
+        await frame.dismiss();await frame.onEscape();
+        assert.deepEqual(calls, ["dismiss", "close", "dismiss", "close"], "idle uses native dismissal");
+    });
+    QUnit.test("PIN header, Escape and cancel cannot close a pending verification", async assert => {
+        const p = prompt();p.askPin("BADGE");p.state.busy = true;
+        const NativePin = p.pin.props.Component;
+        const pin = Object.create(NativePin.prototype);
+        pin.props = p.pin.props.componentProps;
+        pin.employee = pin.props.popupData.employee;pin.state = {buffer: "1234"};
+        await pin.cancel();pin._onKeyUp({key: "Escape"});
+        assert.ok(p.state.pinOpen, "PIN cancel cannot close before server reply");
+        const calls = [], frame = Object.create(NativePin.components.Dialog.prototype);
+        frame.env = {operatorIdentityCanDismiss: () => !p.state.busy};
+        frame.data = {close: () => calls.push("close")};
+        await frame.dismiss();await frame.onEscape();
+        assert.deepEqual(calls, [], "PIN header and native Escape also respect busy");
+    });
+    QUnit.test("native PIN confirmation remains single-flight and retains correct/wrong handling", async assert => {
+        let finish, calls = 0;
+        const p = prompt(async (code, pin) => {
+            calls++;assert.strictEqual(code, "BADGE");assert.strictEqual(pin, "1234");
+            return new Promise(resolve => {finish = resolve;});
+        });
+        p.askPin("BADGE");
+        const NativePin = p.pin.props.Component, pin = Object.create(NativePin.prototype);
+        pin.props = p.pin.props.componentProps;pin.employee = {id: 20};pin.state = {buffer: "1234"};
+        const first = pin.confirm();await pin.confirm();
+        assert.strictEqual(calls, 1);
+        assert.strictEqual(pin.state.buffer, "1234", "a second Enter cannot clear an in-flight PIN");
+        finish(false);await first;
+        assert.notOk(p.closed);assert.strictEqual(pin.state.buffer, "");
+        p.props.verify = async () => true;
+        pin.state.buffer = "1234";await pin.confirm();
+        assert.ok(p.closed);assert.strictEqual(pin.state.buffer, "");
+    });
+    QUnit.test("a late badge lookup cannot authenticate after its workcenter changed", async assert => {
+        const d = display();let finish;
+        Object.defineProperties(d, {productions: {value: []}, relevantRecords: {value: []}});
+        d.orm.call = async (model, method) => {
+            d.calls.push(method);
+            return method === "get_employee_barcode" ? new Promise(resolve => {finish = resolve;}) : {employees: [{id: 20, name: "Second"}]};
+        };
+        d.selectWorkcenterOperator = () => d.calls.push("selected");
+        const scan = d._onBarcodeScanned("BADGE");await Promise.resolve();
+        d.state.activeWorkcenter = 107;finish(20);await scan;
+        assert.deepEqual(d.calls, ["get_employee_barcode"], "discard the old response before roster/login");
+    });
+    QUnit.test("a late roster response cannot authenticate after switching away and back", async assert => {
+        const d = display();let finish, started;
+        const rosterStarted = new Promise(resolve => {started = resolve;});
+        Object.defineProperties(d, {productions: {value: []}, relevantRecords: {value: []}});
+        d.orm.call = async (model, method) => method === "get_employee_barcode" ? 20 : new Promise(resolve => {finish = resolve;started();});
+        d.selectWorkcenterOperator = () => d.calls.push("selected");
+        const scan = d._onBarcodeScanned("BADGE");await rosterStarted;
+        await d.selectWorkcenter(107);await d.selectWorkcenter(106);
+        finish({employees: [{id: 20, name: "Second"}]});await scan;
+        assert.notOk(d.calls.includes("selected"), "same center ID is not the same selection generation");
     });
     QUnit.test("dialog cancel does not submit proof", assert => {
         let calls = 0;const p = prompt(async () => {calls++;return true;});

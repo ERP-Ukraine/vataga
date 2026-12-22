@@ -68,6 +68,7 @@ patch(MrpDisplay.prototype, {
         onWillDestroy(() => this.vatagaIdentity?.close());
     },
     selectWorkcenter(...args) {
+        this.vatagaWorkcenterGeneration = (this.vatagaWorkcenterGeneration || 0) + 1;
         // Native selection awaits validation and employee-session refresh
         // before changing activeWorkcenter. A fast Add/scan must not capture
         // the previous center while that native operation is still pending.
@@ -158,8 +159,15 @@ patch(MrpDisplay.prototype, {
         await this.vatagaWorkcenterSelection;
         const center = Number(this.state.activeWorkcenter);
         if (center <= 0) return;
+        const generation = this.vatagaWorkcenterGeneration || 0;
+        // The generation changes when a selection starts, before its native
+        // session refresh finishes; a resolved transition Promise is harmless.
+        const isCurrent = () => Number(this.state.activeWorkcenter) === center
+            && (this.vatagaWorkcenterGeneration || 0) === generation;
         const employeeId = await this.orm.call("mrp.workcenter", "get_employee_barcode", [center, barcode]);
+        if (!isCurrent()) return;
         const result = employeeId && await this.orm.call("mrp.workcenter", "get_shop_floor_operators", [center, "", employeeId]);
+        if (!isCurrent()) return;
         const employee = result?.employees?.[0];
         if (!employee) {
             this.notification.add(_t("Цей працівник не входить до дозволених операторів центру."), { type: "warning" });
