@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <t t-name="mrp_vataga.OperatorBarcodeScanner">
+        <div class="text-center my-3">
+            <img src="/barcodes/static/img/barcode.png" alt="Штрих-код посвідчення" style="max-width: 190px"/>
+            <div t-if="isBarcodeScannerSupported" class="mt-3">
+                <button type="button" class="btn btn-primary" t-on-click="openMobileScanner"><i class="fa fa-camera me-2"/>Сканувати камерою</button>
+            </div>
+        </div>
+    </t>
+    <t t-name="mrp_vataga.OperatorIdentityDialog">
+        <Dialog title="title" size="'md'" close.bind="cancel">
+            <h4 class="text-center text-wrap" t-esc="props.employee.name"/>
+            <p class="text-center">Відскануйте штрих-код посвідчення обраного працівника.</p>
+            <OperatorBarcodeScanner onBarcodeScanned.bind="submitBarcode"/>
+            <p class="small text-muted text-center">Можна використати камеру або зовнішній сканер.</p>
+            <p t-if="state.busy" role="status" class="text-center">Перевіряємо посвідчення…</p>
+            <p t-if="state.error" role="alert" class="alert alert-danger" t-esc="state.error"/>
+            <details><summary class="text-muted">Ручне введення коду</summary>
+                <form class="d-flex gap-2 mt-2" t-on-submit="submitManual">
+                    <input type="password" class="form-control" aria-label="Код посвідчення" autocomplete="off" t-model="state.code" t-att-disabled="state.busy or state.pinOpen"/>
+                    <button type="submit" class="btn btn-primary" t-att-disabled="state.busy or state.pinOpen">Перевірити</button>
+                </form>
+            </details>
+            <t t-set-slot="footer"><button type="button" class="btn btn-secondary" t-on-click="cancel" t-att-disabled="state.busy">Скасувати</button></t>
+        </Dialog>
+    </t>
     <t t-name="mrp_vataga.OrderComponentsDialog">
         <Dialog title="props.action.name" size="'lg'"><View t-props="viewProps"/>
             <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Закрити</button></t>

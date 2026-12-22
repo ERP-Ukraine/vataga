@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, useState, useEffect, useRef } from "@odoo/owl";
+import { Component, onWillDestroy, useState, useEffect, useRef } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { AutoComplete } from "@web/core/autocomplete/autocomplete";
 import { View } from "@web/views/view";
@@ -11,6 +11,8 @@ import { MrpDisplayAction } from "@mrp_workorder/mrp_display/mrp_display_action"
 import { ControlPanelButtons } from "@mrp_workorder/mrp_display/control_panel";
 import { MrpDisplaySearchModel } from "@mrp_workorder/mrp_display/search_model";
 import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
+
+import { OperatorIdentityDialog } from "./operator_identity";
 
 export class OrderComponentsDialog extends Component {
     static template = "mrp_vataga.OrderComponentsDialog";
@@ -45,8 +47,7 @@ export class WorkcenterOperatorDialog extends Component {
         if (this.state.busy) return;
         this.state.busy = true;
         try {
-            await this.props.onSelect(option.employee);
-            this.props.close();
+            if (await this.props.onSelect(option.employee)) this.props.close();
         } finally { this.state.busy = false; }
     }
 }
@@ -64,12 +65,19 @@ patch(MrpDisplay.prototype, {
         // Replace the exposed callback, preserving native login/PIN handling
         // and all connected employees and their timers across center switches.
         this.useEmployee.popupAddEmployee = () => this.openWorkcenterOperators();
+        onWillDestroy(() => this.vatagaIdentity?.close());
     },
     selectWorkcenter(...args) {
         // Native selection awaits validation and employee-session refresh
         // before changing activeWorkcenter. A fast Add/scan must not capture
         // the previous center while that native operation is still pending.
-        const selection = Promise.resolve(super.selectWorkcenter(...args));
+        const selection = (async () => {
+            // An already submitted native login finishes before a center change;
+            // otherwise cancel the old-center prompt without changing its owner.
+            if (this.vatagaIdentity?.pending) await this.vatagaIdentity.pending.catch(() => {});
+            this.vatagaIdentity?.close();
+            return super.selectWorkcenter(...args);
+        })();
         this.vatagaWorkcenterSelection = selection;
         return selection.finally(() => {
             if (this.vatagaWorkcenterSelection === selection) this.vatagaWorkcenterSelection = null;
@@ -85,19 +93,63 @@ patch(MrpDisplay.prototype, {
         this.dialogService.add(WorkcenterOperatorDialog, {
             workcenterId,
             onSelect: async (employee) => {
-                await this.selectWorkcenterOperator(employee);
-                this.invalidateRecordIdsCache();
+                return this.selectWorkcenterOperator(employee);
             },
         });
     },
-    async selectWorkcenterOperator(employee) {
-        const all = this.useEmployee.employees.all;
-        if (!all.some((row) => row.id === employee.id)) all.push(employee);
-        const connected = this.useEmployee.employees.connected.some((row) => row.id === employee.id);
-        if (connected) await this.useEmployee.setSessionOwner(employee.id);
-        else await this.useEmployee.selectEmployee(employee.id);
+    async changeAdmin(employeeId) {
+        if (employeeId === this.useEmployee.employees.admin.id) return;
+        const employee = this.useEmployee.employees.connected.find(row => row.id === employeeId);
+        if (employee) return this.selectWorkcenterOperator(employee);
+    },
+    async selectWorkcenterOperator(employee, initialBarcode) {
+        if (employee.id === this.useEmployee.employees.admin.id) return true;
+        await this.vatagaWorkcenterSelection;
+        const center = Number(this.state.activeWorkcenter);
+        if (center <= 0) {
+            this.notification.add(_t("Спочатку виберіть конкретний робочий центр."), {type: "warning"});
+            return false;
+        }
+        this.vatagaIdentity?.close();
+        const flow = {verified: false};
+        this.vatagaIdentity = flow;
+        return new Promise(resolve => {
+            flow.close = this.dialogService.add(OperatorIdentityDialog, {
+                employee, initialBarcode,
+                isCurrent: () => this.vatagaIdentity === flow && !this.vatagaWorkcenterSelection
+                    && Number(this.state.activeWorkcenter) === center,
+                verify: (barcode, pin) => {
+                    flow.pending = (async () => {
+                        const valid = await this.orm.call("hr.employee", "login", [employee.id, pin], {
+                            vataga_workcenter_id: center, vataga_barcode: barcode,
+                        });
+                        if (valid) {
+                            flow.verified = true;
+                            const all = this.useEmployee.employees.all;
+                            if (!all.some(row => row.id === employee.id)) all.push(employee);
+                            try {
+                                await this.useEmployee.getConnectedEmployees();
+                            } catch {
+                                // Login already succeeded on the server. Do not
+                                // present a misleading cancellable retry.
+                                this.notification.add(_t("Працівника підтверджено. Оновіть цех, щоб побачити актуальну сесію."), {type: "warning"});
+                            }
+                            this.invalidateRecordIdsCache();
+                        }
+                        return valid;
+                    })();
+                    return flow.pending.finally(() => { flow.pending = null; });
+                },
+            }, {onClose: () => {
+                if (this.vatagaIdentity === flow) this.vatagaIdentity = null;
+                resolve(flow.verified);
+            }});
+        });
     },
     async _onBarcodeScanned(barcode) {
+        // The confirmation dialog owns its scan. Do not process it twice or
+        // interpret the same badge as a production/workorder command.
+        if (this.vatagaIdentity) return;
         if (barcode.startsWith("O-BTN.") || barcode.startsWith("O-CMD.")
             || this.productions.some((mo) => mo.data.name === barcode)
             || this.relevantRecords.some((wo) => wo.resModel === "mrp.workorder" && wo.data.barcode === barcode)) {
@@ -113,7 +165,7 @@ patch(MrpDisplay.prototype, {
             this.notification.add(_t("Цей працівник не входить до дозволених операторів центру."), { type: "warning" });
             return;
         }
-        return this.selectWorkcenterOperator(employee);
+        return this.selectWorkcenterOperator(employee, barcode);
     },
 });
 patch(MrpDisplayRecord.prototype, {

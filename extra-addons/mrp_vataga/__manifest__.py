@@ -8,8 +8,9 @@
     'depends': [
         'mrp',
         'mrp_workorder',
+        'barcodes',
     ],
-    'version': '1.4.12',
+    'version': '1.4.13',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],
@@ -23,10 +24,14 @@
     'installable': True,
     'application': False,
     'assets': {
-        'web.qunit_suite_tests': ['mrp_vataga/static/tests/employee_progress_tests.js'],
+        'web.qunit_suite_tests': [
+            'mrp_vataga/static/tests/employee_progress_tests.js',
+            'mrp_vataga/static/tests/operator_identity_tests.js',
+        ],
         'web.assets_backend': [
             'mrp_vataga/static/src/shop_floor/employee_progress.js',
             'mrp_vataga/static/src/shop_floor/employee_progress.xml',
+            'mrp_vataga/static/src/shop_floor/operator_identity.js',
             'mrp_vataga/static/src/shop_floor/dispatch.js',
             'mrp_vataga/static/src/shop_floor/dispatch.xml',
             'mrp_vataga/static/src/chatter/bom_chatter.xml',
