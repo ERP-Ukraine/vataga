@@ -10,7 +10,7 @@
         'mrp_workorder',
         'barcodes',
     ],
-    'version': '1.4.15',
+    'version': '1.4.16',
     'license': 'LGPL-3',
     'auto_install': True,
     'demo': [],

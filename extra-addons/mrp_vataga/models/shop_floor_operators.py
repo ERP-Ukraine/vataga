@@ -53,7 +53,7 @@ class HrEmployee(models.Model):
         # to the browser. A caller cannot replace the selected employee with
         # whichever employee happened to be found by the scanned badge.
         if (not isinstance(barcode, str) or not barcode or len(barcode) > 128
-                or self.env['mrp.workcenter'].get_employee_barcode(workcenter_id, barcode) != self.id):
+                or center.get_employee_barcode(barcode) != self.id):
             raise AccessError(_('Штрих-код не підтверджує обраного працівника. Спробуйте ще раз.'))
 
     def login(self, *args, vataga_workcenter_id=False, vataga_barcode=False, **kwargs):

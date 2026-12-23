@@ -50,6 +50,12 @@ class TestOperatorIdentity(HttpCase):
         initial = self.rpc('hr.employee', 'get_all_employees', [[], True])
         self.assertNotIn('error', initial)
         self.assertEqual(self.owner(), [], 'linked Odoo user must still present a badge on first entry')
+        # Native get_employee_barcode is a record method: the center ID is
+        # consumed by call_kw, not passed as a second Python argument.
+        lookup = self.rpc('mrp.workcenter', 'get_employee_barcode',
+            [self.center.id, 'VATAGA-IDENTITY-FIRST'])
+        self.assertNotIn('error', lookup)
+        self.assertEqual(lookup['result'], self.first.id)
         result = self.login(self.first, 'VATAGA-IDENTITY-FIRST')
         self.assertNotIn('error', result)
         self.assertTrue(result['result'])
@@ -65,6 +71,8 @@ class TestOperatorIdentity(HttpCase):
                 'context': {'vataga_identity_verified': True}}),
         ]:
             self.assertIn('error', result)
+            self.assertIn(result['error']['data']['name'], (
+                'odoo.exceptions.AccessError', 'odoo.exceptions.UserError'))
             self.assertEqual(self.owner(), [self.first.id])
         # The native PIN checker may validate a PIN, but must not itself
         # select another owner without the badge-protected login.
