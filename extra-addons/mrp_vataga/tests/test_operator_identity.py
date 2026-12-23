@@ -97,3 +97,39 @@ class TestOperatorIdentity(HttpCase):
         self.center.employee_ids = False
         self.env.flush_all()
         self.assertIn('error', self.login(self.first, 'VATAGA-IDENTITY-FIRST'))
+
+    def test_initial_roster_contract_without_implicit_login(self):
+        # Regression: forcing native login=False used to omit `all`. The
+        # unmodified Enterprise hook then did undefined.find on first load.
+        self.authenticate(self.worker_user.login, 'mrp_identity_disposable_test_password')
+        for args, kwargs in [([[], True], None), ([[]], {'login': True})]:
+            snapshot = self.rpc('hr.employee', 'get_all_employees', args, kwargs)
+            self.assertNotIn('error', snapshot)
+            self.assertIsInstance(snapshot['result']['all'], list)
+            self.assertEqual(snapshot['result']['all'], [])
+            self.assertEqual(snapshot['result']['connected'], [])
+            self.assertEqual(self.owner(), [], 'loading the roster must not identify the linked employee')
+
+        self.assertTrue(self.login(self.first, 'VATAGA-IDENTITY-FIRST')['result'])
+        for expected in [self.first, self.second]:
+            if expected == self.second:
+                self.assertTrue(self.login(self.second, 'VATAGA-IDENTITY-SECOND', '1234')['result'])
+            # First load and page refresh must contain every connected name.
+            for unused in range(2):
+                snapshot = self.rpc('hr.employee', 'get_all_employees', [[], True])
+                self.assertNotIn('error', snapshot)
+                data = snapshot['result']
+                self.assertIsInstance(data['all'], list)
+                names = {employee['id']: employee['name'] for employee in data['all']}
+                self.assertTrue({row['id'] for row in data['connected']} <= names.keys())
+                self.assertIn(expected.id, names)
+                self.assertEqual(self.owner(), [expected.id])
+                for employee in data['all']:
+                    self.assertEqual(set(employee), {'id', 'name'})
+                for employee in data['connected']:
+                    self.assertNotIn('pin', employee)
+                    self.assertNotIn('barcode', employee)
+        # Native refresh=False remains a read, not a new login, and keeps owner.
+        snapshot = self.rpc('hr.employee', 'get_all_employees', [[], False])
+        self.assertNotIn('error', snapshot)
+        self.assertEqual(self.owner(), [self.second.id])

@@ -63,27 +63,20 @@ class HrEmployee(models.Model):
         self._vataga_check_operator_identity(vataga_workcenter_id, vataga_barcode)
         return bool(super().login(*args, **kwargs))
 
-    def get_all_employees(self, *args, **kwargs):
-        # Native first-load login=True can select a user-linked employee.
-        # Read the session without that implicit identity change. Existing
-        # connected employees, owner and time logs are left intact.
-        if args:
-            args = (False, *args[1:])
-        elif 'login' not in kwargs:
-            args = (False,)
-        if 'login' in kwargs:
-            kwargs['login'] = False
-        result = super().get_all_employees(*args, **kwargs)
-        # Native initial login used to return the entire personnel directory.
-        # Keep connected workers (including timers in other centers), and fetch
-        # new choices only through the scoped workcenter endpoint above.
-        if isinstance(result, dict) and 'all' in result:
-            known = {row['id'] for row in result.get('connected', []) or []}
-            if result.get('admin'):
+    def get_all_employees(self, login=False):
+        # Native login=True combines first-load roster data with implicit
+        # selection of a user-linked employee. Read the session without that
+        # selection, but preserve the first-load response contract (`all`).
+        result = super().get_all_employees(False)
+        if login or 'all' in result:
+            known = {row['id'] for row in result['connected']}
+            if result['admin']:
                 known.add(result['admin'])
-            result['all'] = [{'id': row['id'], 'name': row['name']}
-                for row in result['all'] or [] if row['id'] in known]
-            for row in result.get('connected', []) or []:
-                row.pop('pin', None)
-                row.pop('barcode', None)
+            # Only existing session participants: no enterprise-wide HR list,
+            # badge/PIN values, or implicit login. New choices stay scoped to
+            # the selected center through get_shop_floor_operators.
+            result['all'] = self.sudo().browse(sorted(known)).exists().read(['id', 'name'])
+        for row in result['connected']:
+            row.pop('pin', None)
+            row.pop('barcode', None)
         return result
