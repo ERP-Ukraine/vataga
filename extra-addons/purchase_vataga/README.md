@@ -11,6 +11,9 @@ lines. This applies consistently in the UI, ORM and native import. Explicit
 line-date edits remain available. Native stock deadline propagation and
 quantities remain in place; done/cancelled moves are not used as templates for
 new quantity moves.
+Resending the current header date is not a date edit: it preserves different
+line dates, including when sent with quantity edits, other fields or new lines.
+Mixed recordsets compare each order's current date before applying a real edit.
 Dates explicitly supplied for individual lines in the same save take
 precedence. This also keeps different initial supplier dates when the UI
 saves an automatically initialized header together with several new lines.
