@@ -24,6 +24,15 @@ class PurchaseOrderLine(models.Model):
     supplier_product_name_for_import = fields.Char()
     supplier_product_code_for_import = fields.Char()
 
+    @api.model
+    def _get_date_planned(self, seller, po=False):
+        # The native price/name compute also assigns date_planned. Keep its
+        # supplier, currency and UoM calculation, but reuse an initialized date
+        # instead of deriving a new arrival from those unrelated changes.
+        if len(self) == 1 and self.date_planned:
+            return self.date_planned
+        return super()._get_date_planned(seller, po=po)
+
     def write(self, values):
         # Imports may repeat the existing product/UoM beside a new quantity.
         # Odoo invalidates depends even for equal values; only a real product

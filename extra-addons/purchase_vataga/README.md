@@ -1,27 +1,31 @@
-# Purchase Vataga 1.4
+# Purchase Vataga 1.5
 
-Quantity changes keep the current unit price, expected arrival, description
-and discount. These four fields share Odoo's native compute method; their
-dependencies exclude quantity and include product, purchase UoM, company,
-vendor and order currency. Initial product selection and changes to those
-commercial inputs still use the native supplier calculation and conversion.
-Manual price/date edits remain available, including a price of zero and
-simultaneous quantity/price edits. Amounts, taxes and stock quantities keep
-their native computation and write methods. Repeating an unchanged product,
-UoM, vendor or currency in an import does not count as a replacement.
+Expected arrival is initialized using the native supplier calculation. Once
+filled, both the order header and each existing line retain their own dates
+through quantity, price, tax, discount, description, product, vendor, currency,
+UoM, analytics, project, contract and deadline changes, line additions/removals
+and confirmation. A line-date edit does not overwrite the header or other lines.
 
-For quantity edits on confirmed orders, extra stock moves reuse the dates of
-the existing open move for that line and receipt. This also preserves a
-manually scheduled or historical receipt whose date differs from the purchase
-line deadline. Done/cancelled moves are excluded. Explicit date changes and
-actual changes to the commercial inputs keep the native stock preparation.
+An explicit header-date edit retains Odoo's rescheduling of all accountable
+lines. This applies consistently in the UI, ORM and native import. Explicit
+line-date edits remain available. Native stock deadline propagation and
+quantities remain in place; done/cancelled moves are not used as templates for
+new quantity moves.
 
-There are no new fields, settings, access rights or historical-data migration.
-Existing lines use the same dependencies immediately after the registry is
-loaded. Historical values already overwritten before this release cannot be
-reconstructed automatically.
+Version 1.4 price protection remains: quantity-only edits retain the current
+unit price, including zero and simultaneous quantity/price edits. Actual
+product/vendor/currency/UoM changes still use native price calculation, while
+the initialized arrival date is retained. Repeating unchanged commercial
+inputs in an import does not count as a replacement.
 
-Upgrade the installed `purchase_vataga` module from 1.3 to 1.4 (normalized Odoo
-version `17.0.1.4`). Test on staging first. No stock receipt or invoice should
-be validated merely to install this update. Do not run TransactionCase tests
-on a shared database; `tests/test_purchase_terms.py` is for isolated databases.
+The only new stored field, `purchase.order.vataga_arrival_initialized`, is an
+invisible technical Boolean that distinguishes an explicitly cleared header
+from a header not filled yet. It has no UI/configuration or access groups.
+Existing nonempty header dates are preserved even when the flag is false;
+there is no backfill of historical dates, prices or business documents.
+
+Upgrade the installed module from `17.0.1.4` to `17.0.1.5` (manifest `1.5`).
+Test in staging first. Do not validate receipts or invoices merely to install
+the update. Run TransactionCase tests only in an isolated database, never on
+shared staging. The 1.4 regression tests remain, with the intentionally changed
+date expectations for actual commercial-input replacements in 1.5.

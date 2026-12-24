@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from odoo import fields
+from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
 
 
@@ -128,21 +129,21 @@ class TestPurchaseTerms(TransactionCase):
         self._manual(line)
         line.write({'product_id': self.products[1].id})
         self.assertEqual(line.price_unit, 20)
-        self.assertEqual(line.date_planned, self.order_date + timedelta(days=3))
+        self.assertEqual(line.date_planned, self.manual_date)
 
     def test_vendor_replacement(self):
         line = self._line()
         self._manual(line)
         line.order_id.write({'partner_id': self.vendor_b.id})
         self.assertEqual(line.price_unit, 20)
-        self.assertEqual(line.date_planned, self.order_date + timedelta(days=5))
+        self.assertEqual(line.date_planned, self.manual_date)
 
     def test_uom_replacement(self):
         line = self._line()
         self._manual(line)
         line.write({'product_uom': self.uom_dozen.id})
         self.assertEqual(line.price_unit, 120)
-        self.assertEqual(line.date_planned, self.order_date + timedelta(days=1))
+        self.assertEqual(line.date_planned, self.manual_date)
         before = line.price_unit, line.date_planned
         line.write({'product_qty': 4})
         self.assertEqual((line.price_unit, line.date_planned), before)
@@ -162,7 +163,7 @@ class TestPurchaseTerms(TransactionCase):
         expected = self.env.company.currency_id._convert(
             10, currency, self.env.company, self.order_date)
         self.assertEqual(line.price_unit, expected)
-        self.assertEqual(line.date_planned, self.order_date + timedelta(days=1))
+        self.assertEqual(line.date_planned, self.manual_date)
         line.write({'product_qty': 5})
         self.assertEqual(line.price_unit, expected)
 
@@ -326,4 +327,198 @@ class TestPurchaseTerms(TransactionCase):
         self._assert_manual(first)
         self.assertEqual(second.product_id, self.products[0])
         self.assertEqual(second.price_unit, 10)
-        self.assertEqual(second.date_planned, self.order_date + timedelta(days=1))
+        self.assertEqual(second.date_planned, self.manual_date)
+
+    def test_header_initialization_then_line_edits(self):
+        order = self._order()
+        self.assertFalse(order.date_planned)
+        first = self._line(order=order)
+        original = order.date_planned
+        self.assertEqual(original, self.order_date + timedelta(days=1))
+        second = self._line(order=order, product=self.products[1],
+                            date_planned=original - timedelta(days=20))
+        self.assertEqual(order.date_planned, original)
+        first.write({'date_planned': self.manual_date})
+        self.assertEqual(order.date_planned, original)
+        second.unlink()
+        first.unlink()
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual(order.date_planned, original)
+
+    def test_explicit_header_edit_propagates_only_when_requested(self):
+        order = self._order()
+        first = self._line(order=order)
+        second = self._line(order=order, product=self.products[1])
+        order.write({'date_planned': self.manual_date})
+        self.assertEqual(first.date_planned, self.manual_date)
+        self.assertEqual(second.date_planned, self.manual_date)
+        first.write({'date_planned': self.manual_date + timedelta(days=3)})
+        self.assertEqual(order.date_planned, self.manual_date)
+        self.assertEqual(second.date_planned, self.manual_date)
+
+    def test_explicit_header_clear_stays_cleared(self):
+        first = self._line()
+        order = first.order_id
+        order.write({'date_planned': False})
+        first.write({'product_id': self.products[1].id})
+        self._line(order=order)
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertFalse(order.date_planned)
+
+    def test_explicit_header_date_import(self):
+        order = self._order()
+        first = self._line(order=order)
+        second = self._line(order=order, product=self.products[1])
+        result = self.env['purchase.order'].load(
+            ['.id', 'date_planned'], [[str(order.id), '2030-04-15 08:30:00']])
+        self.assertFalse(result['messages'])
+        self.assertEqual(order.date_planned, self.manual_date)
+        self.assertEqual(first.date_planned, self.manual_date)
+        self.assertEqual(second.date_planned, self.manual_date)
+
+    def test_line_date_import_does_not_reschedule_header(self):
+        line = self._line()
+        before = line.order_id.date_planned
+        result = self.env['purchase.order.line'].load(
+            ['.id', 'date_planned'], [[str(line.id), '2030-04-15 08:30:00']])
+        self.assertFalse(result['messages'])
+        self.assertEqual(line.date_planned, self.manual_date)
+        self.assertEqual(line.order_id.date_planned, before)
+
+    def test_partial_receipt_explicit_header_date(self):
+        if 'move_ids' not in self.env['purchase.order.line']._fields:
+            self.skipTest('purchase_stock is not installed')
+        self.products[0].type = 'product'
+        line = self._line()
+        line.order_id.button_confirm()
+        move = line.move_ids
+        move.write({'quantity': 1, 'picked': True})
+        move._action_done()
+        done = line.move_ids.filtered(lambda item: item.state == 'done')
+        done_dates = {item.id: (item.date, item.date_deadline) for item in done}
+        line.order_id.write({'date_planned': self.manual_date})
+        self.assertEqual(line.date_planned, self.manual_date)
+        self.assertEqual(line.qty_received, 1)
+        for item in done:
+            self.assertEqual((item.date, item.date_deadline), done_dates[item.id])
+        remaining = line.move_ids.filtered(lambda item: item.state not in ('done', 'cancel'))
+        self.assertTrue(all(item.date_deadline == self.manual_date for item in remaining))
+
+    def test_old_nonempty_header_without_initialization_flag(self):
+        line = self._line()
+        order = line.order_id
+        order.write({'date_planned': self.manual_date})
+        order.vataga_arrival_initialized = False
+        self.env.flush_all()
+        self.env.invalidate_all()
+        line.write({'date_planned': self.manual_date - timedelta(days=10)})
+        self.assertEqual(order.date_planned, self.manual_date)
+
+    def test_form_header_independent_from_line(self):
+        line = self._line()
+        order = line.order_id
+        order.write({'date_planned': self.manual_date})
+        earlier = self.manual_date - timedelta(days=10)
+        with Form(order) as form:
+            with form.order_line.edit(0) as edited:
+                edited.date_planned = earlier
+            self.assertEqual(fields.Datetime.to_datetime(form.date_planned), self.manual_date)
+        self.assertEqual(line.date_planned, earlier)
+        self.assertEqual(order.date_planned, self.manual_date)
+        with Form(order) as form:
+            form.date_planned = self.manual_date + timedelta(days=30)
+        self.assertEqual(line.date_planned, order.date_planned)
+
+    def _arrival_matrix(self, state, manual):
+        if state != 'draft' and 'move_ids' not in self.env['purchase.order.line']._fields:
+            self.skipTest('purchase_stock is not installed')
+        self.products.write({'type': 'product'})
+        plan = self.env['account.analytic.plan'].create({'name': 'TEST arrival plan'})
+        accounts = self.env['account.analytic.account'].create([
+            {'name': 'TEST arrival project', 'plan_id': plan.id},
+            {'name': 'TEST arrival contract', 'plan_id': plan.id},
+        ])
+        tax = self.env['account.tax'].create({
+            'name': 'TEST arrival VAT 20', 'amount': 20, 'type_tax_use': 'purchase',
+        })
+        foreign = self.env['res.currency'].create({
+            'name': 'XYA', 'symbol': 'XYA', 'rounding': 0.01,
+        })
+        mutations = [
+            ('quantity', lambda o, l, s: l.write({'product_qty': 5})),
+            ('price', lambda o, l, s: l.write({'price_unit': 47.25})),
+            ('discount', lambda o, l, s: l.write({'discount': 7})),
+            ('tax', lambda o, l, s: l.write({'taxes_id': [(6, 0, tax.ids)]})),
+            ('description', lambda o, l, s: l.write({'name': 'TEST arrival edited'})),
+            ('product', lambda o, l, s: l.write({'product_id': self.products[1].id})),
+            ('vendor', lambda o, l, s: o.write({'partner_id': self.vendor_b.id})),
+            ('currency', lambda o, l, s: o.write({'currency_id': foreign.id})),
+            ('uom', lambda o, l, s: l.write({'product_uom': self.uom_dozen.id})),
+            ('project', lambda o, l, s: o.write({'project_account_id': accounts[0].id})),
+            ('contract', lambda o, l, s: o.write({'seller_contract_id': accounts[1].id})),
+            ('analytics', lambda o, l, s: l.write({'analytic_distribution': {str(accounts[0].id): 100}})),
+            ('deadline', lambda o, l, s: o.write({'date_order': self.order_date + timedelta(days=20)})),
+            ('other_header', lambda o, l, s: o.write({'partner_ref': 'TEST edited reference'})),
+            ('add', lambda o, l, s: self._line(order=o, date_planned=self.manual_date - timedelta(days=50))),
+            ('import', lambda o, l, s: self.assertFalse(self.env['purchase.order.line'].load(
+                ['.id', 'product_qty', 'price_unit'], [[str(l.id), '5', '31.5']])['messages'])),
+            ('header_import', lambda o, l, s: self.assertFalse(self.env['purchase.order'].load(
+                ['.id', 'partner_ref'], [[str(o.id), 'TEST imported reference']])['messages'])),
+            ('delete', lambda o, l, s: s.unlink()),
+        ]
+        for label, mutate in mutations:
+            with self.subTest(state=state, manual=manual, operation=label):
+                order = self._order()
+                first = self._line(order=order)
+                second = self._line(order=order, product=self.products[1])
+                if manual:
+                    order.write({'date_planned': self.manual_date})
+                    second.write({'date_planned': self.manual_date + timedelta(days=20)})
+                if state != 'draft':
+                    before_confirm = order.date_planned, first.date_planned, second.date_planned
+                    order.button_confirm()
+                    self.assertEqual((order.date_planned, first.date_planned, second.date_planned), before_confirm)
+                if state == 'partial':
+                    move = first.move_ids
+                    move.write({'quantity': 1, 'picked': True})
+                    move._action_done()
+                    self.assertEqual(first.qty_received, 1)
+                before = order.date_planned, first.date_planned, second.date_planned
+                if label == 'delete' and state != 'draft':
+                    # Keep the native prohibition; a failed deletion must not
+                    # alter dates or cancel stock moves outside its rollback.
+                    with self.assertRaises(UserError):
+                        with self.env.cr.savepoint():
+                            mutate(order, first, second)
+                else:
+                    mutate(order, first, second)
+                self.assertEqual(order.date_planned, before[0])
+                self.assertEqual(first.date_planned, before[1])
+                if second.exists():
+                    self.assertEqual(second.date_planned, before[2])
+                self.env.flush_all()
+                self.env.invalidate_all()
+                self.assertEqual(order.date_planned, before[0])
+                self.assertEqual(first.date_planned, before[1])
+                if second.exists():
+                    self.assertEqual(second.date_planned, before[2])
+
+    def test_arrival_matrix_draft_auto(self):
+        self._arrival_matrix('draft', False)
+
+    def test_arrival_matrix_draft_manual(self):
+        self._arrival_matrix('draft', True)
+
+    def test_arrival_matrix_confirmed_auto(self):
+        self._arrival_matrix('purchase', False)
+
+    def test_arrival_matrix_confirmed_manual(self):
+        self._arrival_matrix('purchase', True)
+
+    def test_arrival_matrix_partial_auto(self):
+        self._arrival_matrix('partial', False)
+
+    def test_arrival_matrix_partial_manual(self):
+        self._arrival_matrix('partial', True)

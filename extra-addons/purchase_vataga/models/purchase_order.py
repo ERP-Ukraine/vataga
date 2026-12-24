@@ -16,8 +16,24 @@ class PurchaseOrder(models.Model):
     seller_contract_id = fields.Many2one(
         'account.analytic.account', domain="[('is_plan_seller_contract', '=', True)]"
     )
+    # Distinguish an intentionally cleared header from one not filled yet.
+    # Existing nonempty dates need no backfill or rewrite of this flag.
+    vataga_arrival_initialized = fields.Boolean(default=False, copy=False, readonly=True)
+
+    @api.depends('order_line.date_planned')
+    def _compute_date_planned(self):
+        # The header is initialized from the first available line dates, then
+        # becomes independent of additions, deletions and edits to the lines.
+        # Keep the native initialization, including any ERP-UA inheritance.
+        unfilled = self.filtered(lambda order: not order.date_planned and not order.vataga_arrival_initialized)
+        if unfilled:
+            super(PurchaseOrder, unfilled.with_context(
+                _purchase_vataga_initial_arrival=True))._compute_date_planned()
 
     def write(self, values):
+        if ('date_planned' in values and (values['date_planned']
+                or not self.env.context.get('_purchase_vataga_initial_arrival'))):
+            values = dict(values, vataga_arrival_initialized=True)
         for field_name in ('partner_id', 'currency_id', 'company_id', 'date_order'):
             if field_name in values:
                 value = (fields.Datetime.to_datetime(values[field_name]) if field_name == 'date_order'
@@ -34,7 +50,16 @@ class PurchaseOrder(models.Model):
                     return result
         if set(values).intersection({'partner_id', 'currency_id', 'company_id', 'date_order'}):
             self = self.with_context(_purchase_vataga_terms_changed=True)
-        return super(PurchaseOrder, self).write(values)
+        result = super(PurchaseOrder, self).write(values)
+        # Native onchange_date_planned already does this in the UI. Apply the
+        # same explicit header edit through import/ORM, without propagating an
+        # automatically initialized header into lines with different dates.
+        if values.get('date_planned') and not self.env.context.get('_purchase_vataga_initial_arrival'):
+            planned = fields.Datetime.to_datetime(values['date_planned'])
+            lines = self.order_line.filtered(lambda line: not line.display_type and line.date_planned != planned)
+            if lines:
+                lines.write({'date_planned': planned})
+        return result
 
     def _prepare_invoice(self):
         self.ensure_one()
