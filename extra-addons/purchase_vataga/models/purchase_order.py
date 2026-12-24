@@ -1,5 +1,7 @@
 from odoo import api, fields, models
 
+from ..arrival_intent import EXPLICIT_LINE_DATES
+
 
 class PurchaseOrder(models.Model):
     _inherit = 'purchase.order'
@@ -30,6 +32,16 @@ class PurchaseOrder(models.Model):
             super(PurchaseOrder, unfilled.with_context(
                 _purchase_vataga_initial_arrival=True))._compute_date_planned()
 
+    @api.onchange('date_planned')
+    def onchange_date_planned(self):
+        result = super().onchange_date_planned()
+        for order in self:
+            # Carry initialization through successive unsaved UI onchanges,
+            # including an explicit clear of a legacy header with flag=False.
+            if order.date_planned or order.vataga_arrival_initialized or order._origin.date_planned:
+                order.vataga_arrival_initialized = True
+        return result
+
     def write(self, values):
         if ('date_planned' in values and (values['date_planned']
                 or not self.env.context.get('_purchase_vataga_initial_arrival'))):
@@ -50,13 +62,30 @@ class PurchaseOrder(models.Model):
                     return result
         if set(values).intersection({'partner_id', 'currency_id', 'company_id', 'date_order'}):
             self = self.with_context(_purchase_vataga_terms_changed=True)
-        result = super(PurchaseOrder, self).write(values)
+        explicit_line_ids = set()
+        if values.get('date_planned'):
+            for command in values.get('order_line', []):
+                if command[0] == 1 and 'date_planned' in command[2]:
+                    explicit_line_ids.add(command[1])
+        intent = {'cursor': self.env.cr, 'order_ids': frozenset(self.ids),
+                  'line_ids': explicit_line_ids}
+        token = EXPLICIT_LINE_DATES.set(intent) if values.get('date_planned') else None
+        try:
+            result = super(PurchaseOrder, self).write(values)
+        finally:
+            if token is not None:
+                EXPLICIT_LINE_DATES.reset(token)
         # Native onchange_date_planned already does this in the UI. Apply the
         # same explicit header edit through import/ORM, without propagating an
         # automatically initialized header into lines with different dates.
         if values.get('date_planned') and not self.env.context.get('_purchase_vataga_initial_arrival'):
             planned = fields.Datetime.to_datetime(values['date_planned'])
-            lines = self.order_line.filtered(lambda line: not line.display_type and line.date_planned != planned)
+            # The client also sends an automatically initialized header with
+            # its new lines. Do not overwrite dates explicitly supplied in
+            # those commands (or an individual line edit in the same save).
+            lines = self.order_line.filtered(lambda line: (
+                not line.display_type and line.date_planned != planned
+                and line.id not in explicit_line_ids))
             if lines:
                 lines.write({'date_planned': planned})
         return result

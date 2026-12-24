@@ -11,6 +11,11 @@ lines. This applies consistently in the UI, ORM and native import. Explicit
 line-date edits remain available. Native stock deadline propagation and
 quantities remain in place; done/cancelled moves are not used as templates for
 new quantity moves.
+Dates explicitly supplied for individual lines in the same save take
+precedence. This also keeps different initial supplier dates when the UI
+saves an automatically initialized header together with several new lines.
+New purchase copies initialize their destination dates normally; the source
+dates remain unchanged and the initialized destination dates then stay fixed.
 
 Version 1.4 price protection remains: quantity-only edits retain the current
 unit price, including zero and simultaneous quantity/price edits. Actual
