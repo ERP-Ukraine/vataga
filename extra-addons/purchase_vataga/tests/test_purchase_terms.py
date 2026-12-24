@@ -431,6 +431,96 @@ class TestPurchaseTerms(TransactionCase):
             form.date_planned = self.manual_date + timedelta(days=30)
         self.assertEqual(line.date_planned, order.date_planned)
 
+    def test_form_two_initial_dates_survive_save(self):
+        order = self._order()
+        with Form(order) as form:
+            with form.order_line.new() as first:
+                first.product_id = self.products[0]
+            with form.order_line.new() as second:
+                second.product_id = self.products[1]
+            self.assertEqual(fields.Datetime.to_datetime(form.date_planned),
+                             self.order_date + timedelta(days=1))
+            with form.order_line.edit(1) as second:
+                self.assertEqual(fields.Datetime.to_datetime(second.date_planned),
+                                 self.order_date + timedelta(days=3))
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual(order.date_planned, self.order_date + timedelta(days=1))
+        self.assertEqual(order.order_line[1].date_planned, self.order_date + timedelta(days=3))
+
+    def test_header_and_explicit_line_dates_same_write(self):
+        first = self._line()
+        order = first.order_id
+        second = self._line(order=order, product=self.products[1])
+        other_date = self.manual_date + timedelta(days=5)
+        order.write({'date_planned': self.manual_date, 'order_line': [
+            (1, first.id, {'date_planned': other_date}),
+            (0, 0, {'product_id': self.products[0].id, 'product_uom': self.uom.id,
+                    'product_qty': 1, 'date_planned': other_date + timedelta(days=1)}),
+        ]})
+        self.assertEqual(order.date_planned, self.manual_date)
+        self.assertEqual(first.date_planned, other_date)
+        self.assertEqual(second.date_planned, self.manual_date)
+        self.assertEqual(order.order_line[-1].date_planned, other_date + timedelta(days=1))
+
+    def test_header_and_quantity_command_same_write(self):
+        line = self._line()
+        line.order_id.write({'date_planned': self.manual_date,
+                             'order_line': [(1, line.id, {'product_qty': 5})]})
+        self.assertEqual(line.date_planned, self.manual_date)
+        self.assertEqual(line.order_id.date_planned, self.manual_date)
+
+    def test_new_explicit_and_automatic_equal_dates(self):
+        order = self._order()
+        self._line(order=order)
+        initial = self.order_date + timedelta(days=1)
+        order.write({'date_planned': self.manual_date, 'order_line': [
+            (0, 0, {'product_id': self.products[0].id, 'product_uom': self.uom.id,
+                    'product_qty': 1, 'date_planned': initial}),
+            (0, 0, {'product_id': self.products[0].id, 'product_uom': self.uom.id,
+                    'product_qty': 1}),
+        ]})
+        self.assertEqual(order.order_line[-2].date_planned, initial)
+        self.assertEqual(order.order_line[-1].date_planned, self.manual_date)
+
+    def test_new_order_form_two_supplier_dates(self):
+        with Form(self.env['purchase.order']) as form:
+            form.partner_id = self.vendor
+            form.date_order = self.order_date
+            with form.order_line.new() as first:
+                first.product_id = self.products[0]
+            with form.order_line.new() as second:
+                second.product_id = self.products[1]
+            order = form.save()
+        self.assertEqual(order.date_planned, self.order_date + timedelta(days=1))
+        self.assertEqual(order.order_line[1].date_planned, self.order_date + timedelta(days=3))
+
+    def test_legacy_form_clear_then_vendor_before_save(self):
+        line = self._line()
+        order = line.order_id
+        self.assertTrue(order.date_planned)
+        order.vataga_arrival_initialized = False
+        with Form(order) as form:
+            form.date_planned = False
+            form.partner_id = self.vendor_b
+            self.assertFalse(form.date_planned)
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertFalse(order.date_planned)
+
+    def test_native_copy_initializes_new_dates_without_changing_source(self):
+        line = self._line()
+        source = line.order_id
+        source.write({'date_planned': self.manual_date})
+        duplicate = source.copy()
+        expected = duplicate.date_order + timedelta(days=1)
+        self.assertEqual(duplicate.order_line.date_planned, expected)
+        self.assertEqual(duplicate.date_planned, expected)
+        self.assertEqual(source.date_planned, self.manual_date)
+        self.assertEqual(line.date_planned, self.manual_date)
+        duplicate.order_line.write({'product_qty': 5})
+        self.assertEqual(duplicate.order_line.date_planned, expected)
+
     def _arrival_matrix(self, state, manual):
         if state != 'draft' and 'move_ids' not in self.env['purchase.order.line']._fields:
             self.skipTest('purchase_stock is not installed')

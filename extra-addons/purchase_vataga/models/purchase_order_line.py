@@ -1,5 +1,7 @@
 from odoo import api, fields, models
 
+from ..arrival_intent import EXPLICIT_LINE_DATES
+
 
 # These four fields share one native compute method.  Keeping a quantity
 # dependency on any one of them would still recompute the price and date.
@@ -17,7 +19,9 @@ class PurchaseOrderLine(models.Model):
     # over the compute method's @api.depends in Odoo 17, including ORM/import.
     # No new stored fields or backfill of historical orders is required.
     price_unit = fields.Float(depends=_PURCHASE_TERMS_DEPENDS)
-    date_planned = fields.Datetime(depends=_PURCHASE_TERMS_DEPENDS)
+    # Native PO.copy() reinitializes destination arrival dates. Excluding the
+    # copied value lets that initialization run before the sticky-date hook.
+    date_planned = fields.Datetime(depends=_PURCHASE_TERMS_DEPENDS, copy=False)
     name = fields.Text(depends=_PURCHASE_TERMS_DEPENDS)
     discount = fields.Float(depends=_PURCHASE_TERMS_DEPENDS)
 
@@ -131,4 +135,14 @@ class PurchaseOrderLine(models.Model):
                     if product_by_supplier_name:
                         vals['product_id'] = product_by_supplier_name.product_id.id or product_by_supplier_name.product_tmpl_id.product_variant_id.id
 
-        return super().create(vals_list)
+        # Capture caller intent before native missing-field preparation adds
+        # computed dates. Match the returned records using create_multi's
+        # input/result order, never by an ambiguous date/product value.
+        supplied_dates = ['date_planned' in vals for vals in vals_list]
+        lines = super().create(vals_list)
+        intent = EXPLICIT_LINE_DATES.get()
+        if intent is not None and intent['cursor'] is self.env.cr:
+            for line, supplied in zip(lines, supplied_dates):
+                if supplied and line.order_id.id in intent['order_ids']:
+                    intent['line_ids'].add(line.id)
+        return lines
