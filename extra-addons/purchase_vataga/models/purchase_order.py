@@ -34,8 +34,12 @@ class PurchaseOrder(models.Model):
 
     @api.onchange('date_planned')
     def onchange_date_planned(self):
-        result = super().onchange_date_planned()
-        for order in self:
+        # A form/import may resend the current header alongside other edits.
+        # Only an actual date replacement is an instruction to reschedule.
+        changed = self.filtered(lambda order: (
+            not order._origin or order.date_planned != order._origin.date_planned))
+        result = super(PurchaseOrder, changed).onchange_date_planned() if changed else None
+        for order in changed:
             # Carry initialization through successive unsaved UI onchanges,
             # including an explicit clear of a legacy header with flag=False.
             if order.date_planned or order.vataga_arrival_initialized or order._origin.date_planned:
@@ -43,15 +47,12 @@ class PurchaseOrder(models.Model):
         return result
 
     def write(self, values):
-        if ('date_planned' in values and (values['date_planned']
-                or not self.env.context.get('_purchase_vataga_initial_arrival'))):
-            values = dict(values, vataga_arrival_initialized=True)
-        for field_name in ('partner_id', 'currency_id', 'company_id', 'date_order'):
+        for field_name in ('date_planned', 'partner_id', 'currency_id', 'company_id', 'date_order'):
             if field_name in values:
-                value = (fields.Datetime.to_datetime(values[field_name]) if field_name == 'date_order'
+                value = (fields.Datetime.to_datetime(values[field_name]) if field_name in ('date_order', 'date_planned')
                          else values[field_name])
                 unchanged = self.filtered(lambda order: (
-                    order[field_name] if field_name == 'date_order' else order[field_name].id) == value)
+                    order[field_name] if field_name in ('date_order', 'date_planned') else order[field_name].id) == value)
                 if unchanged:
                     actual_values = dict(values)
                     actual_values.pop(field_name)
@@ -60,6 +61,9 @@ class PurchaseOrder(models.Model):
                     if remaining:
                         result = remaining.write(values) and result
                     return result
+        if ('date_planned' in values and (values['date_planned']
+                or not self.env.context.get('_purchase_vataga_initial_arrival'))):
+            values = dict(values, vataga_arrival_initialized=True)
         if set(values).intersection({'partner_id', 'currency_id', 'company_id', 'date_order'}):
             self = self.with_context(_purchase_vataga_terms_changed=True)
         explicit_line_ids = set()

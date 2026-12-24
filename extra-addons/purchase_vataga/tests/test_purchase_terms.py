@@ -378,6 +378,105 @@ class TestPurchaseTerms(TransactionCase):
         self.assertEqual(first.date_planned, self.manual_date)
         self.assertEqual(second.date_planned, self.manual_date)
 
+    def _different_arrival_dates(self, state='draft'):
+        self.products[0].type = 'product'
+        order = self._order()
+        first = self._line(order=order, product_qty=4)
+        second = self._line(order=order, product=self.products[1])
+        order.write({'date_planned': self.manual_date})
+        first.write({'price_unit': 37.5, 'date_planned': self.manual_date + timedelta(days=5)})
+        second.write({'date_planned': self.manual_date + timedelta(days=20)})
+        if state != 'draft':
+            order.button_confirm()
+        if state == 'partial':
+            first.move_ids.write({'quantity': 1, 'picked': True})
+            first.move_ids._action_done()
+            self.assertEqual(first.qty_received, 1)
+        return order, first, second
+
+    def test_repeated_header_date_orm_preserves_independent_lines(self):
+        for state in ('draft', 'purchase', 'partial'):
+            with self.subTest(state=state):
+                order, first, second = self._different_arrival_dates(state)
+                before = first.date_planned, second.date_planned
+                moves = {m.id: (m.date, m.date_deadline) for m in order.order_line.move_ids}
+                for value in (order.date_planned, fields.Datetime.to_string(order.date_planned)):
+                    order.write({'date_planned': value, 'partner_ref': 'TEST repeated header',
+                                 'order_line': [(1, first.id, {'product_qty': 6})]})
+                    self.env.flush_all()
+                    self.env.invalidate_all()
+                    self.assertEqual(order.date_planned, self.manual_date)
+                    self.assertEqual((first.date_planned, second.date_planned), before)
+                    self.assertEqual(first.price_unit, 37.5)
+                    for move in order.order_line.move_ids:
+                        if move.id in moves:
+                            self.assertEqual((move.date, move.date_deadline), moves[move.id])
+
+    def test_repeated_header_date_import_preserves_independent_lines(self):
+        for state in ('draft', 'purchase', 'partial'):
+            with self.subTest(state=state):
+                order, first, second = self._different_arrival_dates(state)
+                before = first.date_planned, second.date_planned
+                result = self.env['purchase.order'].load(
+                    ['.id', 'date_planned', 'partner_ref'],
+                    [[str(order.id), fields.Datetime.to_string(order.date_planned), 'TEST repeated date import']])
+                self.assertFalse(result['messages'])
+                self.env.flush_all()
+                self.env.invalidate_all()
+                self.assertEqual(order.date_planned, self.manual_date)
+                self.assertEqual((first.date_planned, second.date_planned), before)
+
+    def test_form_repeated_header_date_preserves_independent_lines(self):
+        for state in ('draft', 'purchase', 'partial'):
+            with self.subTest(state=state):
+                order, first, second = self._different_arrival_dates(state)
+                before = first.date_planned, second.date_planned
+                with Form(order) as form:
+                    form.date_planned = order.date_planned
+                    with form.order_line.edit(0) as edited:
+                        edited.product_qty = 6
+                    self.assertEqual(fields.Datetime.to_datetime(form.date_planned), self.manual_date)
+                self.env.flush_all()
+                self.env.invalidate_all()
+                self.assertEqual((first.date_planned, second.date_planned), before)
+                self.assertEqual(first.price_unit, 37.5)
+
+    def test_batch_repeated_and_changed_header_dates(self):
+        unchanged, first, second = self._different_arrival_dates()
+        changed, third, fourth = self._different_arrival_dates()
+        changed.write({'date_planned': self.manual_date + timedelta(days=30)})
+        third.write({'date_planned': self.manual_date + timedelta(days=40)})
+        before = first.date_planned, second.date_planned
+        (unchanged | changed).write({'date_planned': fields.Datetime.to_string(self.manual_date),
+                                     'partner_ref': 'TEST mixed batch'})
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual((first.date_planned, second.date_planned), before)
+        self.assertEqual(third.date_planned, self.manual_date)
+        self.assertEqual(fourth.date_planned, self.manual_date)
+
+    def test_repeated_header_with_new_automatic_line(self):
+        order, first, second = self._different_arrival_dates()
+        before = first.date_planned, second.date_planned
+        order.write({'date_planned': fields.Datetime.to_string(order.date_planned),
+                     'order_line': [(0, 0, {'product_id': self.products[0].id,
+                                           'product_uom': self.uom.id, 'product_qty': 1})]})
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertEqual((first.date_planned, second.date_planned), before)
+        self.assertEqual(order.order_line[-1].date_planned, self.order_date + timedelta(days=1))
+
+    def test_repeated_empty_header_stays_cleared(self):
+        order, first, second = self._different_arrival_dates()
+        order.write({'date_planned': False})
+        before = first.date_planned, second.date_planned
+        order.write({'date_planned': False, 'partner_ref': 'TEST repeated clear'})
+        first.write({'product_qty': 5})
+        self.env.flush_all()
+        self.env.invalidate_all()
+        self.assertFalse(order.date_planned)
+        self.assertEqual((first.date_planned, second.date_planned), before)
+
     def test_line_date_import_does_not_reschedule_header(self):
         line = self._line()
         before = line.order_id.date_planned
