@@ -3244,6 +3244,25 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         production.write({'lot_producing_id': lot.id, 'qty_producing': 5})
         return production, check, quarantine, warehouse.lot_stock_id
 
+    def test_final_matrix_fail_blocks_inventory_before_stock_posting(self):
+        production, _, quarantine, stock = self._create_quarantine_order(controlled=False)
+        point = self._create_visual_only_point('Обов’язковий фінальний контроль')
+        point.x_control_stage = 'final'
+        final = self._create_check_for_point(
+            point, production_id=production.id, workorder_id=production.workorder_ids.id,
+            product_id=production.product_id.id, company_id=production.company_id.id,
+        )
+        self.assertEqual(final.x_control_stage, 'final')
+        self.assertTrue(final.measurement_matrix_required)
+        final.do_fail()
+        self.assertEqual(final.quality_state, 'fail')
+        with self.assertRaisesRegex(UserError, "фінального контролю"), self.cr.savepoint():
+            production._post_inventory()
+        self.assertFalse(production.move_finished_ids.filtered(lambda move: move.state == 'done'))
+        for location in (stock, quarantine):
+            self.assertEqual(self.env['stock.quant']._get_available_quantity(
+                production.product_id, location, lot_id=production.lot_producing_id), 0)
+
     def _pass_quarantine_check(self, check):
         data = check.get_measurement_matrix_data()
         self.assertTrue(data['samples'])

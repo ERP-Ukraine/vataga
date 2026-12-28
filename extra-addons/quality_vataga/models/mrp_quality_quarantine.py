@@ -287,6 +287,16 @@ class MrpProduction(models.Model):
         held = []
         for production in self.filtered('picking_type_id.quality_quarantine_location_id'):
             production = production.sudo()
+            # A work-order check marked failed has already satisfied Odoo's
+            # completion guard. Final samples are manual, so they cannot use
+            # the in-process allocation of the entire batch.
+            final_checks = production.quality_quarantine_check_ids.filtered(
+                lambda check: check.x_control_stage == 'final' and check.measurement_matrix_required
+            )
+            if production._quality_effective_checks(final_checks).filtered(
+                lambda check: check.quality_state != 'pass' or not check.can_pass_measurement_check
+            ):
+                raise UserError(_('Випуск заблоковано. Перевірте результати фінального контролю перед проведенням.'))
             points = production._quality_required_points(production._quality_matrix_checks())
             if not points:
                 continue
