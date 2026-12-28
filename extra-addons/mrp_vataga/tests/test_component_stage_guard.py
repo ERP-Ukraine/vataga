@@ -82,6 +82,16 @@ class TestComponentStageGuard(TransactionCase):
             ('production_id', '=', self.production.id)]).search([('vataga_dispatch_state', '=', 'ready')])
         self.assertNotIn(self.last, found)
 
+    def test_enterprise_quality_start_preserves_component_guard(self):
+        before = self.production.move_raw_ids.read(['quantity', 'picked'])
+        self.first.button_start(bypass=True)
+        self.assertEqual(self.first.state, 'progress')
+        self.assertEqual(self.production.move_raw_ids.read(['quantity', 'picked']), before)
+        self.first.button_finish()
+        with self.assertRaises(UserError):
+            self.last.button_start(bypass=True)
+        self.assertFalse(self.last.time_ids)
+
     def test_server_start_refuses_shortage_without_creating_time_or_reserve(self):
         self.first.button_finish()
         before = self.production.move_raw_ids.read(['quantity', 'picked'])

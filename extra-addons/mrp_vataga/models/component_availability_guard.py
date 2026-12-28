@@ -29,11 +29,13 @@ class StockMove(models.Model):
 class MrpWorkorder(models.Model):
     _inherit = 'mrp.workorder'
 
-    def button_start(self):
+    def button_start(self, *args, **kwargs):
+        # Enterprise quality steps pass bypass=True to the native start.
+        # The component and predecessor checks still apply to every entry point.
         self._vataga_assert_can_start()
         # Native start fills qty_producing with the entire remaining demand.
         # That is a timer default, not evidence that materials were consumed.
-        return super(MrpWorkorder, self.with_context(_vataga_timer_token=_TIMER_TOKEN)).button_start()
+        return super(MrpWorkorder, self.with_context(_vataga_timer_token=_TIMER_TOKEN)).button_start(*args, **kwargs)
 
     vataga_dispatch_state = fields.Selection(
         selection=[('pending', 'Очікує попередньої операції'), ('waiting', 'Очікує компонентів'),
