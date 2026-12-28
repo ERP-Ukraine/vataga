@@ -42,6 +42,24 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         assert.deepEqual(instance.qualityMatrixChecks, [], "ordinary card has no added matrix actions");
     });
 
+    QUnit.test("final matrix uses existing QC, independently of personal registration", async (assert) => {
+        const { instance, production, calls } = card();
+        production.data.quality_shop_floor_registration_required = true;
+        const final = { resId: 76, data: { production_id: [31], measurement_matrix_required: true, x_control_stage: "final" } };
+        const other = { resId: 77, data: { ...final.data, workorder_id: [18] } };
+        const foreign = { resId: 78, data: { ...final.data, production_id: [32] } };
+        production.data.check_ids = { records: [final, other, foreign] };
+        instance.resModel = "mrp.workorder";
+        instance.record.is_last_unfinished_wo = true;
+        assert.deepEqual(instance.qualityMatrixChecks.map((c) => c.resId), [71, 72, 76]);
+        instance.record.is_last_unfinished_wo = false;
+        assert.deepEqual(instance.qualityMatrixChecks.map((c) => c.resId), [71, 72]);
+        instance.props.record.data.check_ids.records.push(final);
+        await instance.openQualityMatrix(76);
+        assert.deepEqual(calls[0], ["quality.check", "action_open_shop_floor_matrix", [[76]]]);
+        assert.strictEqual(calls[1][1].res_id, 76);
+    });
+
     QUnit.test("open the selected existing QC in a modal and reload its parent on close", async (assert) => {
         const { instance, calls } = card();
         await instance.openQualityMatrix(72);

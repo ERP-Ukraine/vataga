@@ -8,12 +8,14 @@ class QualityCheck(models.Model):
 
     quality_shop_floor_label = fields.Char(compute='_compute_shop_floor_label', compute_sudo=True, string='Призначення перевірки')
 
-    @api.depends('name', 'point_id.name', 'quality_recheck_of_id', 'quality_c_repair_id.name', 'quality_c_repair_id.move_ids')
+    @api.depends('x_control_stage', 'name', 'point_id.name', 'quality_recheck_of_id', 'quality_c_repair_id.name', 'quality_c_repair_id.move_ids')
     def _compute_shop_floor_label(self):
         for check in self:
             repair = check.quality_c_repair_id
             purpose = (_('Повторний контроль після ремонту') if repair.move_ids else _('Повторний контроль після доопрацювання')) if repair else (
                 _('Повторний контроль') if check.quality_recheck_of_id else _('Первинний контроль'))
+            if check.x_control_stage == 'final':
+                purpose = _('Повторний фінальний контроль') if check.quality_recheck_of_id else _('Фінальний контроль')
             check.quality_shop_floor_label = '%s · %s%s' % (purpose, check.name or check.id,
                 (' · ' + repair.name) if repair else (' · ' + check.point_id.name) if check.point_id.name else '')
 
@@ -21,7 +23,7 @@ class QualityCheck(models.Model):
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
-        if not self.production_id or self.x_control_stage != 'in_process' or not self.measurement_matrix_required:
+        if not self.production_id or self.x_control_stage not in ('in_process', 'final') or not self.measurement_matrix_required:
             raise UserError(_('Показники з цеху доступні для матричної перевірки виробництва.'))
         self.production_id.check_access_rights('read')
         self.production_id.check_access_rule('read')

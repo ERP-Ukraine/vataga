@@ -62,7 +62,7 @@ patch(MrpDisplayAction.prototype, {
             "mrp.production": [...fields["mrp.production"], "priority", "quality_shop_floor_registration_required",
                 "quality_has_production_defect", "quality_shop_floor_can_print_labels", "quality_native_operations",
                 "quality_native_can_scrap", "quality_native_can_unbuild", "quality_native_can_repair"],
-            "quality.check": [...fields["quality.check"], "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage", "quality_shop_floor_label"],
+            "quality.check": [...new Set([...fields["quality.check"], "workorder_id"]), "quality_quarantine_deferred", "measurement_matrix_required", "x_control_stage", "quality_shop_floor_label"],
         };
     },
 });
@@ -114,8 +114,18 @@ patch(MrpDisplayRecord.prototype, {
 
     get qualityMatrixChecks() {
         const checks = this.props.record.data.check_ids?.records || [];
-        return checks.filter(({ data }) => data.measurement_matrix_required
-            && data.x_control_stage === "in_process"
+        // Operation-bound checks belong to their own card. A final check
+        // without an operation belongs to the MO, also visible on its last WO.
+        const candidates = new Map(checks.map((check) => [check.resId, check]));
+        if (this.resModel === "mrp.workorder" && this.record.is_last_unfinished_wo) {
+            for (const check of this.props.production.data.check_ids?.records || []) {
+                if (check.data.x_control_stage === "final" && !check.data.workorder_id) {
+                    candidates.set(check.resId, check);
+                }
+            }
+        }
+        return [...candidates.values()].filter(({ data }) => data.measurement_matrix_required
+            && ["in_process", "final"].includes(data.x_control_stage)
             && data.production_id?.[0] === this.props.production.resId);
     },
 
@@ -160,10 +170,12 @@ patch(MrpDisplayRecord.prototype, {
     },
 
     async openQualityMatrix(checkId) {
-        if (!this.qualityMatrixChecks.some((check) => check.resId === checkId)) {
+        const selected = this.qualityMatrixChecks.find((check) => check.resId === checkId);
+        if (!selected) {
             return;
         }
-        if (this.props.production.data.quality_shop_floor_registration_required) {
+        if (selected.data.x_control_stage === "in_process"
+            && this.props.production.data.quality_shop_floor_registration_required) {
             // reload can replace the MO before Owl updates this card's props.
             // Continue with the confirmed record instead of requesting a second personal entry.
             return this.registerQualityProduction((current) => this._openRegisteredMatrix(checkId, current));

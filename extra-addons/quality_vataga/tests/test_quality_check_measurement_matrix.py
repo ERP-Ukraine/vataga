@@ -3294,6 +3294,10 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         )
         self.assertEqual(final.x_control_stage, 'final')
         self.assertTrue(final.measurement_matrix_required)
+        action = final.action_open_shop_floor_matrix()
+        self.assertEqual(action['res_id'], final.id)
+        self.assertEqual(action['views'], [(self.env.ref('quality_vataga.quality_check_shop_floor_matrix_form').id, 'form')])
+        self.assertTrue(final.get_measurement_matrix_data()['manual_samples'])
         final.do_fail()
         self.assertEqual(final.quality_state, 'fail')
         with self.assertRaisesRegex(UserError, "фінального контролю"), self.cr.savepoint():
