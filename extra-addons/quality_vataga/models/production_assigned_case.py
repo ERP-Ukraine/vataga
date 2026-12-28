@@ -167,7 +167,18 @@ class AssignedCaseAlert(models.Model):
                 released[source.id] += line.product_uom_id._compute_quantity(
                     line.quantity, self.env.ref('uom.product_uom_unit'), round=False)
         try:
-            scopes = residual_scope(disposition.snapshot, sources, released, root.product_id.tracking)
+            repair = root.quality_c_repair_id
+            # _assignment_sources verifies the posted repair self-move. The
+            # exact physical quarantine balance is checked below before use.
+            single_repair = bool(
+                repair.quality_native_alert_id and not repair.quality_c_unit_id
+                and repair.quality_native_alert_id.production_case_mo_id == root.production_id
+                and not root.production_id.quality_unit_identity_enabled
+                and not root.quality_assignment_unit_ids and not lines.quality_unit_ids
+                and repair.product_qty == 1 and not releases.filtered(lambda move: move.state == 'done')
+            )
+            scopes = residual_scope(disposition.snapshot, sources, released, root.product_id.tracking,
+                                    single_repair=single_repair)
         except (ValueError, KeyError, TypeError) as error:
             raise UserError(_('Залишок окремого контролю не має повного фізичного доказу: %s', str(error))) from error
         check_residual_stock(self.env, scopes, lock=lock)

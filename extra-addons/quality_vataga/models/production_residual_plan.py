@@ -2,13 +2,29 @@
 import math
 
 
-def residual_scope(snapshot, current_sources, released, tracking):
+def residual_scope(snapshot, current_sources, released, tracking, *, single_repair=False):
     """Return exact whole-piece source scopes, or reject the entire decision.
 
     released maps source line IDs to quantities reconstructed from done release
     lines. There is deliberately no sample-number or requested-quantity input.
     """
-    if isinstance(snapshot, dict) and 'unit_sources' in snapshot:
+    # Native repair without labels freezes an empty unit list even in lot
+    # mode. Only the caller that verified a completed one-piece repair can
+    # select this path. Never infer it from a missing or damaged ID list.
+    if single_repair:
+        if (not isinstance(snapshot, dict) or snapshot.get('unit_sources') != []
+                or tracking not in ('none', 'lot') or released
+                or len(snapshot.get('sources', [])) != 1 or len(current_sources) != 1
+                or snapshot['sources'][0].get('quantity') != 1
+                or snapshot['plan'].get('produced') != 1 or snapshot['plan'].get('bad') != 1
+                or len(snapshot['plan'].get('lots', [])) != 1
+                or 'unit_allocations' in snapshot['plan']
+                or any('bad_unit_ids' in lot or 'good_unit_ids' in lot for lot in snapshot['plan']['lots'])
+                or any(row.get('held_unit_ids') or row.get('unit_stock_proven')
+                       for row in snapshot['sources'] + current_sources)
+                or any(sample.get('unit_id') for check in snapshot['checks'] for sample in check['samples'])):
+            raise ValueError('invalid_unit_identity')
+    elif isinstance(snapshot, dict) and 'unit_sources' in snapshot:
         return identified_residual_scope(snapshot, current_sources, released, tracking)
 
     def whole(value):
@@ -53,7 +69,7 @@ def residual_scope(snapshot, current_sources, released, tracking):
                        and all(isinstance(key, int) and not isinstance(key, bool) and key > 0 for key in bad_ids))
         if bad_ids and not unit_proven:
             raise ValueError('unproven_unit_stock')
-        if lot_id in seen or not (actual.get('exclusive') or unit_proven) or source.get('package_id') or source.get('owner_id'):
+        if lot_id in seen or not (actual.get('exclusive') or unit_proven or single_repair) or source.get('package_id') or source.get('owner_id'):
             raise ValueError('ambiguous_identity')
         if tracking != 'none' and not lot_id:
             raise ValueError('ambiguous_identity')

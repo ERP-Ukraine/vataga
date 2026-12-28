@@ -187,6 +187,29 @@ class TestProductionResidualPlan(unittest.TestCase):
                 'samples': [{'id': identifier * 100 + index, 'result': result, 'complete': True}
                             for index, result in enumerate(results)]}
 
+    def test_native_repair_lot_fail_requires_explicit_single_piece_context(self):
+        lines = [dict(self.sources[0], quantity=1, exclusive=False, held_unit_ids=[], unit_stock_proven=False)]
+        check = self._check(30, 40, 3, ['fail'])
+        check['samples'][0]['unit_id'] = False
+        plan = plan_production_release(lines, [check], [40], 'lot')
+        frozen = json.loads(json.dumps(dict(sources=lines, checks=[check], plan=plan, unit_sources=[])))
+        before = copy.deepcopy(frozen)
+        with self.assertRaises(ValueError):
+            residual_scope(frozen, lines, {}, 'lot')
+        scopes = residual_scope(frozen, lines, {}, 'lot', single_repair=True)
+        self.assertEqual([(s['id'], s['quantity']) for s in scopes], [(10, 1)])
+        self.assertFalse(scopes[0].get('unit_stock_proven'))
+        self.assertEqual(frozen, before)
+        for altered, actual, released in (
+                (dict(frozen, unit_sources=[{}]), lines, {}),
+                (dict(frozen, plan=dict(plan, unit_allocations={})), lines, {}),
+                (frozen, [dict(lines[0], lot_id=77)], {}),
+                (frozen, [dict(lines[0], held_unit_ids=[191])], {}),
+                (frozen, [dict(lines[0], quantity=2)], {}),
+                (frozen, lines, {10: 1})):
+            with self.assertRaises(ValueError):
+                residual_scope(altered, actual, released, 'lot', single_repair=True)
+
     def test_real_b_json_snapshot_releases_three_and_scopes_two(self):
         self.sources[0]['partial_representable'] = True
         check = self._check(30, 40, 3, ['pass'] * 3 + ['fail'] * 2)
