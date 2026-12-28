@@ -257,16 +257,19 @@ class MrpProduction(models.Model):
                     else 'pending'
                 )
             else:
-                unit = self.env.ref('uom.product_uom_unit')
-                uom = production.product_uom_id
-                quantities = {}
-                if uom.category_id == unit.category_id:
-                    quantities[production.lot_producing_id.id] = uom._compute_quantity(
-                        production.qty_producing, unit, round=False,
-                    )
                 production.quality_quarantine_status = (
-                    'pass' if production._quality_covered(checks, points, quantities) else 'pending'
+                    'pass' if production._quality_current_output_covered(checks, points) else 'pending'
                 )
+
+    def _quality_current_output_covered(self, checks, points):
+        self.ensure_one()
+        unit = self.env.ref('uom.product_uom_unit')
+        quantities = {}
+        if self.product_uom_id.category_id == unit.category_id:
+            quantities[self.lot_producing_id.id] = self.product_uom_id._compute_quantity(
+                self.qty_producing, unit, round=False,
+            )
+        return self._quality_covered(checks, points, quantities)
 
     def action_open_quarantine_checks(self):
         self.ensure_one()
@@ -285,7 +288,7 @@ class MrpProduction(models.Model):
 
     def _post_inventory(self, cancel_backorder=False):
         held = []
-        for production in self.filtered('picking_type_id.quality_quarantine_location_id'):
+        for production in self:
             production = production.sudo()
             # A work-order check marked failed has already satisfied Odoo's
             # completion guard. Final samples are manual, so they cannot use
@@ -297,8 +300,17 @@ class MrpProduction(models.Model):
                 lambda check: check.quality_state != 'pass' or not check.can_pass_measurement_check
             ):
                 raise UserError(_('Випуск заблоковано. Перевірте результати фінального контролю перед проведенням.'))
-            points = production._quality_required_points(production._quality_matrix_checks())
+            checks = production._quality_matrix_checks()
+            points = production._quality_required_points(checks)
             if not points:
+                continue
+            if not production.picking_type_id.quality_quarantine_location_id:
+                # There is no protected destination on this route. Use the
+                # same per-lot coverage as the quarantine status, without
+                # creating locations, moves or partial-release decisions.
+                if not production._quality_current_output_covered(checks, points):
+                    raise UserError(_('Випуск заблоковано. Карантин не налаштовано. Для цієї партії потрібен '
+                                      'успішний контроль усієї кількості. Перевірте результати ВТК.'))
                 continue
             quarantine = production._quality_quarantine_location()
             unit = self.env.ref('uom.product_uom_unit')

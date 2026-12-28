@@ -3244,6 +3244,27 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         production.write({'lot_producing_id': lot.id, 'qty_producing': 5})
         return production, check, quarantine, warehouse.lot_stock_id
 
+    def test_no_quarantine_blocks_pending_and_failed_but_not_passing_matrix(self):
+        for result in ('pending', 'fail', 'pass'):
+            with self.subTest(result=result):
+                production, check, _, stock = self._create_quarantine_order()
+                production.picking_type_id.with_context(
+                    **{QUARANTINE_CONTEXT: QUARANTINE_OPERATION}
+                ).write({'quality_quarantine_location_id': False})
+                if result == 'pass':
+                    production.workorder_ids.button_start(bypass=True)
+                    production.set_qty_producing()
+                    self._pass_quarantine_check(check)
+                    production._post_inventory()
+                    self.assertEqual(production.move_finished_ids.location_dest_id, stock)
+                    self.assertEqual(production.move_finished_ids.state, 'done')
+                    continue
+                if result == 'fail':
+                    check.do_fail()
+                with self.assertRaisesRegex(UserError, "Карантин не налаштовано"), self.cr.savepoint():
+                    production._post_inventory()
+                self.assertFalse(production.move_finished_ids.filtered(lambda move: move.state == 'done'))
+
     def test_final_matrix_fail_blocks_inventory_before_stock_posting(self):
         production, _, quarantine, stock = self._create_quarantine_order(controlled=False)
         point = self._create_visual_only_point('Обов’язковий фінальний контроль')
