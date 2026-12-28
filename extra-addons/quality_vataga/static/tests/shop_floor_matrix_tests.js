@@ -96,6 +96,31 @@ QUnit.module("quality_vataga Shop Floor matrix entry", () => {
         assert.strictEqual(calls.length, 4);
     });
 
+    QUnit.test("registration opens the QC once when reload replaces the MO before the OWL props", async (assert) => {
+        const { instance, calls, production } = card();
+        production.data.quality_shop_floor_registration_required = true;
+        instance.resModel = "mrp.workorder";
+        instance.props.sessionOwner = { id: 8 };
+        instance.props.record.data.vataga_employee_progress = { rows: [], total: 0 };
+        await instance.openQualityMatrix(71);
+        const [, Dialog, props, options] = calls[0];
+        assert.strictEqual(Dialog, QualityOutputRegistrationDialog);
+        assert.strictEqual(props.employee.id, 8);
+        options.onClose();
+        const fresh = {
+            ...production,
+            data: { ...production.data, quality_shop_floor_registration_required: false,
+                qty_producing: 2, lot_producing_id: [81, "QA-R3"] },
+        };
+        instance.env.model.root.records = [fresh];
+        await props.onRegistered();
+        assert.strictEqual(calls.filter(([kind]) => kind === "dialog").length, 1, "no stale personal input");
+        assert.deepEqual(calls[1], ["quality.check", "action_open_shop_floor_matrix", [[71]]]);
+        assert.strictEqual(instance.props.production, production, "old card still awaiting the OWL render");
+        await calls[2][2].onClose();
+        assert.deepEqual(calls[3], ["reload", 31]);
+    });
+
     QUnit.test("explicit quantity/lot registration uses the same dialog but never queues validation", async (assert) => {
         const { instance, calls, production } = card();
         instance.registerQualityProduction();

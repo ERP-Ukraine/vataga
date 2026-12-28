@@ -164,12 +164,17 @@ patch(MrpDisplayRecord.prototype, {
             return;
         }
         if (this.props.production.data.quality_shop_floor_registration_required) {
-            return this.registerQualityProduction(() => this.openQualityMatrix(checkId));
+            // reload can replace the MO before Owl updates this card's props.
+            // Continue with the confirmed record instead of requesting a second personal entry.
+            return this.registerQualityProduction((current) => this._openRegisteredMatrix(checkId, current));
         }
+        return this._openRegisteredMatrix(checkId, this.props.production);
+    },
+
+    async _openRegisteredMatrix(checkId, production) {
         if (this.qualityMatrixOpening) {
             return this.qualityMatrixOpening;
         }
-        const production = this.props.production;
         this.qualityMatrixOpening = (async () => {
             const action = await this.model.orm.call("quality.check", "action_open_shop_floor_matrix", [[checkId]]);
             return this.env.services.action.doAction(action, {
