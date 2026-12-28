@@ -4,6 +4,7 @@ from odoo import _, fields
 from odoo.exceptions import UserError
 
 from .amount_validator import AmountValidator
+from .attempt_diagnostics import capture_apply
 from .product_matcher import ProductMatcher
 from .supplier_code import SupplierArticleNormalizer, TechnicalCodeNormalizer
 
@@ -1169,14 +1170,18 @@ class _JobApplyContext:
                 and child.merge_target_line_id == line
             ).sorted('sequence')
             source_lines = line | merged_lines
+            stage = 'candidate_validation'
             try:
                 self._validate_full_bill_create_candidate(line)
+                stage = 'tax_basis'
                 final_tax_rate = self._get_full_bill_plan_tax_rate(line, merged_lines)
                 final_price_tax_mode = self._get_full_bill_plan_price_tax_mode(line, merged_lines)
+                stage = 'plan_values'
                 quantity, price_unit, amount_untaxed = self._get_full_bill_plan_values(
                     line,
                     merged_lines,
                 )
+                stage = 'uom_conversion'
                 quantity, price_unit = self._convert_full_document_plan_values(
                     line,
                     line.matched_product_id,
@@ -1184,6 +1189,7 @@ class _JobApplyContext:
                     price_unit,
                     amount_untaxed,
                 )
+                stage = 'tax_selection'
                 tax_ids, _tax_warning = self._get_line_taxes(
                     line,
                     move,
@@ -1212,9 +1218,11 @@ class _JobApplyContext:
                         line.matched_product_id,
                     ),
                 })
+                capture_apply(line, 'ready', 'pass', tax_ids=tax_ids.ids)
                 applied_source_line_ids.update(source_lines.ids)
             except UserError as error:
                 reason = self._get_error_message(error)
+                capture_apply(line, stage, 'rejected', reason=reason)
                 for source_line in source_lines:
                     skipped_reasons[source_line.id] = reason
 

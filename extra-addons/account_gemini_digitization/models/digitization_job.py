@@ -1,8 +1,14 @@
 import json
 import logging
+import html
+
+from markupsafe import Markup
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+
+from ..services.gemini_client import DiagnosticState
+from ..services.attempt_diagnostics import capture_rows, render_report
 
 from ..services import (
     DigitizationApplyService,
@@ -221,41 +227,54 @@ class AccountGeminiDigitizationJob(models.Model):
 
         client = GeminiClient(self.env)
         try:
-            self.write({
-                'state': 'processing',
-                'error_message': False,
-                'matching_message': False,
-            })
-            response = client.recognize(self)
-            self.write({
-                'raw_request_json': client.last_request_payload,
-            })
-            ResponseParser(self.env).apply_to_job(
-                self,
-                response,
-                raw_response=client.last_raw_response,
-            )
-            self._run_product_matching()
+            with self.env.cr.savepoint():
+                self.write({
+                    'state': 'processing',
+                    'error_message': False,
+                    'matching_message': False,
+                })
+                response = client.recognize(self)
+                self.write({
+                    'raw_request_json': client.sanitize_diagnostics(client.last_request_payload),
+                })
+                client.diagnostic['gemini_line_count'] = (
+                    len(response['lines']) if isinstance(response, dict)
+                    and isinstance(response.get('lines'), list) else None
+                )
+                client.diagnostic_stage = 'response_parse'
+                client.diagnostic['stage'] = 'parse'
+                ResponseParser(self.env).apply_to_job(
+                    self,
+                    response,
+                    raw_response=client.sanitize_diagnostics(client.last_raw_response),
+                )
+                capture_rows(self)
+                client.diagnostic_stage = 'matching'
+                client.diagnostic['stage'] = 'matching'
+                self._run_product_matching()
         except UserError as error:
             self._save_processing_error(error, client)
-            raise
+            raise UserError(self.error_message) from None
         except Exception as error:
-            _logger.exception('Unexpected Gemini digitization processing error.')
-            user_error = UserError(_('Помилка обробки Gemini: %s') % error)
-            self._save_processing_error(user_error, client)
-            raise user_error
+            _logger.error('Unexpected Gemini digitization processing error for job %s.', self.id)
+            self._save_processing_error(error, client)
+            raise UserError(self.error_message) from None
 
         return True
 
     def run_automatic_pipeline(self):
         self.ensure_one()
         self._check_linked_document_access('write')
+        diagnostic = DiagnosticState(stage='prepare', attempted_at=fields.Datetime.now())
+        self = self.with_context(gemini_diagnostic=diagnostic)
         try:
-            self.action_process()
+            with self.env.cr.savepoint():
+                self.action_process()
         except Exception as error:
-            _logger.exception('Gemini automatic digitization pipeline failed.')
+            _logger.error('Gemini automatic digitization failed for job %s.', self.id)
             message = _('Не вдалося завершити оцифрування. Дані до документа не застосовано.')
-            self._post_automatic_pipeline_message(message)
+            self._post_failure_diagnostic(diagnostic)
+            self._persist_attempt_diagnostic(diagnostic, 'error')
             return {
                 'status': 'error',
                 'message': message,
@@ -266,6 +285,7 @@ class AccountGeminiDigitizationJob(models.Model):
         if self.state != 'review':
             message = self._get_automatic_manual_review_message()
             self._post_automatic_pipeline_message(message)
+            self._persist_attempt_diagnostic(diagnostic, 'manual_review')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -278,6 +298,7 @@ class AccountGeminiDigitizationJob(models.Model):
             self._set_automatic_review_message(blocker)
             message = self._get_automatic_manual_review_message(blocker)
             self._post_automatic_pipeline_message(message)
+            self._persist_attempt_diagnostic(diagnostic, 'manual_review')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -285,27 +306,18 @@ class AccountGeminiDigitizationJob(models.Model):
                 'sticky': False,
             }
 
+        diagnostic['stage'] = 'apply'
         try:
-            apply_service = DigitizationApplyService(self.env, self)
-            if self.mode not in ('full_bill', 'full_purchase'):
-                apply_service.validate_for_automatic_apply()
-            apply_result = apply_service.apply()
-        except UserError as error:
-            details = self._get_error_message(error)
-            self._set_automatic_review_message(details)
-            message = self._get_automatic_manual_review_message(details)
-            self._post_automatic_pipeline_message(message)
-            return {
-                'status': 'manual_review',
-                'message': message,
-                'notification_type': 'warning',
-                'sticky': False,
-            }
-        except Exception as error:
-            _logger.exception('Gemini automatic apply failed.')
-            self._set_automatic_review_message(str(error))
-            message = self._get_automatic_manual_review_message()
-            self._post_automatic_pipeline_message(message)
+            with self.env.cr.savepoint():
+                apply_service = DigitizationApplyService(self.env, self)
+                if self.mode not in ('full_bill', 'full_purchase'):
+                    apply_service.validate_for_automatic_apply()
+                apply_result = apply_service.apply()
+        except Exception:
+            message = _('Не вдалося безпечно застосувати результат. Зміни скасовано.')
+            self._set_automatic_review_message(message)
+            self._post_failure_diagnostic(diagnostic)
+            self._persist_attempt_diagnostic(diagnostic, 'error')
             return {
                 'status': 'manual_review',
                 'message': message,
@@ -327,12 +339,29 @@ class AccountGeminiDigitizationJob(models.Model):
         if isinstance(apply_result, dict):
             notification_type = apply_result.get('gemini_notification_type', notification_type)
             status = apply_result.get('gemini_status', status)
+        self._persist_attempt_diagnostic(diagnostic, status)
         return {
             'status': status,
             'message': message,
             'notification_type': notification_type,
             'sticky': False,
         }
+
+    def _persist_attempt_diagnostic(self, diagnostic, outcome):
+        document = self._get_automatic_pipeline_chatter_document()
+        if not document:
+            return
+        # Source access was checked before processing. Only the protected field
+        # is written with sudo; source document/company read rules still apply.
+        if outcome == 'applied':
+            document.sudo().write({'gemini_last_diagnostic': False})
+            return
+        key = self.env['ir.config_parameter'].sudo().get_param(
+            'account_gemini_digitization.gemini_api_key')
+        document.sudo().write({'gemini_last_diagnostic': render_report(
+            diagnostic, outcome, self.res_id or document.id,
+            self.attachment_id.id, secrets=[key],
+        )})
 
     def action_run_matching(self):
         self.ensure_one()
@@ -379,6 +408,8 @@ class AccountGeminiDigitizationJob(models.Model):
             ProductMatcher(self.env).match_job(self)
             self._update_matching_message_after_matching()
         except Exception as error:
+            if self.env.context.get('gemini_diagnostic') is not None:
+                raise
             _logger.exception('Gemini digitization product matching failed.')
             warning = _('Product matching warning: %s') % error
             self.write({
@@ -564,7 +595,7 @@ class AccountGeminiDigitizationJob(models.Model):
             return _('Оцифрування завершено. Рядки замовлення на закупівлю створено.')
         return _('Оцифрування завершено. Дані з документа автоматично застосовано.')
 
-    def _post_automatic_pipeline_message(self, message):
+    def _post_automatic_pipeline_message(self, message, post_to_chatter=False):
         self.ensure_one()
         _logger.info(
             'Gemini OCR result for %s/%s: %s',
@@ -572,7 +603,26 @@ class AccountGeminiDigitizationJob(models.Model):
             self.res_id,
             message,
         )
-        return False
+        if not post_to_chatter:
+            return False
+
+        document = self._get_automatic_pipeline_chatter_document()
+        if not document:
+            return False
+        try:
+            with self.env.cr.savepoint():
+                document.message_post(
+                    body=self._format_automatic_chatter_body(message),
+                    subtype_xmlid='mail.mt_note',
+                )
+        except Exception:
+            _logger.exception(
+                'Could not post Gemini OCR result to chatter for %s/%s.',
+                self.res_model,
+                self.res_id,
+            )
+            return False
+        return True
 
     def _unlink_temporary_job(self):
         jobs = self.sudo().exists()
@@ -611,20 +661,16 @@ class AccountGeminiDigitizationJob(models.Model):
 
     def _save_processing_error(self, error, client):
         self.ensure_one()
-        error_message = self._get_error_message(error)
+        # Do not expose arbitrary exception text through the manual job form either.
         values = {
             'state': 'error',
-            'error_message': error_message,
+            'error_message': _('Не вдалося обробити документ Gemini. Перевірте налаштування та формат відповіді.'),
         }
-        if getattr(client, 'last_request_payload', None):
-            values['raw_request_json'] = client.last_request_payload
-        if getattr(client, 'last_raw_response', None) is not None:
-            values['raw_response_json'] = client.last_raw_response
-        elif getattr(client, 'last_raw_text', None):
-            values['raw_response_json'] = {'text': client.last_raw_text}
+        if client.last_request_payload is not None:
+            values['raw_request_json'] = client.sanitize_diagnostics(client.last_request_payload)
+        if client.last_raw_response is not None:
+            values['raw_response_json'] = client.sanitize_diagnostics(client.last_raw_response)
         self.write(values)
-        # Keep the diagnostic state visible even though the button raises UserError.
-        self.env.cr.commit()
 
     def _get_error_message(self, error):
         if getattr(error, 'args', None):
@@ -757,3 +803,75 @@ class AccountGeminiDigitizationJob(models.Model):
             )
         except Exception:
             return str(value)
+
+
+    def _post_failure_diagnostic(self, diagnostic):
+        # Deliberately allowlist locally generated descriptions and numeric metadata.
+        # Exception strings and API messages can contain keys, URLs and document data.
+        descriptions = {
+            'prepare': _('Підготовка документа: перевірте вкладення та налаштування Gemini.'),
+            'request': _('Запит Gemini API не завершено: перевірте з’єднання та час очікування.'),
+            'receive': _('Gemini API повернув помилку або непридатну відповідь.'),
+            'parse': _('Відповідь Gemini не пройшла розбір або перевірку структури.'),
+            'matching': _('Не вдалося завершити зіставлення товарів; зміни скасовано.'),
+            'apply': _('Не вдалося застосувати результат до документа; зміни скасовано.'),
+        }
+        http_descriptions = {
+            400: _('Некоректний запит Gemini API.'),
+            401: _('Gemini API відхилив автентифікацію.'),
+            402: _('Gemini API вимагає оплати.'),
+            403: _('Gemini API відмовив у доступі.'),
+            404: _('Не знайдено ресурс або модель Gemini API.'),
+            429: _('Перевищено квоту або частоту запитів Gemini API.'),
+            500: _('Внутрішня помилка Gemini API.'),
+        }
+        stage = diagnostic.get('stage', 'prepare')
+        message = 'Gemini OCR — %s UTC\n%s' % (
+            diagnostic['attempted_at'], descriptions.get(stage, descriptions['prepare']),
+        )
+        status = diagnostic.get('http_status')
+        if type(status) is int and 100 <= status <= 599:
+            message += '\nHTTP %s: %s' % (
+                status, http_descriptions.get(status, _('Відповідь сервера Gemini API.')),
+            )
+        reasons = {
+            'missing_api_key': _('Не налаштовано API-ключ.'),
+            'missing_attachment': _('Не знайдено вкладення.'),
+            'unsupported_mimetype': _('Непідтримуваний формат вкладення.'),
+            'empty_attachment': _('Вкладення порожнє або недоступне.'),
+            'attachment_decode_error': _('Не вдалося декодувати вкладення.'),
+            'timeout': _('Вичерпано час очікування API.'),
+            'connection_error': _('Помилка з’єднання з API.'),
+            'response_is_not_json': _('API повернув порожню відповідь або відповідь не у форматі JSON.'),
+            'no_candidates': _('У відповіді немає candidates.'),
+            'no_text_parts': _('У відповіді немає тексту для розпізнавання.'),
+            'invalid_json': _('Розпізнаний текст містить невалідний JSON.'),
+            'invalid_json_root': _('Кореневий елемент JSON має бути об’єктом.'),
+        }
+        reason = reasons.get(diagnostic.get('reason'))
+        if reason:
+            message += '\n%s' % reason
+        code = diagnostic.get('api_code')
+        if type(code) is int and 100 <= code <= 599:
+            message += '\nGemini API code: %s' % code
+        message += '\n%s: %s' % (_('Документ ID'), self.res_id or self.move_id.id)
+        if self.attachment_id:
+            message += '\n%s: %s' % (_('Вкладення ID'), self.attachment_id.id)
+        return self._post_automatic_pipeline_message(message, post_to_chatter=True)
+
+
+
+    def _get_automatic_pipeline_chatter_document(self):
+        self.ensure_one()
+        document = self.move_id or self.purchase_order_id
+        if document:
+            return document.exists()
+        if self.res_model in ('account.move', 'purchase.order') and self.res_id:
+            return self.env[self.res_model].browse(self.res_id).exists()
+        return False
+
+
+
+    def _format_automatic_chatter_body(self, message):
+        lines = html.escape(str(message or '')).splitlines()
+        return Markup('<br/>'.join(lines))

@@ -5,6 +5,7 @@ import re
 from odoo import _
 
 from .supplier_code import SupplierArticleNormalizer, TechnicalCodeNormalizer
+from .attempt_diagnostics import capture_match, capture_search
 
 
 _logger = logging.getLogger(__name__)
@@ -257,6 +258,7 @@ class ProductMatcher:
         for line in job.line_ids:
             try:
                 products = self._find_full_bill_products(line, partner)
+                capture_search(line, products)
                 name_token_frequencies = self._product_name_token_frequencies(products)
                 candidates = [
                     self._score_product(
@@ -1034,6 +1036,7 @@ class ProductMatcher:
                 'Не знайдено відповідний товарний рядок документа.'
             )
         line.write(values)
+        capture_match(line, candidates)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
             self._log_name_model_match(line, candidates, values['match_status'])
@@ -1176,7 +1179,82 @@ class ProductMatcher:
 
         for history_line in self._find_historical_move_lines(line, partner):
             self._append_unique(products, getattr(history_line, 'product_id', False))
+        for product in self._find_vendor_characteristic_products(line, partner):
+            self._append_unique(products, product)
         return products
+
+    def _find_vendor_characteristic_products(self, line, partner):
+        if not partner:
+            return []
+        text = ' '.join(self._line_plain_names(line)).lower()
+        ratings = self._identity_measurements(text)
+        if not ratings:
+            return []
+        # Database ilike must use original Unicode words. The fuzzy scoring
+        # normalizer transliterates lookalikes; its tokens are not SQL aliases.
+        words = list(dict.fromkeys(re.findall(r'[^\W\d_]{4,}', text, flags=re.U)))
+        anchors = [word for word in words if not self._identity_colors(word)][:8]
+        numbers = sorted({value for values in ratings.values() for value in values})
+        products = []
+        vendor = self._commercial_partner(partner)
+        for word in anchors:
+            for number in numbers[:3]:
+                domain = [
+                    ('active', '=', True), ('purchase_ok', '=', True),
+                    ('seller_ids.partner_id', '=', vendor.id),
+                    '|', '|',
+                    ('name', 'ilike', word),
+                    ('name', 'ilike', word.capitalize()),
+                    ('name', 'ilike', word.upper()),
+                    ('name', 'ilike', '%g' % number),
+                ]
+                # Do not truncate this narrow vendor/type/rating family: all
+                # siblings must participate in the confidence-gap decision.
+                for product in self.env['product.product'].search(domain):
+                    self._append_unique(products, product)
+        return products
+
+    def _score_vendor_name_characteristics(self, line, product, partner):
+        if not partner or not self._product_sellers(product, partner):
+            return 0.0
+        line_text = ' '.join(self._line_plain_names(line)).lower()
+        product_text = re.sub(r'\[[^\]]+\]', ' ', ' '.join(self._product_name_model_values(product))).lower()
+        colors = self._identity_colors(line_text)
+        if not colors or colors != self._identity_colors(product_text):
+            return 0.0
+        ratings = self._identity_measurements(line_text)
+        product_ratings = self._identity_measurements(product_text)
+        if not ratings or any(values != product_ratings.get(unit) for unit, values in ratings.items()):
+            return 0.0
+        line_type = self._primary_name_type(line_text)
+        if not line_type or line_type != self._primary_name_type(product_text):
+            return 0.0
+        if self._product_identity_conflicts(line, product) or self._internal_product_penalty(line, product):
+            return 0.0
+        # Independent conjunction: same product type, explicit color, all OCR
+        # physical ratings and a vendor relationship. Text similarity alone
+        # cannot enable this path; equally specified siblings remain ambiguous.
+        return 0.92
+
+    def _primary_name_type(self, text):
+        # Use a product-type noun, not a shared adjective/material or a later
+        # accessory (a terminal with a cover is not a standalone cover).
+        aliases = {
+            'клема': 'terminal', 'terminal': 'terminal',
+            'connector': 'connector', 'конектор': 'connector',
+            'розетка': 'socket', 'socket': 'socket',
+            'корпус': 'housing', 'коробка': 'housing', 'housing': 'housing', 'box': 'housing',
+            'кришка': 'cover', 'cover': 'cover',
+            'кабель': 'cable', 'cable': 'cable',
+            'camera': 'camera', 'адаптер': 'adapter', 'adapter': 'adapter',
+            'модуль': 'module', 'module': 'module', 'плата': 'board', 'board': 'board',
+            'перетворювач': 'converter', 'converter': 'converter',
+            'boost_converter': 'boost_converter', 'buck_converter': 'buck_converter',
+        }
+        for token in self._extract_name_model_tokens(text):
+            if token in aliases:
+                return aliases[token]
+        return False
 
     def _score_move_line(self, line, move_line, partner, name_token_frequencies=False):
         product = move_line.product_id
@@ -1404,6 +1482,12 @@ class ProductMatcher:
                 notes,
             )
 
+        characteristic_score = self._score_vendor_name_characteristics(line, product, partner)
+        if characteristic_score > score:
+            score = characteristic_score
+            method = 'vendor_name_characteristics'
+            notes.append('Vendor, product type, explicit color and physical ratings agree.')
+
         technical_score, technical_method, technical_notes, technical_details = (
             self._score_technical_product_match(line, product, partner)
         )
@@ -1524,6 +1608,14 @@ class ProductMatcher:
                 'internal/modified product terms not present in OCR text -%.2f'
                 % internal_penalty
             )
+
+        # Apply identity conflicts after every scoring source and boost: a
+        # historical alias or saturated name score must not erase a variant.
+        if not authoritative_exact and method != 'supplierinfo_code_separatorless_unique':
+            identity_conflicts = self._product_identity_conflicts(line, product)
+            if identity_conflicts:
+                score = min(score, self.CANDIDATE_THRESHOLD - 0.01)
+                penalties.extend('identity conflict: %s' % reason for reason in identity_conflicts)
 
         if not score:
             method = method or False
@@ -2560,6 +2652,72 @@ class ProductMatcher:
                 penalty += 0.05
         return min(0.15, penalty)
 
+    def _product_identity_conflicts(self, line, product):
+        # Use row-local names, not free-form OCR notes/source column metadata or
+        # historical aliases. Strip display codes before comparing name models.
+        line_values = self._line_plain_names(line)
+        product_values = self._product_name_model_values(product)
+        line_text = ' '.join(re.sub(r'\[[^\]]+\]', ' ', value) for value in line_values).lower()
+        product_text = ' '.join(re.sub(r'\[[^\]]+\]', ' ', value) for value in product_values).lower()
+        conflicts = []
+        line_colors = self._identity_colors(line_text)
+        product_colors = self._identity_colors(product_text)
+        if line_colors and product_colors and line_colors != product_colors:
+            conflicts.append('color %s != %s' % (sorted(line_colors), sorted(product_colors)))
+
+        bundle_pattern = r'\b(?:комплект\w*|набір|набор\w*|bundle|kit|set)\b'
+        if bool(re.search(bundle_pattern, line_text)) != bool(re.search(bundle_pattern, product_text)):
+            conflicts.append('individual product versus bundle')
+
+        line_specs = self._identity_measurements(line_text)
+        product_specs = self._identity_measurements(product_text)
+        for unit in sorted(line_specs.keys() & product_specs.keys()):
+            if line_specs[unit].isdisjoint(product_specs[unit]):
+                conflicts.append('%s values %s != %s' % (
+                    unit, sorted(line_specs[unit]), sorted(product_specs[unit]),
+                ))
+        line_dimensions = set(self._extract_dimension_numbers(line_text))
+        product_dimensions = set(self._extract_dimension_numbers(product_text))
+        if line_dimensions and product_dimensions and line_dimensions != product_dimensions:
+            conflicts.append('different dimensions')
+
+        model_conflict = self._technical_model_conflict_note(
+            self._technical_profile_from_values([line_text]),
+            self._technical_profile_from_values([product_text]),
+        )
+        if model_conflict:
+            conflicts.append(model_conflict)
+        return conflicts
+
+    def _identity_colors(self, text):
+        colors = set()
+        # Keep Unicode intact: _normalize_text transliterates lookalikes and
+        # therefore cannot be used to look up Ukrainian/Russian color words.
+        color_words = {
+            'red': ('red', 'червона', 'червоний', 'червоне', 'червоні', 'красная', 'красный'),
+            'black': ('black', 'чорна', 'чорний', 'чорне', 'чорні', 'черная', 'черный', 'чёрная', 'чёрный'),
+            'white': ('white', 'біла', 'білий', 'біле', 'білі', 'белая', 'белый'),
+            'blue': ('blue', 'синя', 'синій', 'синє', 'сині', 'синяя', 'синий'),
+            'green': ('green', 'зелена', 'зелений', 'зелене', 'зелені', 'зеленая', 'зеленый'),
+            'yellow': ('yellow', 'жовта', 'жовтий', 'жовте', 'жовті', 'желтая', 'желтый'),
+            'grey': ('grey', 'gray', 'сіра', 'сірий', 'сіре', 'сірі', 'серая', 'серый'),
+        }
+        words = set(re.findall(r'[^\W\d_]+', text, flags=re.U))
+        for color, aliases in color_words.items():
+            if words.intersection(aliases):
+                colors.add(color)
+        return colors
+
+    def _identity_measurements(self, text):
+        units = {'а': 'a', 'в': 'v', 'вт': 'w', 'мм': 'mm', 'см': 'cm'}
+        measurements = {}
+        for number, unit in re.findall(
+            r'(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(mm|cm|mah|вт|мм|см|[vawав])\b',
+            text, flags=re.I,
+        ):
+            measurements.setdefault(units.get(unit, unit), set()).add(float(number.replace(',', '.')))
+        return measurements
+
     def _bundle_product_note(self, line, product):
         raw_product_text = ' '.join(
             str(value)
@@ -2889,6 +3047,7 @@ class ProductMatcher:
             visible_candidates,
         )
         line.write(values)
+        capture_match(line, candidates)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
             self._log_name_model_match(line, candidates, values['match_status'])
@@ -2896,9 +3055,9 @@ class ProductMatcher:
             self._log_unmatched_supplier_article(line, candidates)
 
     def _write_full_document_assignment_results(self, line_results):
-        assigned = {}
-        used_product_ids = set()
-
+        # Products are reusable identities, unlike existing bill/PO lines in
+        # partial mode. Never remove another row's winner before checking the
+        # gap: doing so can promote an ambiguous runner-up or lose duplicates.
         ordered_results = sorted(
             line_results.values(),
             key=lambda item: (item['line'].sequence, item['line'].id),
@@ -2907,84 +3066,32 @@ class ProductMatcher:
             candidates = self._sorted_scored_candidates(item['candidates'])
             visible_candidates = self._visible_candidates(candidates)
             locked_candidates = [
-                candidate
-                for candidate in visible_candidates
+                candidate for candidate in visible_candidates
                 if self._is_locked_exact_candidate(candidate)
             ]
-            locked_product_ids = {
-                candidate['product'].id
-                for candidate in locked_candidates
-                if candidate.get('product')
-            }
+            locked_product_ids = {candidate['product'].id for candidate in locked_candidates}
+            winner = False
+            status = False
             if len(locked_product_ids) == 1:
                 winner = locked_candidates[0]
-                assigned[item['line'].id] = {
-                    'winner': winner,
-                    'reason': 'Locked exact article/code match selected before fuzzy assignment.',
-                }
-                used_product_ids.add(winner['product'].id)
+                reason = 'Locked exact article/code match selected.'
             elif locked_candidates:
-                assigned[item['line'].id] = {
-                    'status': 'ambiguous',
-                    'reason': 'Several locked exact article/code candidates were found.',
-                }
-
-        remaining = [
-            item for item in ordered_results if item['line'].id not in assigned
-        ]
-        remaining.sort(
-            key=lambda item: (
-                -(self._sorted_scored_candidates(item['candidates'])[0]['score']
-                  if self._sorted_scored_candidates(item['candidates']) else 0.0),
-                item['line'].sequence,
-                item['line'].id,
-            )
-        )
-        for item in remaining:
-            candidates = self._sorted_scored_candidates(item['candidates'])
-            visible_candidates = self._visible_candidates(candidates)
-            available_visible = [
-                candidate
-                for candidate in visible_candidates
-                if candidate['product'].id not in used_product_ids
-            ]
-            if (
-                available_visible
-                and (
-                    len(available_visible) == 1
-                    and available_visible[0]['score'] >= self.MATCHED_THRESHOLD
-                    or self._can_match_best_gap(available_visible, True)
-                )
-            ):
-                winner = available_visible[0]
-                assigned[item['line'].id] = {
-                    'winner': winner,
-                    'reason': 'Global one-to-one fuzzy assignment selected this product.',
-                }
-                used_product_ids.add(winner['product'].id)
+                status = 'ambiguous'
+                reason = 'Several locked exact article/code candidates were found.'
+            elif self._can_match_best_gap(visible_candidates, True):
+                winner = visible_candidates[0]
+                reason = 'Confident row identity selected against all candidates; repeated products are allowed.'
             elif visible_candidates:
-                assigned[item['line'].id] = {
-                    'status': 'ambiguous',
-                    'reason': (
-                        'No safe one-to-one product assignment was possible; '
-                        'the best product may already be used by another OCR row.'
-                    ),
-                }
+                status = 'ambiguous'
+                reason = 'No confident product identity or sufficient gap across all row candidates.'
             else:
-                assigned[item['line'].id] = {
-                    'status': 'not_found',
-                    'reason': 'No candidate reached the product candidate threshold.',
-                }
-
-        for item in ordered_results:
-            assignment = assigned.get(item['line'].id, {})
+                status = 'not_found'
+                reason = 'No candidate reached the product candidate threshold.'
             self._write_full_assignment_result(
-                item['line'],
-                item['candidates'],
+                item['line'], item['candidates'],
                 diagnostics=item.get('diagnostics'),
-                winner_candidate=assignment.get('winner'),
-                forced_status=assignment.get('status'),
-                assignment_reason=assignment.get('reason'),
+                winner_candidate=winner, forced_status=status,
+                assignment_reason=reason,
             )
 
     def _sorted_scored_candidates(self, candidates):
@@ -3019,6 +3126,7 @@ class ProductMatcher:
         forced_status=False,
         assignment_reason=False,
     ):
+        all_candidates = candidates
         candidates = self._sorted_scored_candidates(candidates)
         visible_candidates = self._visible_candidates(candidates)
         best = candidates[0] if candidates else False
@@ -3069,6 +3177,7 @@ class ProductMatcher:
             visible_candidates,
         )
         line.write(values)
+        capture_match(line, all_candidates, reason=assignment_reason)
         if values['match_status'] in ('ambiguous', 'not_found'):
             self._log_technical_match(line, candidates)
         if values['match_status'] == 'not_found':
@@ -3203,6 +3312,7 @@ class ProductMatcher:
             'match_summary': _('Error: product matching failed.'),
             'match_note': _('Matching error: %s') % error,
         })
+        capture_match(line, [])
 
     def _mark_job_lines_error(self, job, message):
         for line in job.line_ids:

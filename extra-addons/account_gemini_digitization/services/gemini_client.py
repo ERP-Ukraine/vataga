@@ -4,6 +4,8 @@ import json
 import logging
 import re
 
+from .diagnostics import sanitize_diagnostics
+
 import requests
 
 from odoo import _
@@ -11,6 +13,25 @@ from odoo.exceptions import UserError
 
 
 _logger = logging.getLogger(__name__)
+
+
+class DiagnosticState:
+    """Per-attempt, identity-hashable state shared across Odoo savepoint rollbacks."""
+
+    def __init__(self, **values):
+        self._values = values
+
+    def __getitem__(self, key):
+        return self._values[key]
+
+    def __setitem__(self, key, value):
+        self._values[key] = value
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+    def pop(self, key, default=None):
+        return self._values.pop(key, default)
 
 
 class GeminiClient:
@@ -26,9 +47,12 @@ class GeminiClient:
 
     def __init__(self, env):
         self.env = env
+        self.diagnostic = env.context.get('gemini_diagnostic', {})
         self.last_request_payload = None
         self.last_raw_response = None
         self.last_raw_text = None
+        self.diagnostic_stage = 'preflight'
+        self._diagnostic_secrets = []
 
     def get_config(self):
         config = self.env['ir.config_parameter'].sudo()
@@ -52,6 +76,11 @@ class GeminiClient:
 
     def recognize(self, job):
         job.ensure_one()
+        self.diagnostic_stage = 'preflight'
+        # Load secrets before config conversion/attachment validation can fail.
+        key = self.env['ir.config_parameter'].sudo().get_param(
+            'account_gemini_digitization.gemini_api_key')
+        self._diagnostic_secrets = [key, job.attachment_id.datas]
         config = self.get_config()
         endpoint = self._build_endpoint(config)
         self.last_request_payload = self._build_minimal_request_metadata(
@@ -78,10 +107,12 @@ class GeminiClient:
 
         try:
             attachment = self._get_valid_attachment(job)
+            self.diagnostic_stage = 'attachment_decode'
             file_content = self._decode_attachment(attachment)
         except UserError:
             self._save_job_raw_response(job)
             raise
+        self.diagnostic_stage = 'request'
         prompt = self._build_prompt(job, config)
         payload = self._build_request_payload(prompt, attachment.mimetype, file_content)
         self.last_request_payload = self._build_request_metadata(
@@ -97,11 +128,14 @@ class GeminiClient:
 
         final_response = self._post_to_gemini(job, config, endpoint, payload)
         try:
+            self.diagnostic_stage = 'text_extraction'
             self.last_raw_text = self._extract_text(final_response)
+            self.diagnostic['stage'] = 'parse'
             self._augment_last_raw_response({
                 'extracted_text_for_json_parse': self.last_raw_text,
             })
             self._save_job_raw_response(job)
+            self.diagnostic_stage = 'json_parse'
             return self._extract_json(self.last_raw_text)
         except UserError:
             self._save_job_raw_response(job)
@@ -154,6 +188,7 @@ class GeminiClient:
 
     def _build_request_payload(self, prompt, mimetype, file_content):
         encoded_file = base64.b64encode(file_content).decode('ascii')
+        self._diagnostic_secrets.append(encoded_file)
         return {
             'contents': [{
                 'parts': [
@@ -266,6 +301,10 @@ class GeminiClient:
         return final_response
 
     def _execute_request(self, config, endpoint, payload, attempt):
+        self.diagnostic_stage = 'request'
+        self.diagnostic['stage'] = 'request'
+        self.diagnostic.pop('http_status', None)
+        self.diagnostic.pop('api_code', None)
         try:
             response = requests.post(
                 endpoint,
@@ -273,25 +312,31 @@ class GeminiClient:
                 json=payload,
                 timeout=config['timeout'],
             )
-        except requests.Timeout:
+        except requests.Timeout as error:
+            self.diagnostic['reason'] = 'timeout'
             return {
                 'attempt': attempt,
                 'status_code': None,
                 'transport_error': {
                     'type': 'timeout',
-                    'message': _('Час очікування відповіді Gemini API вичерпано.'),
+                    'message': self.sanitize_diagnostics(str(error)) or
+                    _('Час очікування відповіді Gemini API вичерпано.'),
                 },
             }
         except requests.RequestException as error:
+            self.diagnostic['reason'] = 'connection_error'
             return {
                 'attempt': attempt,
                 'status_code': None,
                 'transport_error': {
                     'type': error.__class__.__name__,
-                    'message': str(error),
+                    'message': self.sanitize_diagnostics(str(error)),
                 },
             }
 
+        self.diagnostic_stage = 'http_response'
+        self.diagnostic['stage'] = 'receive'
+        self.diagnostic['http_status'] = response.status_code
         response_capture = {
             'attempt': attempt,
             'status_code': response.status_code,
@@ -303,6 +348,12 @@ class GeminiClient:
             return response_capture
         try:
             response_capture['response_json'] = response.json()
+            data = response_capture['response_json']
+            error = data.get('error') if isinstance(data, dict) else None
+            if isinstance(error, dict):
+                code = error.get('code')
+                if type(code) is int and 100 <= code <= 599:
+                    self.diagnostic['api_code'] = code
         except ValueError:
             response_capture['response_text'] = response.text
         return response_capture
@@ -330,6 +381,7 @@ class GeminiClient:
             'text_part_count': 0,
         }
         if not response_json:
+            self.diagnostic['reason'] = 'response_is_not_json'
             diagnostics['empty_reason'] = 'response_is_not_json'
             diagnostics['status_code'] = response_capture.get('status_code')
             diagnostics['response_text_present'] = bool(response_capture.get('response_text'))
@@ -345,6 +397,7 @@ class GeminiClient:
         diagnostics['prompt_feedback'] = response_json.get('promptFeedback')
         candidates = response_json.get('candidates') or []
         if not candidates:
+            self.diagnostic['reason'] = 'no_candidates'
             diagnostics['empty_reason'] = 'no_candidates'
             self._augment_last_raw_response({
                 'extracted_text_for_json_parse': '',
@@ -371,6 +424,7 @@ class GeminiClient:
 
         text = '\n'.join(text_parts).strip()
         if not text:
+            self.diagnostic['reason'] = 'no_text_parts'
             diagnostics['empty_reason'] = 'no_text_parts'
             self._augment_last_raw_response({
                 'extracted_text_for_json_parse': '',
@@ -392,9 +446,10 @@ class GeminiClient:
         try:
             data = json.loads(json_text)
         except json.JSONDecodeError as error:
+            self.diagnostic['reason'] = 'invalid_json'
             self._augment_last_raw_response({
                 'json_parse_error': {
-                    'message': str(error),
+                    'message': self.sanitize_diagnostics(str(error)),
                     'line': error.lineno,
                     'column': error.colno,
                     'position': error.pos,
@@ -404,6 +459,7 @@ class GeminiClient:
                 'Gemini повернув невалідний JSON. Деталі збережено у вкладці Raw JSON.'
             ))
         if not isinstance(data, dict):
+            self.diagnostic['reason'] = 'invalid_json_root'
             self._augment_last_raw_response({
                 'json_parse_error': 'Parsed JSON root is not an object.',
             })
@@ -684,15 +740,19 @@ Do not create purchase order lines.
             self.last_raw_response = {}
         self.last_raw_response.update(values)
 
+    def sanitize_diagnostics(self, value):
+        return sanitize_diagnostics(value, self._diagnostic_secrets)
+
     def _save_job_raw_request(self, job):
         if self.last_request_payload is not None:
-            job.write({'raw_request_json': self.last_request_payload})
+            job.write({'raw_request_json': self.sanitize_diagnostics(self.last_request_payload)})
 
     def _save_job_raw_response(self, job):
         if self.last_raw_response is not None:
-            job.write({'raw_response_json': self.last_raw_response})
+            job.write({'raw_response_json': self.sanitize_diagnostics(self.last_raw_response)})
 
     def _set_preflight_error(self, code, message, details=None):
+        self.diagnostic['reason'] = code
         self.last_raw_response = {
             'preflight_error': {
                 'code': code,
