@@ -118,7 +118,7 @@ class TestDirectDefectOperations(TransactionCase):
         self.assertEqual(values[1].quality_state, 'fail')
         self.assertEqual(repair.quality_c_check_id.quality_state, 'none')
 
-    def test_repair_without_individual_labels_keeps_quantity_and_reinspection(self):
+    def _quantity_repair_for_reinspection(self):
         from ..models.production_release import PRODUCTION_DISPOSITION_CONTEXT, PRODUCTION_DISPOSITION_OPERATION
         from ..models.production_residual_stock import case_context
         production, check, quarantine, stock = self._create_quarantine_order()
@@ -142,6 +142,25 @@ class TestDirectDefectOperations(TransactionCase):
         root = repair.quality_c_check_id
         self.assertEqual(root.automatic_sample_count, 1)
         self.assertFalse(root.quality_assignment_unit_ids)
+        return production, check, case, root
+
+    def test_quantity_repair_failure_keeps_initial_case_and_cross_case_selection(self):
+        production, check, case, root = self._quantity_repair_for_reinspection()
+        for inspection in root._assignment_checks().with_user(case.user_id):
+            inspection.update_measurement_visual_result(inspection.sample_ids.id, 'no')
+            inspection.action_complete_measurement_matrix()
+        self.assertEqual(check.quality_state, 'fail')
+        self.assertEqual(root.quality_state, 'fail')
+        order = production.with_user(self.operator)
+        action = order.action_open_defect_scrap()
+        self.assertEqual(action['res_model'], 'quality.alert')
+        self.assertEqual(action['view_mode'], 'tree,form')
+        self.assertIn(case.id, action['domain'][0][2])
+        self.assertFalse(action['context']['create'])
+        self.assertFalse(case.quality_native_scrap_ids)
+
+    def test_repair_without_individual_labels_keeps_quantity_and_reinspection(self):
+        production, check, case, root = self._quantity_repair_for_reinspection()
         for inspection in root._assignment_checks().with_user(case.user_id):
             self.assertEqual(len(inspection.sample_ids), 1)
             inspection.update_measurement_visual_result(inspection.sample_ids.id, 'yes')

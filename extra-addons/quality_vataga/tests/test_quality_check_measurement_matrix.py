@@ -2911,6 +2911,25 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual([row['id'] for row in reopened], sample_ids)
         self.assertEqual(reopened[0]['visual_result'], 'yes')
 
+    def test_registered_lot_before_first_start_does_not_ask_to_record_twice(self):
+        production = self._create_lot_matrix_production()
+        point = self._create_visual_only_point('ВТК перед стартом')
+        point.x_control_stage = 'in_process'
+        first = production.workorder_ids.sorted(lambda wo: wo.operation_id.sequence)[0]
+        check = self._create_check_for_point(point, production_id=production.id, workorder_id=first.id)
+        lot = self.env['stock.lot'].create({
+            'name': 'QA-READY-MATRIX', 'product_id': production.product_id.id,
+            'company_id': production.company_id.id,
+        })
+        production.write({'qty_producing': 1, 'lot_producing_id': lot.id})
+        production.set_qty_producing()
+        self.assertEqual(production.quality_registered_quantity, 1)
+        self.assertEqual(production.quality_registered_lot_id, lot)
+        self.assertEqual(production.state, 'confirmed')
+        data = check.get_measurement_matrix_data()
+        self.assertFalse(data['samples'])
+        self.assertIn('Розпочніть робочу операцію', data['automatic_sample_message'])
+
     def test_shop_floor_dialog_builds_next_operation_matrix_before_stock_posting(self):
         checks = self.env['quality.check']
         if 'finished_product_sequence' not in checks._fields:

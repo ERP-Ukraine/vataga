@@ -770,6 +770,17 @@ class QualityCheck(models.Model):
                 production.quality_registered_quantity, unit, round=False,
             )
 
+        if (
+            quantity <= 0 and workorder and production.state == 'confirmed'
+            and production.quality_registered_quantity > 0
+            and production.quality_registered_quantity == production.qty_producing
+            and production.quality_registered_lot_id == production.lot_producing_id == lot
+            and not production.workorder_ids.filtered(lambda wo: wo.state in ('progress', 'done'))
+        ):
+            return 0, _(
+                'Кількість і партію збережено. Розпочніть робочу операцію та знову відкрийте '
+                '«Показники». Повторно вводити кількість не потрібно.',
+            )
         if quantity <= 0:
             return 0, _(
                 'Фактичну кількість виробів ще не зареєстровано. '

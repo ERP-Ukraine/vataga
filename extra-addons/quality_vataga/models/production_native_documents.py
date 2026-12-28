@@ -614,25 +614,29 @@ class ProductionNativeDefectNavigation(models.Model):
                 'res_model': 'quality.alert', 'view_mode': 'tree,form',
                 'domain': [('id', 'in', cases.ids)], 'context': dict(self.env.context, create=False)}
 
-    def _native_defect_case(self):
+    def _open_native_defect_for_order(self, operation):
         self.ensure_one()
         self.check_access_rights('read')
         self.check_access_rule('read')
-        cases = self.sudo().quality_all_production_case_ids.filtered(lambda case: case.production_case_held_qty > 0).sorted('id', reverse=True)
-        cases = cases[:1] or self.sudo().quality_production_case_ids
+        cases = self.sudo().quality_all_production_case_ids.filtered(lambda case: case.production_case_held_qty > 0)
+        # A failed reinspection and the untouched part of the batch have
+        # separate evidence. Never silently pick the newest alert for both.
+        cases = cases or self.sudo().quality_production_case_ids
+        if len(cases) > 1:
+            return self.action_open_native_quality_document()
         if len(cases) != 1:
             raise UserError(_('Потрібне підтверджене сповіщення про виробничий брак.'))
         # Only metadata lookup is elevated; document ACLs and stock posting are not.
-        return cases.with_user(self.env.user)
+        return operation(cases.with_user(self.env.user))
 
     def action_open_defect_scrap(self):
-        return self._native_defect_case().action_open_native_scrap()
+        return self._open_native_defect_for_order(lambda case: case.action_open_native_scrap())
 
     def action_open_defect_unbuild(self):
-        return self._native_defect_case().action_open_native_unbuild()
+        return self._open_native_defect_for_order(lambda case: case.action_open_native_unbuild())
 
     def action_open_defect_repair(self):
-        return self._native_defect_case().action_open_native_repair()
+        return self._open_native_defect_for_order(lambda case: case.action_open_native_repair())
 
     def button_scrap(self):
         if len(self) == 1 and self.quality_native_operations:
