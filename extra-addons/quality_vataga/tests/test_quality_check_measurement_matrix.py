@@ -4090,6 +4090,22 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
         self.assertEqual(receipt.quality_release_move_ids, release)
         self.assertEqual(receipt.move_line_ids.consume_line_ids, consumption_links)
 
+    def test_archived_required_point_survives_post_and_fresh_read(self):
+        production, check, quarantine, _stock = self._create_quarantine_order()
+        point = check.point_id
+        self.assertTrue(point.active)
+        check.do_fail()
+        point.write({'active': False})
+        self.env.invalidate_all()
+        production.button_mark_done()
+        self.env.invalidate_all()
+        self.assertIn(point, production.quality_quarantine_point_ids)
+        self.assertIn(point, production._quality_required_points(production._quality_matrix_checks()))
+        self.assertEqual(production.quality_quarantine_status, 'fail')
+        self.assertEqual(production.move_finished_ids.location_dest_id, quarantine)
+        self.assertEqual(production.move_finished_ids.quality_release_move_ids.state, 'draft')
+        self.assertFalse(self.env['quality.point'].search([('id', '=', point.id)]))
+
     def test_quarantine_fail_and_missing_required_check_hold_output(self):
         production, check, quarantine, _stock = self._create_quarantine_order()
         production.button_mark_done()

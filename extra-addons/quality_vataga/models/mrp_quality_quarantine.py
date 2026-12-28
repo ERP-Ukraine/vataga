@@ -24,7 +24,9 @@ class MrpProduction(models.Model):
     quality_quarantine_check_ids = fields.One2many('quality.check', 'production_id')
     quality_quarantine_point_ids = fields.Many2many(
         'quality.point', 'mrp_production_quarantine_point_rel',
-        readonly=True, copy=False,
+        # A posted MO owns the exact mandatory points captured at posting.
+        # Archiving a point must only remove it from future control plans.
+        readonly=True, copy=False, context={'active_test': False},
     )
     quality_quarantine_status = fields.Selection([
         ('pending', 'Очікує перевірку якості'),
