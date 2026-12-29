@@ -3284,6 +3284,79 @@ class TestQualityCheckMeasurementMatrix(TransactionCase):
                     production._post_inventory()
                 self.assertFalse(production.move_finished_ids.filtered(lambda move: move.state == 'done'))
 
+    def test_final_only_status_does_not_treat_one_sample_as_the_batch(self):
+        production, _, _quarantine, _stock = self._create_quarantine_order(controlled=False)
+        point = self._create_visual_only_point('Final QA summary')
+        point.x_control_stage = 'final'
+        final = self._create_check_for_point(
+            point, production_id=production.id, workorder_id=production.workorder_ids.id,
+            product_id=production.product_id.id, company_id=production.company_id.id,
+        )
+        self.assertTrue(production._quality_blocking_final_checks())
+        self.assertFalse(production.quality_business_distribution)
+        sample = self._add_sample(final)
+        final.update_measurement_visual_result(sample.id, 'yes')
+        final.do_pass()
+        self.assertFalse(production._quality_blocking_final_checks())
+        self.assertIn('Фінальний контроль пройдено', production.quality_business_result)
+        self.assertFalse(production.quality_business_distribution)
+
+    def test_failed_final_matrix_overrides_good_intermediate_summary(self):
+        production, check, quarantine, stock = self._create_quarantine_order()
+        point = self._create_visual_only_point('QA 08496')
+        point.x_control_stage = 'final'
+        final = self._create_check_for_point(
+            point, production_id=production.id, workorder_id=production.workorder_ids.id,
+            product_id=production.product_id.id, company_id=production.company_id.id,
+        )
+        production.workorder_ids.button_start(bypass=True)
+        production.set_qty_producing()
+        self._pass_quarantine_check(check)
+        self.assertEqual(check.quality_state, 'pass')
+        self.assertIn('фінального контролю', production.quality_business_result)
+        self.assertFalse(production.quality_business_distribution)
+        self._add_sample(final)
+        final.update_measurement_visual_result(final.sample_ids.id, 'no')
+        final.do_fail()
+        self.assertEqual(final.quality_state, 'fail')
+        self.assertIn('Випуск заблоковано', production.quality_business_result)
+        self.assertFalse(production.quality_business_distribution)
+        self.env.invalidate_all()
+        self.assertIn('Випуск заблоковано', production.quality_business_result)
+        self.assertFalse(production.quality_business_distribution)
+        with self.assertRaisesRegex(UserError, 'фінального контролю'), self.cr.savepoint():
+            production._post_inventory()
+        self.assertFalse(production.quality_disposition_ids)
+        self.assertFalse(production.move_finished_ids.filtered(lambda move: move.state == 'done'))
+
+    def test_archived_point_full_fail_retains_disposition_after_fresh_read(self):
+        from ..models.production_release import PRODUCTION_DISPOSITION_CONTEXT, PRODUCTION_DISPOSITION_OPERATION
+
+        production, check, quarantine, _stock = self._create_quarantine_order()
+        production.with_context(**{PRODUCTION_DISPOSITION_CONTEXT: PRODUCTION_DISPOSITION_OPERATION}).write({
+            'quality_partial_release_enabled': True})
+        production.workorder_ids.button_start(bypass=True)
+        production.set_qty_producing()
+        check.get_measurement_matrix_data()
+        for sample in check.sample_ids:
+            check.update_measurement_visual_result(sample.id, 'no')
+        check.do_fail()
+        point = check.point_id
+        point.write({'active': False})
+        self.env.invalidate_all()
+        production.button_mark_done()
+        self.env.invalidate_all()
+        self.assertEqual(production.quality_quarantine_point_ids, point)
+        decision = production.quality_disposition_ids
+        self.assertEqual(len(decision), 1)
+        self.assertEqual(decision.check_ids, check)
+        self.assertEqual((decision.good_qty, decision.bad_qty, decision.released_qty), (0, 5, 0))
+        self.assertEqual(production.move_finished_ids.location_dest_id, quarantine)
+        production.sudo()._quality_release_if_passed()
+        self.env.invalidate_all()
+        self.assertEqual(production.quality_disposition_ids, decision)
+        self.assertEqual(production.move_finished_ids.quality_release_move_ids.state, 'draft')
+
     def test_final_matrix_fail_blocks_inventory_before_stock_posting(self):
         production, _, quarantine, stock = self._create_quarantine_order(controlled=False)
         point = self._create_visual_only_point('Обов’язковий фінальний контроль')

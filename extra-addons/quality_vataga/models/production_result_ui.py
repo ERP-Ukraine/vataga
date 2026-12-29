@@ -12,14 +12,33 @@ class ProductionResultPresentation(models.Model):
 
     @api.depends('quality_quarantine_check_ids.quality_state', 'quality_quarantine_check_ids.sample_ids.sample_result',
                  'quality_quarantine_check_ids.sample_ids.unit_id', 'quality_quarantine_check_ids.sample_ids.is_complete',
+                 'quality_quarantine_check_ids.x_control_stage',
+                 'quality_quarantine_check_ids.measurement_matrix_required',
+                 'quality_quarantine_check_ids.can_pass_measurement_check',
+                 'quality_quarantine_check_ids.quality_recheck_of_id',
+                 'quality_quarantine_check_ids.lot_id', 'quality_quarantine_check_ids.point_id',
+                 'quality_quarantine_check_ids.workorder_id', 'quality_quarantine_check_ids.automatic_sample_count',
+                 'quality_quarantine_check_ids.automatic_sample_lot_id', 'picking_type_id.quality_quarantine_location_id',
                  'quality_disposition_ids', 'state', 'quality_registered_quantity', 'quality_registered_lot_id')
     def _compute_quality_business_result(self):
         for production in self:
             production.quality_business_result = False
             production.quality_business_distribution = False
+            blocked_final = production._quality_blocking_final_checks()
+            if blocked_final:
+                production.quality_business_result = (
+                    _('Випуск заблоковано — фінальний контроль не пройдено')
+                    if 'fail' in blocked_final.mapped('quality_state')
+                    else _('Очікує завершення фінального контролю')
+                )
+                continue
             checks = production._quality_matrix_checks()
             points = production._quality_required_points(checks)
             if not points or not production.picking_type_id.quality_quarantine_location_id:
+                if not points and not checks and production.quality_quarantine_check_ids.filtered(
+                    lambda check: check.x_control_stage == 'final' and check.measurement_matrix_required
+                ):
+                    production.quality_business_result = _('Фінальний контроль пройдено')
                 continue
             effective = production._quality_effective_checks(checks)
             pending = (_('Очікує перевірку якості'))

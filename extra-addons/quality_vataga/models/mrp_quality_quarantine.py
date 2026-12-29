@@ -288,19 +288,22 @@ class MrpProduction(models.Model):
             'domain': [('production_id', '=', self.id)],
         }
 
+    def _quality_blocking_final_checks(self):
+        self.ensure_one()
+        # Final samples are manual. They gate posting, but cannot be counted
+        # as full-batch samples in the per-piece distribution.
+        final_checks = self.quality_quarantine_check_ids.filtered(
+            lambda check: check.x_control_stage == 'final' and check.measurement_matrix_required
+        )
+        return self._quality_effective_checks(final_checks).filtered(
+            lambda check: check.quality_state != 'pass' or not check.can_pass_measurement_check
+        )
+
     def _post_inventory(self, cancel_backorder=False):
         held = []
         for production in self:
             production = production.sudo()
-            # A work-order check marked failed has already satisfied Odoo's
-            # completion guard. Final samples are manual, so they cannot use
-            # the in-process allocation of the entire batch.
-            final_checks = production.quality_quarantine_check_ids.filtered(
-                lambda check: check.x_control_stage == 'final' and check.measurement_matrix_required
-            )
-            if production._quality_effective_checks(final_checks).filtered(
-                lambda check: check.quality_state != 'pass' or not check.can_pass_measurement_check
-            ):
+            if production._quality_blocking_final_checks():
                 raise UserError(_('Випуск заблоковано. Перевірте результати фінального контролю перед проведенням.'))
             checks = production._quality_matrix_checks()
             points = production._quality_required_points(checks)
