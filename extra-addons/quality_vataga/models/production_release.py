@@ -2,7 +2,6 @@
 import json
 from math import isclose
 
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -168,7 +167,6 @@ class MrpProductionPartial(models.Model):
                 raise UserError(_('Товар і джерело поштучного МО зафіксовано. Створіть нове МО для іншого джерела.'))
         return super().write(vals)
 
-    @timed
     def _quality_release_if_passed(self):
         scoped = self.filtered('quality_partial_release_enabled')
         super(MrpProductionPartial, self - scoped)._quality_release_if_passed()

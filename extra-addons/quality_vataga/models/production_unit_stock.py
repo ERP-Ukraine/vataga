@@ -5,7 +5,6 @@ references a posted stock line, never a second quantity or location balance.
 """
 from math import isclose
 
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -287,11 +286,9 @@ class UnitStockMove(models.Model):
                 raise UserError(_('Призначення проведеного фізичного руху незмінне.'))
         return super().write(vals)
 
-    @timed
     def _action_done(self, cancel_backorder=False):
-        with phase(self.env.cr, "UnitStockMove.super._action_done"):
-            return super(UnitStockMove, self.with_context(unit_posting_context(self.env)))._action_done(
-                cancel_backorder=cancel_backorder)
+        return super(UnitStockMove, self.with_context(unit_posting_context(self.env)))._action_done(
+            cancel_backorder=cancel_backorder)
 
     def _action_cancel(self):
         return super(UnitStockMove, self.with_context(unit_posting_context(self.env)))._action_cancel()
@@ -466,7 +463,6 @@ class UnitStockMoveLine(models.Model):
             self.filtered(lambda line: line.state not in ('done', 'cancel'))._check_unit_allocation()
         return result
 
-    @timed
     def _action_done(self):
         pending = self.filtered(lambda line: line.state not in ('done', 'cancel'))
         if not unit_posting_internal(self.env) and pending.filtered(
@@ -475,8 +471,7 @@ class UnitStockMoveLine(models.Model):
         units = pending.quality_unit_ids
         units._lock_stock_identity()
         pending._check_unit_allocation()
-        with phase(self.env.cr, "UnitStockMoveLine.super._action_done"):
-            result = super(UnitStockMoveLine, self.with_context(unit_stock_context(self.env)))._action_done()
+        result = super(UnitStockMoveLine, self.with_context(unit_stock_context(self.env)))._action_done()
         for line in pending.filtered(lambda item: item.quantity > 0 and item.quality_unit_ids):
             values = {'current_line_id': line.id}
             if line.location_dest_id.scrap_location:
@@ -496,7 +491,6 @@ class UnitStockMoveLine(models.Model):
 class UnitGenealogyProduction(models.Model):
     _inherit = 'mrp.production'
 
-    @timed
     def _post_inventory(self, cancel_backorder=False):
         for production in self:
             for move in production.move_raw_ids.filtered(lambda item:
@@ -505,9 +499,8 @@ class UnitGenealogyProduction(models.Model):
                 if not selected:
                     raise UserError(_('Спочатку явно відберіть фізичні деталі для кожного контрольованого компонента.'))
                 selected._check_unit_allocation()
-        with phase(self.env.cr, "UnitGenealogyProduction.super._post_inventory"):
-            return super(UnitGenealogyProduction, self.with_context(unit_posting_context(self.env)))._post_inventory(
-                cancel_backorder=cancel_backorder)
+        return super(UnitGenealogyProduction, self.with_context(unit_posting_context(self.env)))._post_inventory(
+            cancel_backorder=cancel_backorder)
 
     def _quality_disposition_options(self, receipts, checks, sources, facts):
         result = super()._quality_disposition_options(receipts, checks, sources, facts)

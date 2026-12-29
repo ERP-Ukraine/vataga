@@ -1,6 +1,5 @@
 from collections import defaultdict
 
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.float_utils import float_compare, float_round
@@ -185,7 +184,6 @@ class MrpWorkorder(models.Model):
 class MrpProduction(models.Model):
     _inherit = 'mrp.production'
 
-    @timed
     def _vataga_check_component_availability(self, quantity, workorder=None, prepared=False,
                                              lock=True, raise_on_shortage=True, availability_cache=None, shortage_details=None):
         """Read native quants/reservations; never repair them or post stock here."""
@@ -194,10 +192,8 @@ class MrpProduction(models.Model):
         self.check_access_rights(mode)
         self.check_access_rule(mode)
         if lock:
-            with phase(self.env.cr, "flush.mo"):
-                self.flush_recordset()
-            with phase(self.env.cr, "sql.mo.for_update"):
-                self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [self.id])
+            self.flush_recordset()
+            self.env.cr.execute('SELECT id FROM mrp_production WHERE id = %s FOR UPDATE', [self.id])
         moves = self.move_raw_ids.filtered(lambda move:
             move.state not in ('done', 'cancel') and move.product_id.type == 'product'
             and move.location_id.usage == 'internal')
@@ -213,17 +209,13 @@ class MrpProduction(models.Model):
         for move in moves:
             pool_key = (move.product_id.id, move.location_id.id)
             if pool_key not in cache:
-                with phase(self.env.cr, "quant.gather"):
-                    cache[pool_key] = Quant._gather(move.product_id, move.location_id)
+                cache[pool_key] = Quant._gather(move.product_id, move.location_id)
             pools[move.id] = cache[pool_key]
         quants = Quant.browse(sorted({quant.id for pool in pools.values() for quant in pool}))
         if quants and lock:
-            with phase(self.env.cr, "flush.quants"):
-                quants.flush_recordset(['quantity', 'reserved_quantity'])
-            with phase(self.env.cr, "sql.quants.for_update"):
-                self.env.cr.execute('SELECT id FROM stock_quant WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(quants.ids)])
-            with phase(self.env.cr, "invalidate.quants"):
-                quants.invalidate_recordset(['quantity', 'reserved_quantity'])
+            quants.flush_recordset(['quantity', 'reserved_quantity'])
+            self.env.cr.execute('SELECT id FROM stock_quant WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(quants.ids)])
+            quants.invalidate_recordset(['quantity', 'reserved_quantity'])
 
         def key(record):
             return (record.product_id.id, record.location_id.id, record.lot_id.id,
@@ -286,16 +278,12 @@ class MrpProduction(models.Model):
 
         return not shortages
 
-    @timed
     def pre_button_mark_done(self):
         for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')):
             production._vataga_check_component_availability(production.qty_producing or production.product_qty, prepared=True)
-        with phase(self.env.cr, "MrpProduction.super.pre_button_mark_done"):
-            return super().pre_button_mark_done()
+        return super().pre_button_mark_done()
 
-    @entry
     def button_mark_done(self):
         for production in self.filtered(lambda mo: mo.state not in ('done', 'cancel')):
             production._vataga_check_component_availability(production.qty_producing or production.product_qty, prepared=True)
-        with phase(self.env.cr, "MrpProduction.super.button_mark_done"):
-            return super().button_mark_done()
+        return super().button_mark_done()

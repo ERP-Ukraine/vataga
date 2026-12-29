@@ -1,5 +1,4 @@
 """Prevent standard MRP/Stock entry points from bypassing a C decision."""
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
@@ -89,12 +88,10 @@ class ProductionCaseScrapMove(models.Model):
             self.scrap_id._check_production_case()
         return result
 
-    @timed
     def _action_done(self, cancel_backorder=False):
         if not case_internal(self.env):
             self.scrap_id._check_production_case()
-        with phase(self.env.cr, "ProductionCaseScrapMove.super._action_done"):
-            return super()._action_done(cancel_backorder=cancel_backorder)
+        return super()._action_done(cancel_backorder=cancel_backorder)
 
 
 class ProductionCaseUnbuild(models.Model):

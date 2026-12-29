@@ -4,7 +4,6 @@ from copy import deepcopy
 from math import isclose, isfinite
 from markupsafe import Markup
 
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -827,11 +826,9 @@ class ReplacementMoveLine(models.Model):
         self._replacement_guard()
         return super().unlink()
 
-    @timed
     def _action_done(self):
         self._replacement_guard()
-        with phase(self.env.cr, "ReplacementMoveLine.super._action_done"):
-            return super()._action_done()
+        return super()._action_done()
 
 
 class ReplacementScrap(models.Model):

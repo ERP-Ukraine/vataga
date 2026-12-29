@@ -5,7 +5,6 @@ first production/release remain immutable; only posted movement proofs advance.
 """
 from math import isclose
 
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -219,22 +218,19 @@ class ProductionUnitContinuation(models.Model):
             raise UserError(_('Одна серія продовження відповідає одному фізичному виробу.'))
         return lines
 
-    @timed
     def _check_sn_uniqueness(self):
         if self.quality_unit_continuation and self.product_tracking == 'serial':
             # A narrowly proven 1:1 continuation is not manufacture of a second
             # serial. No other products/byproducts or unscanned inputs exist.
             self._continuation_inputs()
             return
-        with phase(self.env.cr, "ProductionUnitContinuation.super._check_sn_uniqueness"):
-            return super()._check_sn_uniqueness()
+        return super()._check_sn_uniqueness()
 
     def _split_productions(self, amounts=False, cancel_remaining_qty=False, set_consumed_qty=False):
         result = super(ProductionUnitContinuation, self.with_context(continuation_context(self.env)))._split_productions(
             amounts=amounts, cancel_remaining_qty=cancel_remaining_qty, set_consumed_qty=set_consumed_qty)
         return self.browse(result.ids)
 
-    @timed
     def _post_inventory(self, cancel_backorder=False):
         selected = {}
         for production in self.filtered(lambda mo: mo.quality_unit_identity_enabled and not mo.quality_unit_continuation):
@@ -245,8 +241,7 @@ class ProductionUnitContinuation(models.Model):
             lines = production._continuation_inputs()
             lines.quality_unit_ids._lock_stock_identity()
             selected[production.id] = (lines, lines.quality_unit_ids)
-        with phase(self.env.cr, "ProductionUnitContinuation.super._post_inventory"):
-            result = super()._post_inventory(cancel_backorder=cancel_backorder)
+        result = super()._post_inventory(cancel_backorder=cancel_backorder)
         piece = self.env.ref('uom.product_uom_unit')
         for production in self.filtered('quality_unit_continuation'):
             consumed, units = selected[production.id]

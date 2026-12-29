@@ -1,4 +1,3 @@
-from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.float_utils import float_compare
@@ -155,7 +154,6 @@ class StockQuant(models.Model):
         self._check_quality_quarantine()
         return super()._apply_inventory()
 
-    @timed
     def _update_available_quantity(
         self, product_id, location_id, quantity=False, reserved_quantity=False,
         lot_id=None, package_id=None, owner_id=None, in_date=None,
@@ -184,11 +182,10 @@ class StockQuant(models.Model):
                     available -= sum(quants.mapped('reserved_quantity'))
                 if float_compare(available, requested, precision_rounding=product_id.uom_id.rounding) < 0:
                     raise quarantine_error()
-        with phase(self.env.cr, "StockQuant.super._update_available_quantity"):
-            return super()._update_available_quantity(
-                product_id, location_id, quantity, reserved_quantity, lot_id,
-                package_id, owner_id, in_date,
-            )
+        return super()._update_available_quantity(
+            product_id, location_id, quantity, reserved_quantity, lot_id,
+            package_id, owner_id, in_date,
+        )
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_quality_quarantine(self):
@@ -247,11 +244,9 @@ class StockMove(models.Model):
     def _unlink_except_quality_quarantine(self):
         self._check_quality_quarantine()
 
-    @timed
     def _action_done(self, cancel_backorder=False):
         self.filtered(lambda move: move.state not in ('done', 'cancel'))._check_quality_quarantine()
-        with phase(self.env.cr, "StockMove.super._action_done"):
-            return super()._action_done(cancel_backorder=cancel_backorder)
+        return super()._action_done(cancel_backorder=cancel_backorder)
 
     def _check_quality_quarantine(self, locations=None):
         if self.env.context.get(QUARANTINE_CONTEXT) is QUARANTINE_OPERATION:
@@ -288,12 +283,10 @@ class StockMoveLine(models.Model):
     def _unlink_except_quality_quarantine(self):
         self._check_quality_quarantine()
 
-    @timed
     def _action_done(self):
         self._check_quality_quarantine()
         self._check_quality_final_scrap()
-        with phase(self.env.cr, "StockMoveLine.super._action_done"):
-            return super()._action_done()
+        return super()._action_done()
 
     def _check_quality_final_scrap(self, values=None):
         """Native scrap provenance, not another balance or a global Stock ban.
