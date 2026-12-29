@@ -3,9 +3,20 @@
     <t t-name="mrp_vataga.OperatorBarcodeScanner">
         <div class="text-center my-3">
             <img src="/barcodes/static/img/barcode.png" alt="Штрих-код посвідчення" style="max-width: 190px"/>
-            <div t-if="isBarcodeScannerSupported" class="mt-3">
+            <div t-if="isBarcodeScannerSupported" class="mt-3 d-flex flex-column align-items-center gap-2">
+                <div class="btn-group" role="group" aria-label="Камера для сканування посвідчення">
+                    <button type="button" class="btn btn-outline-primary px-3"
+                            t-att-class="{'active': facingMode === 'user'}"
+                            t-att-aria-pressed="facingMode === 'user' ? 'true' : 'false'"
+                            t-on-click="() => this.selectCamera('user')">Фронтальна</button>
+                    <button type="button" class="btn btn-outline-primary px-3"
+                            t-att-class="{'active': facingMode === 'environment'}"
+                            t-att-aria-pressed="facingMode === 'environment' ? 'true' : 'false'"
+                            t-on-click="() => this.selectCamera('environment')">Задня</button>
+                </div>
                 <button type="button" class="btn btn-primary" t-on-click="openMobileScanner"><i class="fa fa-camera me-2"/>Сканувати камерою</button>
             </div>
+            <p t-else="" class="small text-muted mt-3">Камера недоступна. Скористайтеся зовнішнім сканером або введіть код вручну.</p>
         </div>
     </t>
     <t t-name="mrp_vataga.OperatorIdentityDialog">
@@ -13,7 +24,6 @@
             <h4 class="text-center text-wrap" t-esc="props.employee.name"/>
             <p class="text-center">Відскануйте штрих-код посвідчення обраного працівника.</p>
             <OperatorBarcodeScanner onBarcodeScanned.bind="submitBarcode"/>
-            <p class="small text-muted text-center">Можна використати камеру або зовнішній сканер.</p>
             <p t-if="state.busy" role="status" class="text-center">Перевіряємо посвідчення…</p>
             <p t-if="state.error" role="alert" class="alert alert-danger" t-esc="state.error"/>
             <details><summary class="text-muted">Ручне введення коду</summary>

@@ -1,7 +1,85 @@
 /** @odoo-module **/
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
-import { OperatorIdentityDialog } from "@mrp_vataga/shop_floor/operator_identity";
+import { browser, makeRAMLocalStorage } from "@web/core/browser/browser";
+import { BarcodeDialog } from "@web/webclient/barcode/barcode_scanner";
+import { click, destroy, getFixture, mount, patchWithCleanup } from "@web/../tests/helpers/utils";
+import { OperatorBarcodeScanner, OperatorIdentityDialog } from "@mrp_vataga/shop_floor/operator_identity";
 import { PinPopup } from "@mrp_workorder/components/pin_popup";
+
+QUnit.module("mrp_vataga badge camera", (hooks) => {
+    let fixture;
+    hooks.beforeEach(() => { fixture = getFixture(); });
+    function setupCamera(storage = makeRAMLocalStorage(), mediaDevices = {getUserMedia() {}}) {
+        patchWithCleanup(browser, {localStorage: storage, navigator: {mediaDevices}});
+        const requests = [];
+        const warnings = [];
+        const env = {services: {
+            notification: {add: (message) => warnings.push(message)},
+            dialog: {add: (Dialog, props) => requests.push({Dialog, props})},
+        }};
+        return {
+            requests, warnings,
+            mountScanner: () => mount(OperatorBarcodeScanner, fixture, {
+                env, props: {onBarcodeScanned() {}},
+            }),
+        };
+    }
+
+    QUnit.test("front by default, rear saved across dialogs, front selectable again", async (assert) => {
+        const {requests, mountScanner} = setupCamera();
+        const selected = () => fixture.querySelector('[aria-pressed="true"]').textContent.trim();
+        const scanner = await mountScanner();
+        assert.strictEqual(selected(), "Фронтальна");
+        assert.strictEqual(requests.length, 0, "selecting a camera does not open it");
+        await click(fixture, "button.btn-primary");
+        assert.strictEqual(requests[0].Dialog, BarcodeDialog);
+        assert.strictEqual(requests[0].props.facingMode, "user");
+        await click(fixture, ".btn-group button:last-child");
+        assert.strictEqual(requests.length, 1);
+        destroy(scanner);
+        const reopened = await mountScanner();
+        assert.strictEqual(selected(), "Задня");
+        await click(fixture, "button.btn-primary");
+        assert.strictEqual(requests[1].props.facingMode, "environment");
+        await click(fixture, ".btn-group button:first-child");
+        destroy(reopened);
+        await mountScanner();
+        assert.strictEqual(selected(), "Фронтальна");
+    });
+
+    QUnit.test("blocked storage keeps the choice usable during scanning", async (assert) => {
+        const {requests, mountScanner} = setupCamera({
+            getItem() { throw new Error("storage denied"); },
+            setItem() { throw new Error("quota exceeded"); },
+        });
+        const scanner = await mountScanner();
+        assert.strictEqual(scanner.facingMode, "user");
+        await click(fixture, ".btn-group button:last-child");
+        await click(fixture, "button.btn-primary");
+        assert.strictEqual(requests[0].props.facingMode, "environment");
+    });
+
+    QUnit.test("camera failure leaves rear selection available without a second permission request", async (assert) => {
+        const {requests, warnings, mountScanner} = setupCamera();
+        const scanner = await mountScanner();
+        const pending = scanner.openMobileScanner();
+        assert.strictEqual(requests[0].props.facingMode, "user", "a soft preference, never exact");
+        requests[0].props.onError(new Error("No camera available"));
+        await pending;
+        assert.strictEqual(requests.length, 1);
+        assert.deepEqual(warnings, ["No camera available"]);
+        await click(fixture, ".btn-group button:last-child");
+        await click(fixture, "button.btn-primary");
+        assert.strictEqual(requests[1].props.facingMode, "environment");
+    });
+
+    QUnit.test("missing camera API leaves the non-camera options available", async (assert) => {
+        const {mountScanner} = setupCamera(makeRAMLocalStorage(), null);
+        await mountScanner();
+        assert.containsNone(fixture, "button");
+        assert.ok(fixture.textContent.includes("Камера недоступна"));
+    });
+});
 
 QUnit.module("mrp_vataga operator identity", () => {
     function display() {
