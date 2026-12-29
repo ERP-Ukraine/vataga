@@ -1,7 +1,37 @@
 /** @odoo-module **/
+import { MrpDisplayRecord } from "@mrp_workorder/mrp_display/mrp_display_record";
 import { MrpDisplay } from "@mrp_workorder/mrp_display/mrp_display";
 import { WorkcenterOperatorDialog } from "@mrp_vataga/shop_floor/dispatch";
 import { employeeCounter } from "@mrp_vataga/shop_floor/employee_progress";
+
+QUnit.module("mrp_vataga finished lot", () => {
+    QUnit.test("use the server decision even when the client has incomplete quality data", (assert) => {
+        function open(data) {
+            const card = Object.create(MrpDisplayRecord.prototype);
+            let dialogProps;
+            Object.defineProperties(card, {
+                resModel: {value: "mrp.workorder"},
+                props: {value: {
+                    production: {data: {product_tracking: "lot", product_id: [1, "QA"]}},
+                    record: {data}, sessionOwner: {id: 1},
+                }},
+                record: {value: {qty_remaining: 1}},
+                env: {value: {reload() {}}},
+                dialog: {value: {add: (dialog, props) => { dialogProps = props; }}},
+            });
+            card.registerProduction();
+            return dialogProps.requiresLot;
+        }
+        assert.strictEqual(open({vataga_requires_finished_lot: true}), true, ".24: no stage loaded");
+        assert.strictEqual(open({vataga_requires_finished_lot: false}), false, "no matrix, intermediate");
+        assert.strictEqual(open({vataga_requires_finished_lot: true, check_ids: {records: []}}), true,
+            ".144: mandatory check not loaded on the client");
+        assert.strictEqual(open({vataga_requires_finished_lot: false, check_ids: {records: [
+            {data: {measurement_matrix_required: true, x_control_stage: "in_process"}},
+        ]}}), false, "old nested data cannot override a fresh server decision");
+        assert.strictEqual(open({}), true, "missing decision must not hide the lot input");
+    });
+});
 
 QUnit.module("mrp_vataga employee counters", () => {
     QUnit.test("employee selection returns own quantity native duration and running state", (assert) => {

@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import new_test_user
@@ -41,6 +43,53 @@ class TestComponentStageGuard(TransactionCase):
         self.production._vataga_check_component_availability(80, workorder=self.last)
         self.assertFalse(self.first._vataga_requires_finished_lot())
         self.assertTrue(self.last._vataga_requires_finished_lot())
+
+    def test_shop_floor_lot_flag_follows_the_server(self):
+        for workorder in (self.first, self.last):
+            self.assertEqual(workorder.vataga_requires_finished_lot,
+                             workorder._vataga_requires_finished_lot())
+
+    def test_lot_flag_with_installed_check_fields(self):
+        workorder = self.env['mrp.workorder'].new({'is_last_unfinished_wo': False})
+        if 'check_ids' not in workorder._fields:
+            self.assertFalse(workorder.vataga_requires_finished_lot)
+            return
+        check = self.env['quality.check'].new({})
+        workorder.check_ids = check
+        self.assertFalse(workorder.vataga_requires_finished_lot)
+        if 'measurement_matrix_required' not in check._fields:
+            return
+        check.measurement_matrix_required = True
+        if 'x_control_stage' in check._fields:
+            check.x_control_stage = 'in_process'
+        self.assertTrue(workorder.vataga_requires_finished_lot)
+        if 'x_control_stage' in check._fields:
+            check.x_control_stage = 'final'
+            self.assertFalse(workorder.vataga_requires_finished_lot)
+
+    def test_optional_quality_schemas_on_intermediate_operations(self):
+        # A single Odoo registry cannot install .24 and .144 simultaneously.
+        # Simulate only the optional fields; execute the actual decision method.
+        requires_lot = type(self.first)._vataga_requires_finished_lot
+
+        def required(*checks, last=False):
+            fields = {'check_ids'} if checks else set()
+            wo = SimpleNamespace(ensure_one=lambda: None, _fields=fields, is_last_unfinished_wo=last)
+            if checks:
+                wo.check_ids = [SimpleNamespace(_fields=values, **values) for values in checks]
+            return requires_lot(wo)
+
+        self.assertFalse(required())  # No quality integration.
+        self.assertFalse(required({}))  # Native Enterprise check only.
+        self.assertTrue(required(last=True))
+        legacy = {'measurement_matrix_required': True}
+        self.assertTrue(required(legacy))  # .24: no stage field.
+        self.assertFalse(required({'measurement_matrix_required': False}))
+        final = dict(legacy, x_control_stage='final')
+        self.assertFalse(required(final))
+        self.assertFalse(required(dict(legacy, x_control_stage='incoming')))
+        self.assertTrue(required(final, dict(legacy, x_control_stage='in_process')))
+        self.assertTrue(required(final, last=True))
 
     def test_readonly_shortage_explanation_uses_same_guard_and_posts_nothing(self):
         before = self.production.move_raw_ids.read(['quantity', 'picked', 'state'])

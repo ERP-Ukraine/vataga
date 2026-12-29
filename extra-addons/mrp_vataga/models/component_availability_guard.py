@@ -131,16 +131,37 @@ class MrpWorkorder(models.Model):
         last = ordered[-1:] == self
         return moves.filtered(lambda move: move.workorder_id == self or (not move.workorder_id and last))
 
+    vataga_requires_finished_lot = fields.Boolean(
+        string='Потрібна партія готового виробу', compute='_compute_vataga_requires_finished_lot')
+
+    def _vataga_lot_dependencies(self):
+        # Both quality extensions are optional. Only declare registered fields.
+        yield 'is_last_unfinished_wo'
+        if 'check_ids' in self._fields:
+            yield 'check_ids'
+            check_fields = self.env[self._fields['check_ids'].comodel_name]._fields
+            for name in ('measurement_matrix_required', 'x_control_stage'):
+                if name in check_fields:
+                    yield 'check_ids.' + name
+
+    @api.depends(_vataga_lot_dependencies)
+    def _compute_vataga_requires_finished_lot(self):
+        for workorder in self:
+            workorder.vataga_requires_finished_lot = workorder._vataga_requires_finished_lot()
+
     def _vataga_requires_finished_lot(self):
         self.ensure_one()
         if self.is_last_unfinished_wo:
             return True
-        # Keep lot identity when an actual in-process matrix is due here.
-        if 'check_ids' in self._fields:
-            return any('measurement_matrix_required' in check._fields
-                       and check.measurement_matrix_required
-                       and check.x_control_stage == 'in_process' for check in self.check_ids)
-        return False
+        if 'check_ids' not in self._fields:
+            return False
+        # In .24 the work order link is the only stage information available.
+        return any(
+            'measurement_matrix_required' in check._fields
+            and check.measurement_matrix_required
+            and ('x_control_stage' not in check._fields or check.x_control_stage == 'in_process')
+            for check in self.check_ids
+        )
 
     def _vataga_check_stage_availability(self):
         for workorder in self.filtered(lambda wo: wo.state not in ('done', 'cancel')):

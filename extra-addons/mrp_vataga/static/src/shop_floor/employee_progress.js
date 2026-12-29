@@ -99,7 +99,7 @@ MrpDisplayRecord.components = { ...MrpDisplayRecord.components, EmployeeProgress
 patch(MrpDisplayAction.prototype, {
     get fieldsStructure() {
         const structure = super.fieldsStructure;
-        structure["mrp.workorder"].push("vataga_employee_progress");
+        structure["mrp.workorder"].push("vataga_employee_progress", "vataga_requires_finished_lot");
         return structure;
     },
 });
@@ -115,9 +115,8 @@ patch(MrpDisplayRecord.prototype, {
             record: this.props.production, reload: this.env.reload.bind(this),
             qtyToProduce: this.record.qty_remaining, workorder: this.props.record,
             employee: this.props.sessionOwner,
-            requiresLot: this.record.is_last_unfinished_wo || this.props.record.data.is_last_unfinished_wo
-                || (this.props.record.data.check_ids?.records || []).some((check) =>
-                    check.data.measurement_matrix_required && check.data.x_control_stage === "in_process"),
+            // The server sees the full check schema, even when the shop floor loads only check IDs.
+            requiresLot: this.props.record.data.vataga_requires_finished_lot ?? true,
         }, { onClose: () => { this.employeeRegistrationOpen = false; } });
     },
     quickRegisterProduction() {
