@@ -1,6 +1,7 @@
 """Native Stock operations for the immutable MRB component inspection scope."""
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -201,7 +202,9 @@ class ComponentIsolationMove(models.Model):
     def _action_assign(self, force_qty=False):
         return super(ComponentIsolationMove, self.filtered(lambda move: not move.quality_component_check_id))._action_assign(force_qty=force_qty)
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         if self.filtered('quality_component_check_id') and not recall_internal(self.env):
             raise UserError(_('Проведення ізоляції компонентів дозволено лише погодженому виконанню MRB.'))
-        return super()._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "ComponentIsolationMove.super._action_done"):
+            return super()._action_done(cancel_backorder=cancel_backorder)

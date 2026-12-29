@@ -1,4 +1,5 @@
 """Native Repair in incoming quarantine; claimed scope, fresh QC, native release."""
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.float_utils import float_compare
@@ -472,9 +473,11 @@ class IncomingRepairMove(models.Model):
                 raise AccessError(_('Зв’язок керованого ремонту незмінний.'))
         return super().write(vals)
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         self._check_incoming_repair()
-        return super()._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "IncomingRepairMove.super._action_done"):
+            return super()._action_done(cancel_backorder=cancel_backorder)
 
     @api.ondelete(at_uninstall=False)
     def _keep_incoming_repair_move(self):

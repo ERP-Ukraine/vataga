@@ -5,6 +5,7 @@ prior recoveries and composition under the shared case lock before entry.
 """
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -281,9 +282,11 @@ class DisassemblyMove(models.Model):
         self._check_disassembly_case()
         return result
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         self._check_disassembly_case()
-        return super()._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "DisassemblyMove.super._action_done"):
+            return super()._action_done(cancel_backorder=cancel_backorder)
 
 
 class DisassemblyMoveLine(models.Model):

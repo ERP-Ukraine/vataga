@@ -1,3 +1,4 @@
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -145,11 +146,13 @@ class IncomingMove(models.Model):
         self._incoming_capture_scope()
         return result
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         controlled = self.filtered(lambda row: row.state not in ('done', 'cancel') and (
             row.quality_incoming_required or row._incoming_scope()))
         if not controlled:
-            return super()._action_done(cancel_backorder=cancel_backorder)
+            with phase(self.env.cr, "IncomingMove.super._action_done"):
+                return super()._action_done(cancel_backorder=cancel_backorder)
         controlled._incoming_capture_scope()
         controlled.check_access_rights('write')
         controlled.check_access_rule('write')
@@ -178,7 +181,8 @@ class IncomingMove(models.Model):
                 'move_dest_ids': [Command.clear()], 'location_dest_id': quarantine.id,
             })
             secured.move_line_ids.write({'location_dest_id': quarantine.id, 'picking_id': move.picking_id.id})
-        done = super(IncomingMove, controlled.with_context(context))._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "IncomingMove.super._action_done"):
+            done = super(IncomingMove, controlled.with_context(context))._action_done(cancel_backorder=cancel_backorder)
         done.invalidate_recordset(['move_line_ids', 'quantity'])
         for move in done.filtered('quality_incoming_required'):
             lines = self.env['stock.move.line'].search([('move_id', '=', move.id), ('quantity', '>', 0)])
@@ -253,6 +257,7 @@ class IncomingPicking(models.Model):
 class IncomingQuant(models.Model):
     _inherit = 'stock.quant'
 
+    @timed
     def _update_available_quantity(self, product_id, location_id, quantity=False, reserved_quantity=False,
                                    lot_id=None, package_id=None, owner_id=None, in_date=None):
         # Extend the existing tracked-lot guard to untracked incoming goods.
@@ -274,5 +279,6 @@ class IncomingQuant(models.Model):
                 available -= sum(quants.mapped('reserved_quantity'))
             if float_compare(available, requested, precision_rounding=product_id.uom_id.rounding) < 0:
                 raise UserError(_('Товар утримується у вхідному карантині; від’ємний рух заборонено.'))
-        return super()._update_available_quantity(product_id, location_id, quantity, reserved_quantity,
-                                                  lot_id, package_id, owner_id, in_date)
+        with phase(self.env.cr, "IncomingQuant.super._update_available_quantity"):
+            return super()._update_available_quantity(product_id, location_id, quantity, reserved_quantity,
+                                                      lot_id, package_id, owner_id, in_date)

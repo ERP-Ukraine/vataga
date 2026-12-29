@@ -1,6 +1,7 @@
 """Explicit post-MO QC assignments over existing physical IDs and native Stock."""
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -69,6 +70,7 @@ class ProductionAssignedInspection(models.Model):
         domain=[('quality_assignment_root_id', '!=', False)], readonly=True, string='Окремі перевірки ВТК',
         groups='quality.group_quality_user,quality_vataga.group_quality_production_master,quality_vataga.group_quality_production_executor')
 
+    @timed
     def _quality_matrix_checks(self):
         return super()._quality_matrix_checks().filtered(lambda check: not check.quality_assignment_root_id)
 

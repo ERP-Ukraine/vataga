@@ -3,6 +3,7 @@ import json
 from collections import defaultdict
 
 from markupsafe import Markup
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -50,6 +51,7 @@ class ProductionQualityCase(models.Model):
             raise AccessError(_('Етап C фіксується лише для нового явно включеного МО.'))
         return super().write(vals)
 
+    @timed
     def _quality_release_if_passed(self):
         result = super()._quality_release_if_passed()
         for production in self.filtered('quality_production_case_enabled').sorted('id'):

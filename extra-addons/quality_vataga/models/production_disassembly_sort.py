@@ -2,6 +2,7 @@
 from collections import defaultdict
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -450,6 +451,7 @@ class DisassemblyComponentUnits(models.Model):
 class DisassemblyComponentProduction(models.Model):
     _inherit = 'mrp.production'
 
+    @timed
     def _quality_matrix_checks(self):
         return super()._quality_matrix_checks().filtered(lambda check: not check.quality_d_unbuild_id)
 
@@ -477,7 +479,9 @@ class DisassemblySortMove(models.Model):
     def _should_assign_at_confirm(self):
         return not self.quality_disassembly_sort_id and super()._should_assign_at_confirm()
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         if self.quality_disassembly_sort_id and not disassembly_internal(self.env):
             raise AccessError(_('Сортування виконується лише з підтвердженого документа D.'))
-        return super()._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "DisassemblySortMove.super._action_done"):
+            return super()._action_done(cancel_backorder=cancel_backorder)

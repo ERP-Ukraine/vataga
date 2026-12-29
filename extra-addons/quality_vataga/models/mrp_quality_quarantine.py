@@ -1,6 +1,7 @@
 from collections import defaultdict
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import UserError
 from odoo.tools.float_utils import float_compare
@@ -111,6 +112,7 @@ class MrpProduction(models.Model):
             })
         return result
 
+    @timed
     def _quality_matrix_checks(self):
         self.ensure_one()
         return self.quality_quarantine_check_ids.filtered(
@@ -145,6 +147,7 @@ class MrpProduction(models.Model):
                 )
             )
 
+    @timed
     def _quality_required_points(self, checks):
         self.ensure_one()
         if self.state == 'done' or self.quality_quarantine_point_ids:
@@ -288,6 +291,7 @@ class MrpProduction(models.Model):
             'domain': [('production_id', '=', self.id)],
         }
 
+    @timed
     def _quality_blocking_final_checks(self):
         self.ensure_one()
         # Final samples are manual. They gate posting, but cannot be counted
@@ -299,6 +303,7 @@ class MrpProduction(models.Model):
             lambda check: check.quality_state != 'pass' or not check.can_pass_measurement_check
         )
 
+    @timed
     def _post_inventory(self, cancel_backorder=False):
         held = []
         for production in self:
@@ -356,9 +361,11 @@ class MrpProduction(models.Model):
                 })
                 receipt.move_line_ids.write({'location_dest_id': quarantine.id})
         if not held:
-            return super()._post_inventory(cancel_backorder=cancel_backorder)
+            with phase(self.env.cr, "MrpProduction.super._post_inventory"):
+                return super()._post_inventory(cancel_backorder=cancel_backorder)
         posting = self.with_context(**{QUARANTINE_CONTEXT: QUARANTINE_OPERATION})
-        result = super(MrpProduction, posting)._post_inventory(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "MrpProduction.super._post_inventory"):
+            result = super(MrpProduction, posting)._post_inventory(cancel_backorder=cancel_backorder)
         for receipt, destination, downstream in held:
             if receipt.state == 'done' and receipt.quantity > 0:
                 receipt.production_id._quality_prepare_release(receipt, destination, downstream)
@@ -389,6 +396,7 @@ class MrpProduction(models.Model):
             'propagate_cancel': False,
         })
 
+    @entry
     def button_mark_done(self):
         # A stale client can retry after posting. Standard MRP would write
         # consumption links again on the already protected receipt lines.
@@ -399,10 +407,12 @@ class MrpProduction(models.Model):
             self -= posted
         if not self:
             return True
-        result = super().button_mark_done()
+        with phase(self.env.cr, "MrpProduction.super.button_mark_done"):
+            result = super().button_mark_done()
         self.sudo()._quality_release_if_passed()
         return result
 
+    @timed
     def _quality_release_if_passed(self):
         for production in self.filtered(
             lambda order: order.state == 'done' and order.quality_quarantine_point_ids,

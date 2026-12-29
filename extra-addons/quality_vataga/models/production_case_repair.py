@@ -7,6 +7,7 @@ the narrow replacement extension proves an explicit C-approved plan.
 """
 from math import isclose
 
+from odoo.addons.mrp_vataga.models.qa_serial_timing import entry, phase, timed
 from odoo import _, api, Command, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -494,6 +495,7 @@ class CRepairMove(models.Model):
             raise AccessError(_('Рух ремонту C змінюється лише штатним виконанням підтвердженого ремонту.'))
         return super().write(vals)
 
+    @timed
     def _action_done(self, cancel_backorder=False):
         managed = self.filtered(lambda row: row.repair_id.quality_c_alert_id)
         if managed and not repair_internal(self.env):
@@ -511,7 +513,8 @@ class CRepairMove(models.Model):
                     or lines.lot_id != repair.lot_id or lines.owner_id or lines.package_id or lines.result_package_id
                     or not isclose(lines.quantity_product_uom, 1, abs_tol=1e-9)):
                 raise UserError(_('Рух має підтверджувати саме один призначений фізичний ID у карантині.'))
-        return super()._action_done(cancel_backorder=cancel_backorder)
+        with phase(self.env.cr, "CRepairMove.super._action_done"):
+            return super()._action_done(cancel_backorder=cancel_backorder)
 
     def _quality_verify_residual_source(self, source, scope):
         if self.repair_id.quality_c_alert_id:
