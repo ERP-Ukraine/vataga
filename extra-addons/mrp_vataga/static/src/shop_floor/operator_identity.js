@@ -1,5 +1,6 @@
 /** @odoo-module **/
 import { Component, onMounted, onWillUnmount, useChildSubEnv, useState } from "@odoo/owl";
+import { browser } from "@web/core/browser/browser";
 import { Dialog } from "@web/core/dialog/dialog";
 import { useBus, useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
@@ -7,9 +8,36 @@ import { BarcodeScanner } from "@barcodes/components/barcode_scanner";
 import { DialogWrapper } from "@mrp_workorder/components/dialog_wrapper";
 import { PinPopup } from "@mrp_workorder/components/pin_popup";
 
-// Same camera scanner used by Attendance, with a scoped Ukrainian caption.
+const BADGE_CAMERA_KEY = "mrp_vataga.operator_badge.facingMode";
 export class OperatorBarcodeScanner extends BarcodeScanner {
     static template = "mrp_vataga.OperatorBarcodeScanner";
+
+    setup() {
+        super.setup();
+        this.camera = useState({ mode: "user" });
+        try {
+            if (browser.localStorage.getItem(BADGE_CAMERA_KEY) === "environment") {
+                this.camera.mode = "environment";
+            }
+        } catch {
+            // This browser may block site storage.
+        }
+    }
+
+    get facingMode() {
+        // Odoo passes a preference, not an exact constraint. A rear-only
+        // device can supply its camera without a second permission request.
+        return this.camera.mode;
+    }
+
+    selectCamera(mode) {
+        this.camera.mode = mode;
+        try {
+            browser.localStorage.setItem(BADGE_CAMERA_KEY, mode);
+        } catch {
+            // Keep the selection usable for this dialog even if storage is full.
+        }
+    }
 }
 
 // Odoo 17 Dialog has no close prop. Both header and Escape go through
