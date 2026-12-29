@@ -7,7 +7,7 @@ from .incoming_hold import (incoming_context, internal, INCOMING_DEFER_CONTEXT, 
 class IncomingProduct(models.Model):
     _inherit = 'product.template'
 
-    quality_incoming_controlled = fields.Boolean(string='Вхідний контроль CAB', copy=False)
+    quality_incoming_controlled = fields.Boolean(string='Вхідний контроль якості', copy=False)
 
     def _check_incoming_configuration_access(self):
         if not (self.env.user.has_group('stock.group_stock_manager')
@@ -156,7 +156,7 @@ class IncomingMove(models.Model):
         context = incoming_context(self.env)
         for move in controlled:
             if not move._incoming_scope() or not move.picking_id:
-                raise UserError(_('Контрольоване надходження має залишатися вхідним документом CAB.'))
+                raise UserError(_('Контрольоване надходження має залишатися вхідним документом складу CAB.'))
             warehouse = move.picking_type_id.warehouse_id
             quarantine = warehouse.quality_incoming_location_id
             destination = move.location_dest_id
@@ -167,7 +167,7 @@ class IncomingMove(models.Model):
                     or destination.warehouse_id != warehouse or destination.company_id != move.company_id
                     or move.move_line_ids.location_dest_id - destination
                     or any(line.location_id.usage != 'supplier' for line in move.move_line_ids)):
-                raise UserError(_('Перевірте карантин CAB і локації вхідного надходження.'))
+                raise UserError(_('Перевірте карантин складу CAB і локації вхідного надходження.'))
             if self.env['stock.rule'].sudo().search_count([
                     '|', ('location_src_id', '=', quarantine.id), ('location_dest_id', '=', quarantine.id)], limit=1):
                 raise UserError(_('Карантин не повинен входити до автоматичних складських маршрутів.'))

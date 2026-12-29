@@ -25,7 +25,7 @@ class ProductProductionCase(models.Model):
     quality_production_case_control = fields.Boolean(
         string='Керована обробка виробничого браку', copy=False,
         groups='quality.group_quality_manager,stock.group_stock_manager',
-        help='Лише нові МО CAB з B. Звичайний брак: майстер → окремий склад. Критичний: техрада.')
+        help='Лише нові МО на складі CAB з етапом B. Звичайний брак: майстер → окремий склад. Критичний: техрада.')
 
 
 class ProductionQualityCase(models.Model):

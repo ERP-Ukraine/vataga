@@ -4,7 +4,7 @@
         <field name="name">product.template.incoming.quality</field><field name="model">product.template</field>
         <field name="inherit_id" ref="stock.view_template_property_form"/>
         <field name="arch" type="xml"><xpath expr="//page[@name='inventory']" position="inside">
-            <group string="Вхідний контроль CAB" groups="stock.group_stock_manager,quality.group_quality_manager">
+            <group string="Вхідний контроль якості" groups="stock.group_stock_manager,quality.group_quality_manager">
                 <field name="quality_incoming_controlled"/>
             </group>
         </xpath></field>
@@ -115,9 +115,9 @@
         <field name="inherit_id" ref="stock.view_warehouse"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
-                <group string="Вхідний контроль CAB" invisible="code != 'CAB'" groups="stock.group_stock_manager,quality.group_quality_manager">
+                <group string="Вхідний контроль якості" invisible="code != 'CAB'" groups="stock.group_stock_manager,quality.group_quality_manager">
                     <field name="quality_incoming_enabled" readonly="1"/><field name="quality_incoming_location_id" string="Вхідний карантин"/>
-                    <button name="action_enable_incoming_quality" type="object" string="Увімкнути для нових надходжень CAB"
+                    <button name="action_enable_incoming_quality" type="object" string="Увімкнути для нових надходжень складу CAB"
                             groups="stock.group_stock_manager" invisible="code != 'CAB' or quality_incoming_enabled"/>
                 </group>
             </xpath>

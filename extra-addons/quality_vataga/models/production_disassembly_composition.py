@@ -61,7 +61,7 @@ def composition_sources(production):
             or line.location_dest_id != line.move_id.raw_material_production_id.production_location_id
             or line.move_id.raw_material_production_id.picking_type_id.warehouse_id != production.picking_type_id.warehouse_id
             for line in lines):
-        raise UserError(_('Не доведено фактичне споживання компонентів у межах цього CAB.'))
+        raise UserError(_('Не доведено фактичне споживання компонентів у межах складу CAB.'))
     children = production.env['quality.production.unit']
     for stage in stages:
         children |= stage._quality_scope_units()

@@ -352,7 +352,7 @@ class RecallAssignedCase(models.Model):
                     lambda move: move.product_id.id == scope['product_id']).move_line_ids.mapped('quantity_product_uom'))
             alert.quality_component_evidence_text += _(
                 '\nПоточні стандартні залишки (не змінюють погоджений обсяг):\n'
-                'CAB вільно поза карантином: %(free)s; зарезервовано: %(reserved)s.\n'
+                'На складі CAB вільно поза карантином: %(free)s; зарезервовано: %(reserved)s.\n'
                 'Інші склади: %(other)s.\nПроведене споживання цієї партії всіма MO: %(consumed)s '
                 '(історичний факт, не відновлюється у запасах).\nФактично направлено на контроль: %(isolated)s.',
                 free=sum(row.quantity - row.reserved_quantity for row in cab),

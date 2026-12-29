@@ -188,7 +188,7 @@ class ProductionUnitContinuation(models.Model):
                 or self.move_raw_ids or self._quality_scope_units()
                 or not self._quality_required_points(self._quality_matrix_checks())
                 or self.move_finished_ids.filtered(lambda move: move.product_id != self.product_id)):
-            raise UserError(_('Потрібне нове підтверджене MO фізичних виробів CAB без компонентів і фактичної кількості, з обов’язковим планом ВТК.'))
+            raise UserError(_('Потрібне нове підтверджене MO фізичних виробів на складі CAB без компонентів і фактичної кількості, з обов’язковим планом ВТК.'))
         self.with_context(continuation_context(self.env)).write({'quality_unit_continuation': True})
         values = self._get_move_raw_values(self.product_id, self.product_qty, self.product_uom_id)
         move = self.env['stock.move'].create(values)

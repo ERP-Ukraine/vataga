@@ -71,7 +71,7 @@ class ProductionUnit(models.Model):
                     or unit.lot_id.product_id != unit.product_id
                     or unit.lot_id.company_id != unit.company_id
                     or unit.production_id.picking_type_id.warehouse_id.code != 'CAB'):
-                raise ValidationError(_('Ідентифікатор не відповідає новому поштучному MO CAB та його партії.'))
+                raise ValidationError(_('Ідентифікатор не відповідає новому поштучному MO на складі CAB та його партії.'))
 
     @api.model
     def _for_check(self, check, create=False):
@@ -134,7 +134,7 @@ class ProductUnitIdentity(models.Model):
     quality_unit_identity_control = fields.Boolean(
         string='Індивідуальні етикетки ВТК', copy=False,
         groups='quality.group_quality_manager,stock.group_stock_manager',
-        help='Лише нові MO CAB з етапами B/C. Етикетку наносять на фізичний виріб і сканують на кожній операції.')
+        help='Лише нові MO на складі CAB з етапами B/C. Етикетку наносять на фізичний виріб і сканують на кожній операції.')
 
     def write(self, vals):
         if 'quality_unit_identity_control' in vals and not vals['quality_unit_identity_control']:

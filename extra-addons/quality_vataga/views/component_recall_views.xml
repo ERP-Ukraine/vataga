@@ -8,7 +8,7 @@
                 <group><field name="alert_id"/><field name="production_id"/>
                     <field name="consumption_line_id" options="{'no_create': True}"/>
                     <field name="inspector_id" options="{'no_create': True}"/><field name="reason"/></group>
-                <p>Обсяг визначається проведеним споживанням та вільним залишком CAB. Резерви не знімаються. Підготовка не створює руху; ізоляцію окремо виконає призначений MRB після всіх погоджень.</p>
+                <p>Обсяг визначається проведеним споживанням та вільним залишком на складі CAB. Резерви не знімаються. Підготовка не створює руху; ізоляцію окремо виконає призначений MRB після всіх погоджень.</p>
                 <footer><button name="action_prepare" type="object" string="Підготувати розслідування" class="btn-primary"/>
                     <button string="Закрити" special="cancel"/></footer>
             </form>

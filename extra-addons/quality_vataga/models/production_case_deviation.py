@@ -35,7 +35,7 @@ class DeviationCase(models.Model):
         if (warehouse.code != 'CAB' or not warehouse.int_type_id or not destination.active
                 or destination.usage != 'internal' or destination.quality_quarantine
                 or destination.company_id != case.company_id or destination.warehouse_id != warehouse):
-            raise UserError(_('Потрібні штатний внутрішній тип і придатні запаси CAB цієї компанії.'))
+            raise UserError(_('Потрібні штатний внутрішній тип і придатні запаси на складі CAB цієї компанії.'))
         return scopes
 
     def _prepare_board_quarantine_approval(self):

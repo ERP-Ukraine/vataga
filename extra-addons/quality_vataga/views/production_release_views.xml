@@ -9,7 +9,7 @@
                 <attribute name="groups" add="quality.group_quality_manager" separator=","/>
             </xpath>
             <xpath expr="//page[@name='inventory']" position="inside">
-                <group string="Міжопераційний контроль CAB" groups="quality.group_quality_manager,stock.group_stock_manager">
+                <group string="Міжопераційний контроль якості" groups="quality.group_quality_manager,stock.group_stock_manager">
                     <field name="quality_partial_production_control"/>
                 </group>
             </xpath>

@@ -286,9 +286,9 @@ class NativeRepairMove(models.Model):
         if repair_line_type == 'remove':
             warehouse._quality_check_disassembly_locations()
             if not destination:
-                raise UserError(_('Налаштуйте захищений ізолятор знятих компонентів CAB.'))
+                raise UserError(_('Налаштуйте захищений ізолятор знятих компонентів на складі CAB.'))
         if repair_line_type == 'recycle' and (destination.quality_quarantine or destination != warehouse.lot_stock_id):
-            raise UserError(_('Для Recycle потрібне стандартне місце придатних компонентів CAB.'))
+            raise UserError(_('Для Recycle потрібне стандартне місце придатних компонентів на складі CAB.'))
         return production.production_location_id, destination
 
     @api.model_create_multi

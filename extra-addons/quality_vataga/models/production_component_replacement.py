@@ -163,7 +163,7 @@ class ReplacementCase(models.Model):
                     or not _positive(row['new_quantity'], quant.product_id.uom_id)
                     or quant.product_id.tracking != 'none' and not quant.lot_id
                     or quant.product_id != old.product_id and not (row.get('analog_reason') or '').strip()):
-                raise UserError(_('Заміна має належати точному утриманому виробу, фактичному складу і придатній деталі CAB; аналог потребує явної підстави.'))
+                raise UserError(_('Заміна має належати точному утриманому виробу, фактичному складу і придатній деталі зі складу CAB; аналог потребує явної підстави.'))
             if old.quality_unit_ids:
                 if (len(parent) != 1 or parent not in old.quality_unit_ids or parent not in current_component_ids(child)
                         or parent.id in removed_ids.ids or parent.id in old_units
@@ -540,7 +540,7 @@ class ReplacementRepair(models.Model):
         warehouse = self.quality_c_alert_id.production_case_mo_id.picking_type_id.warehouse_id
         warehouse._quality_check_disassembly_locations()
         if not warehouse.quality_disassembly_defect_location_id:
-            raise UserError(_('Налаштуйте захищений ізолятор компонентів CAB.'))
+            raise UserError(_('Налаштуйте захищений ізолятор компонентів на складі CAB.'))
         product = old.product_id if kind == 'remove' else self.env['product.product'].browse(row['new_product_id'])
         return {'name': self.name, 'repair_id': self.id, 'repair_line_type': kind,
             'sequence': 1000 + index * 2 + (kind == 'add'), 'product_id': product.id,

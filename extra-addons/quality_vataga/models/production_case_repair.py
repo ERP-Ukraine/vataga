@@ -79,7 +79,7 @@ class CRepairCase(models.Model):
             ('code', '=', 'repair_operation'), ('warehouse_id', '=', warehouse.id),
             ('company_id', '=', case.company_id.id)], limit=1)
         if warehouse.code != 'CAB' or not types:
-            raise UserError(_('Потрібен штатний тип ремонту CAB цієї компанії.'))
+            raise UserError(_('Потрібен штатний тип ремонту для складу CAB цієї компанії.'))
         return scopes, points, types
 
     def action_confirm_ordinary_production(self):

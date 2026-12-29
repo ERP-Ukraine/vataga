@@ -58,7 +58,7 @@ class DisassemblyWarehouse(models.Model):
                     or location.location_id != warehouse.view_location_id
                     or location == warehouse.quality_incoming_location_id
                     or location in warehouse.manu_type_id.quality_quarantine_location_id for location in locations)):
-                raise UserError(_('Зони компонентів D мають бути окремими захищеними локаціями цього CAB.'))
+                raise UserError(_('Зони компонентів D мають бути окремими захищеними локаціями складу CAB.'))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -177,7 +177,7 @@ class DisassemblyAlert(models.Model):
         warehouse = case.production_case_mo_id.picking_type_id.warehouse_id
         warehouse._quality_check_disassembly_locations()
         if not warehouse.quality_disassembly_inspection_location_id:
-            raise UserError(_('Спочатку налаштуйте захищені зони розбирання CAB.'))
+            raise UserError(_('Спочатку налаштуйте захищені зони розбирання на складі CAB.'))
         available = case._quality_disassembly_available_units()
         if not available:
             raise UserError(_('Не залишилося вільних підтверджених фізичних виробів для розбирання.'))
@@ -334,7 +334,7 @@ class ManagedDisassembly(models.Model):
             warehouse = case.production_case_mo_id.picking_type_id.warehouse_id
             warehouse._quality_check_disassembly_locations()
             if not warehouse.quality_disassembly_inspection_location_id:
-                raise UserError(_('Налаштуйте захищену зону перевірки компонентів CAB.'))
+                raise UserError(_('Налаштуйте захищену зону перевірки компонентів на складі CAB.'))
             try:
                 ids = explicit_unit_ids(values.get('quality_unit_ids', []))
             except ValueError as error:

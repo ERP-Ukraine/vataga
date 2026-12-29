@@ -43,7 +43,7 @@ def check_assignment_request(production):
             or not production.quality_disposition_ids or not production.quality_quarantine_point_ids
             or production.company_id not in production.env.companies
             or production.picking_type_id.warehouse_id.code != 'CAB'):
-        raise UserError(_('Потрібне завершене поштучне MO CAB із зафіксованим первинним розподілом ВТК.'))
+        raise UserError(_('Потрібне завершене поштучне MO на складі CAB із зафіксованим первинним розподілом ВТК.'))
 
 
 def check_assignment_units(production, units):

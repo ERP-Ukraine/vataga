@@ -65,7 +65,7 @@ class ComponentRecallAlert(models.Model):
             alert.quality_component_evidence_text = _(
                 'MO: %(mo)s\nКомпонент: %(product)s\nПартія / SN: %(lot)s\n'
                 'Фактично спожито: %(consumed)s; не відновлюється.\n'
-                'Погоджений вільний залишок CAB: %(free)s шт.\n'
+                'Погоджений вільний залишок на складі CAB: %(free)s шт.\n'
                 'Виключено зарезервованих: %(reserved)s. Резерви не знімаються.\n'
                 'Фізичних ID: %(units)s; обов’язкових QCP: %(points)s.\n'
                 'Інші розташування та віртуальні зустрічні записи не переміщуються.\n'
@@ -113,7 +113,7 @@ class ComponentRecallAlert(models.Model):
                 or production.company_id not in self.env.companies
                 or production.picking_type_id.warehouse_id.code != 'CAB'
                 or not production._quality_quarantine_location()):
-            raise UserError(_('Потрібне завершене виробниче MO CAB із захищеним карантином.'))
+            raise UserError(_('Потрібне завершене виробниче MO на складі CAB із захищеним карантином.'))
         if self.env.su:
             return production  # private MRB snapshot, never a Stock executor
         actual = production.with_user(self.env.user)
@@ -145,7 +145,7 @@ class ComponentRecallAlert(models.Model):
         if not points or any(point.test_type_id.technical_name not in ('passfail', 'measure')
                              or not (point.visual_sample_control_required or point.control_parameter_line_ids)
                              for point in points):
-            raise UserError(_('Налаштуйте всі обов’язкові QCP компонентів для внутрішніх операцій CAB, '
+            raise UserError(_('Налаштуйте всі обов’язкові QCP компонентів для внутрішніх операцій складу CAB, '
                               'міжопераційний етап, без прив’язки до робочої операції.'))
         return points
 
