@@ -10,6 +10,13 @@ _TIMER_TOKEN = object()
 _STAGE_TOKEN = object()
 
 
+class StockMoveLine(models.Model):
+    _inherit = 'stock.move.line'
+
+    # Keep the native MRP serial duplicate check selective before it joins stock moves.
+    lot_id = fields.Many2one(index='btree_not_null')
+
+
 class StockMove(models.Model):
     _inherit = 'stock.move'
 

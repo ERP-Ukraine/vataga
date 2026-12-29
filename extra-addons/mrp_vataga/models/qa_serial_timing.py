@@ -63,32 +63,27 @@ def diagnose(mo):
         """)
         indexes = diag.fetchall()
         diag.execute("SELECT relname, reltuples::bigint, relpages FROM pg_class WHERE oid IN ('stock_move_line'::regclass, 'stock_move'::regclass)")
-        log("plan", "lot_key %s tables %s" % (indexes, diag.fetchall()), 'index and table estimates only')
+        log("after", "lot_key %s tables %s" % (indexes, diag.fetchall()), 'index and table estimates only')
         diag.execute("SELECT current_setting('work_mem'), current_setting('jit', true), current_setting('server_version_num')")
-        log("plan", "work_mem=%s jit=%s pg=%s" % diag.fetchone(), 'settings read only')
+        log("after", "work_mem=%s jit=%s pg=%s" % diag.fetchone(), 'settings read only')
         for label, dom in [('original', domain), ('narrow', base)]:
             stmt = sml._search(dom).select('COUNT(*)')
             diag.execute(SQL("EXPLAIN (FORMAT JSON) %s", stmt))
             plan = diag.fetchone()[0][0]['Plan']
             for idx, line in enumerate(nodes(plan)):
-                log("plan " + label, "%02d %s" % (idx, line), line)
+                log("after " + label, "%02d %s" % (idx, line), line)
         start = perf_counter_ns()
-        ids = sml.search(base, order='id', limit=81).ids
-        log("plan", "narrow %s lines %.3fms" % (len(ids), (perf_counter_ns()-start)/1e6), 'QA lot only')
-        if 0 < len(ids) < 80:
-            move_ids = sml.browse(ids).move_id.ids
-            constrained = [('id', 'in', ids)] + domain[:-1] + [
-                ('move_id', 'any', [('id', 'in', move_ids), ('unbuild_id', '=', False)])]
-            start = perf_counter_ns()
-            count = sml.search_count(constrained)
-            log('plan', 'constrained %s match %.3fms' % (count, (perf_counter_ns()-start)/1e6), 'QA lot only')
-            stmt = sml._search([('id', 'in', ids)] + domain).select('COUNT(*)')
-            diag.execute(SQL("EXPLAIN (FORMAT JSON) %s", stmt))
-            for idx, line in enumerate(nodes(diag.fetchone()[0][0]['Plan'])):
-                log("plan bounded", "%02d %s" % (idx, line), line)
-            start = perf_counter_ns()
-            diag.execute(stmt)
-            log("plan", "bounded %s match %.3fms" % (diag.fetchone()[0], (perf_counter_ns()-start)/1e6), 'QA lot only')
+        count = sml.search_count(domain)
+        log("after", "original %s matches %.3fms" % (count, (perf_counter_ns()-start)/1e6), 'same domain; QA lot')
+        order = env['mrp.production'].browse(mo.id)
+        start = perf_counter_ns()
+        duplicate = order._is_finished_sn_already_produced(order.lot_producing_id)
+        log("after", "serial previously produced=%s %.3fms" % (duplicate, (perf_counter_ns()-start)/1e6), 'standard method read only')
+        if duplicate:
+            try:
+                order._check_sn_uniqueness()
+            except Exception as exc:
+                log("after", "duplicate guard %s" % type(exc).__name__, 'read only sanity check')
 
 
 class Probe(models.Model):
@@ -101,5 +96,5 @@ class Probe(models.Model):
             try:
                 diagnose(self)
             except Exception as exc:
-                log('plan', type(exc).__name__, 'read-only plan')
+                log('after', type(exc).__name__, 'read-only plan')
         return result
