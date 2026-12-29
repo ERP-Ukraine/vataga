@@ -179,6 +179,24 @@ class TestDisassemblyMixed(TransactionCase):
             check.get_measurement_matrix_data()
         return checks
 
+    def test_d_native_completion_keeps_assigned_inspector(self):
+        values, case, executor, order, raw = self._ordinary_recovery()
+        checks = self._component_checks(values, case, order)
+        check = checks.filtered('quality_d_source_line_ids').ensure_one()
+        inspector = check.user_id
+        self.assertEqual(inspector, check.env.user)
+        for vals in ({'user_id': executor.id, 'quality_state': 'pass'},
+                     {'user_id': False}, {'user_id': inspector.id, 'point_id': False, 'quality_state': 'pass'}):
+            with self.assertRaises(UserError), self.env.cr.savepoint():
+                check.write(vals)
+        for sample in check.sample_ids:
+            check.update_measurement_visual_result(sample.id, 'yes')
+        check.action_complete_measurement_matrix()
+        self.assertEqual(check.quality_state, 'pass')
+        self.assertEqual(check.user_id, inspector)
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            check.write({'quality_state': 'fail', 'user_id': inspector.id})
+
     def test_d_mixed_native_component_PASS_FAIL_scrap_and_reuse(self):
         values, case, executor, order, raw = self._ordinary_recovery()
         production, original, children, parents, _source, _inspection, stock = values

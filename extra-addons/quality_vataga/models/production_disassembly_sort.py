@@ -405,8 +405,13 @@ class DisassemblyComponentChecks(models.Model):
         if SORT_CHECK_FIELDS & vals.keys() and not disassembly_internal(self.env):
             raise AccessError(_('Не можна змінити джерело або фізичні ID перевірки D.'))
         for check in self.filtered('quality_d_unbuild_id'):
-            if {'production_id', 'product_id', 'company_id', 'point_id', 'lot_id', 'workorder_id',
-                    'picking_id', 'component_id', 'move_line_id', 'test_type_id', 'measure_on', 'user_id'} & vals.keys():
+            # Native PASS/FAIL stamps the current user again. The state guard
+            # below still verifies that the signed-in user is the assigned inspector.
+            inspector_change = 'user_id' in vals and (
+                vals['user_id'] != check.user_id.id or vals.get('quality_state') not in ('pass', 'fail')
+            )
+            if inspector_change or {'production_id', 'product_id', 'company_id', 'point_id', 'lot_id', 'workorder_id',
+                    'picking_id', 'component_id', 'move_line_id', 'test_type_id', 'measure_on'} & vals.keys():
                 raise UserError(_('План, джерело та інспектор призначеної перевірки D незмінні.'))
             if 'quality_state' in vals:
                 check._quality_d_inspector()
