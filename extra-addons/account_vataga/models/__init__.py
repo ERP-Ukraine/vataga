@@ -7,3 +7,4 @@ from . import res_users
 from . import res_groups
 from . import account_invoice_autolog
 from . import account_vendor_storno
+from . import bill_approval

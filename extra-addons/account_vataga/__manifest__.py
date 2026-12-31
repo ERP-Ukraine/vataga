@@ -1,6 +1,6 @@
 {
     'name' : 'Accounting Vataga',
-    'version': '1.31',
+    'version': '1.32',
     'category': 'Accounting/Accounting',
     'author': 'ERP Ukraine LLC',
     'website': 'https://erp.co.ua',
@@ -13,9 +13,11 @@
         'account',
         'purchase',
         'analytic_vataga',
+        'supplier_reliability_rating',
     ],
     'data': [
         'data/mail_message_subtype.xml',
+        'data/bill_approval.xml',
         'security/account_payment_unreconcile.xml',
         'data/account_payment_view.xml',
         'views/account_move.xml',
